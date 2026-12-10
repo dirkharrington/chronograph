@@ -34,15 +34,15 @@ export default tseslint.config(
       '@typescript-eslint/no-implied-eval': 'error',
       'no-restricted-properties': [
         'error',
-        { property: 'innerHTML', message: 'Use React or text nodes, never innerHTML.' },
-        { property: 'outerHTML', message: 'Use React or text nodes, never outerHTML.' },
-        { property: 'insertAdjacentHTML', message: 'Use React or text nodes.' },
+        { property: 'innerHTML', message: 'Use React or text nodes, never innerHTML.' }, // team-ok: this line bans the API, it does not use it
+        { property: 'outerHTML', message: 'Use React or text nodes, never outerHTML.' }, // team-ok: this line bans the API, it does not use it
+        { property: 'insertAdjacentHTML', message: 'Use React or text nodes.' }, // team-ok: this line bans the API, it does not use it
       ],
       'no-restricted-syntax': [
         'error',
         {
           selector: "CallExpression[callee.object.name='document'][callee.property.name='write']",
-          message: 'document.write is not allowed.',
+          message: 'document.write is not allowed.', // team-ok: this line bans the API, it does not use it
         },
       ],
     },
