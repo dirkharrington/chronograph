@@ -1,0 +1,69 @@
+export type NotifyPermission = 'default' | 'granted' | 'denied' | 'unsupported';
+
+export interface Notifier {
+  permission(): NotifyPermission;
+  /** Must be called from a user gesture (settings toggle). */
+  request(): Promise<NotifyPermission>;
+  /** No-op unless permission is 'granted'. Uses new Notification(); falls back to registration.showNotification(). */
+  show(title: string, body: string): void;
+  close(): void;
+}
+
+const TAG = 'chronograph';
+
+export function createNotifier(deps: {
+  NotificationCtor: typeof Notification | undefined;
+  getRegistration: () => Promise<ServiceWorkerRegistration | undefined>;
+  focusWindow: () => void;
+}): Notifier {
+  const { NotificationCtor, getRegistration, focusWindow } = deps;
+  let current: Notification | null = null;
+  let viaServiceWorker = false;
+
+  const permission = (): NotifyPermission =>
+    NotificationCtor === undefined ? 'unsupported' : NotificationCtor.permission;
+
+  /** Android Chrome throws from the constructor; the service worker route works there (ADR 0004). */
+  const showViaRegistration = (title: string, body: string): void => {
+    viaServiceWorker = true;
+    getRegistration()
+      .then((reg) => reg?.showNotification(title, { body, tag: TAG, requireInteraction: true }))
+      .catch(() => undefined);
+  };
+
+  return {
+    permission,
+    async request() {
+      if (NotificationCtor === undefined) return 'unsupported';
+      try {
+        return await NotificationCtor.requestPermission();
+      } catch {
+        return permission();
+      }
+    },
+    show(title, body) {
+      if (NotificationCtor === undefined || permission() !== 'granted') return;
+      try {
+        const n = new NotificationCtor(title, { body, tag: TAG, requireInteraction: true });
+        n.onclick = () => {
+          focusWindow();
+          n.close();
+        };
+        current = n;
+        viaServiceWorker = false;
+      } catch {
+        showViaRegistration(title, body);
+      }
+    },
+    close() {
+      current?.close();
+      current = null;
+      if (!viaServiceWorker) return;
+      viaServiceWorker = false;
+      getRegistration()
+        .then((reg) => reg?.getNotifications({ tag: TAG }))
+        .then((list) => list?.forEach((n) => n.close()))
+        .catch(() => undefined);
+    },
+  };
+}

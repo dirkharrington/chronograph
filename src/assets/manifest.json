@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "defaults": { "soundId": "chime", "backgroundId": "plain" },
+  "sounds": [
+    {
+      "id": "chime",
+      "title": "Chime",
+      "kind": "synth",
+      "recipe": "chime",
+      "loopGapMs": 800,
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "soft-bell",
+      "title": "Soft bell",
+      "kind": "synth",
+      "recipe": "soft-bell",
+      "loopGapMs": 900,
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "beeper",
+      "title": "Beeper",
+      "kind": "synth",
+      "recipe": "beeper",
+      "loopGapMs": 500,
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "pulse",
+      "title": "Pulse",
+      "kind": "synth",
+      "recipe": "pulse",
+      "loopGapMs": 600,
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    }
+  ],
+  "backgrounds": [],
+  "fonts": [],
+  "icons": []
+}
