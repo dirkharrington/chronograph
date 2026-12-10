@@ -13,7 +13,7 @@ Mockups: https://claude.ai/artifact/Gtu3nXoMkn6MRghugL4j15
 ## Target platforms
 - **Primary: desktop browsers** (current Chrome, Edge, Firefox, Safari), at widths of 1024 px and up. Layout, keyboard shortcuts and the recent-timers panel are designed for this first.
 - **Supported: phones and tablets** down to 360 px wide. The same app reflows into one column with 44 px touch targets; no separate mobile build.
-- Keyboard: Enter starts, Space pauses or resumes, Esc stops, 1–0 restart a recent timer, `/` focuses time entry.
+- Keyboard: typing any letter or digit focuses the command bar; Enter starts; outside the bar, Space pauses or resumes and Esc stops; Alt+1–0 (Option on Mac) restart a recent timer; `/` focuses the bar.
 - Tests run at a desktop size and at a phone size (Playwright projects for both).
 
 ## What it does
