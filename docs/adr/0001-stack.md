@@ -39,7 +39,7 @@ real conflict: TypeScript 7 against the lint toolchain.
 | E2E | Playwright (`@playwright/test`), projects `desktop` (Chromium 1280x800) and `phone` (Chromium, 360x780, touch) | **1.65.2** (2026-12-01) | Playwright release trackers |
 | Accessibility checks | @axe-core/playwright in every e2e page state | **4.11.3** (2026-04-30) | npm dist-tags via ecosyste.ms |
 | Contract conformance (dev only) | Ajv 2020 (`ajv/dist/2020`) inside Vitest only, never shipped | 8.x (not verified) | |
-| Lint | ESLint flat config + typescript-eslint (type-aware) + eslint-plugin-react-hooks + eslint-plugin-jsx-a11y + eslint-plugin-react (`no-danger`) | ESLint **10.8.x** (10.0 2026-02; v9 EOL 2026-08-06); typescript-eslint 8.x | eslint.org blog; typescript-eslint issue #12518 |
+| Lint | ESLint flat config + typescript-eslint (type-aware) + eslint-plugin-react-hooks + eslint-plugin-jsx-a11y + eslint-plugin-react (`no-danger`) | ESLint **10.8.x** proposed; F0 resolved **10.16.0** (10.0 2026-02; v9 EOL 2026-08-06); typescript-eslint 8.x (8.75.0 at F0); jsx-a11y 6.10.2 and react 7.37.5 under npm `overrides` (see Consequences) | eslint.org blog; typescript-eslint issue #12518; `package.json` |
 | Format | Prettier | 3.x (not verified) | |
 | Font | `@fontsource-variable/figtree` (SIL OFL 1.1), self-hosted woff2 | latest at scaffold | see Confirm #3 |
 | Datastore | Browser `localStorage`, versioned JSON payloads | n/a | ADR 0003 |
@@ -61,6 +61,14 @@ Rules that come with the stack:
 - Web Audio, Notifications, `matchMedia` and the service worker are absent or partial in jsdom. Every module that touches them
   takes an injected dependency (see `contracts/modules.md`), so unit tests use fakes and e2e covers the real browser.
 - Bundling Figtree adds about 40-60 kB of woff2 to the precache.
+- **ESLint plugins outside their peer range (recorded at F0, 2026-12-10).** `eslint-plugin-jsx-a11y` 6.10.2 and
+  `eslint-plugin-react` 7.37.5 declare `eslint` peer ranges that stop at 9. They run on ESLint 10.16.0 through npm
+  `overrides` in `package.json` (`"eslint": "$eslint"` for each), which replaces their peer with the root ESLint.
+  Unsupported upstream, they could silently load no rules or crash on an ESLint 10 minor. The CI **lint canary** (task
+  D1) guards this: a fixture that breaks `react/no-danger`, a `jsx-a11y` rule and a `react-hooks` rule must fail lint
+  with each rule id reported. If the canary fails, lint is not trustworthy for T1 (XSS) or accessibility. Pin ESLint to
+  the last 10.x minor that passes (not back to 9) until the plugins work, and don't skip the canary. **Remove both `overrides` entries** (and recheck the canary) once each plugin
+  publishes a release whose peer range includes ESLint 10. Dependabot PRs for these plugins are the trigger to check.
 
 ## Confirm (user)
 

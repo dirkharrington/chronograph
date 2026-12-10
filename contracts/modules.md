@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.0.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.1.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -121,6 +121,11 @@ export type IdFactory = () => string; // crypto.randomUUID in production
 // ---------------------------------------------------------------------------
 export type StorageStatus = 'ok' | 'unavailable';
 
+/**
+ * Invariant in T: `encode` is a function-typed property (contravariant under strictFunctionTypes) and `decode`/`fallback`
+ * are covariant. So a PersistedKey<Settings> is NOT assignable to PersistedKey<unknown>. Every AppStorage method that
+ * accepts a key is therefore generic in T; never widen a parameter to PersistedKey<unknown>.
+ */
 export interface PersistedKey<T> {
   readonly key: 'chronograph.settings' | 'chronograph.recents' | 'chronograph.active';
   readonly currentVersion: number;
@@ -132,14 +137,29 @@ export interface PersistedKey<T> {
   readonly fallback: T;
 }
 
+/**
+ * Behaviour rules (design doc 3.11 has the full table):
+ * - Memory mode: ANY backend failure (getBackend throws or returns null, probe fails, getItem/setItem/removeItem throws)
+ *   switches to in-memory mode for the rest of the session: status becomes 'unavailable' and status listeners fire on the switch.
+ *   Values already in the backend are NOT copied to memory; later reads see only what this session wrote since the switch.
+ *   A failing read returns the fallback.
+ * - Write protection: a key is write-protected when a decode (read or external change) finds version > currentVersion.
+ *   It is lifted when a later decode finds the key absent or at a supported version (<= currentVersion). Oversized,
+ *   unparsable or version-less payloads leave the protection state unchanged. write AND remove skip protected keys.
+ */
 export interface AppStorage {
   readonly status: StorageStatus;
   /** Never throws. Oversize (> 65_536 chars), unparsable, invalid -> fallback. Newer version -> fallback and key is write-protected. */
   read<T>(key: PersistedKey<T>): T;
   /** Never throws. On failure switches to in-memory mode and status becomes 'unavailable'. Skips write-protected keys. */
   write<T>(key: PersistedKey<T>, value: T): void;
-  remove(key: PersistedKey<unknown>): void;
-  /** Another tab changed the key; delivers the decoded value (fallback if removed or invalid). */
+  /** Never throws. Skips write-protected keys. On failure switches to in-memory mode (as write). Generic: see PersistedKey. */
+  remove<T>(key: PersistedKey<T>): void;
+  /**
+   * Another tab changed the key; delivers the decoded value (fallback if removed or invalid), applying the same
+   * write-protection rules as read. A storage event with a null key (another tab called clear()) delivers the fallback
+   * to every listener of every key. Listeners keep firing in memory mode.
+   */
   onExternalChange<T>(key: PersistedKey<T>, listener: (value: T) => void): () => void;
   subscribeStatus(listener: () => void): () => void;
 }
@@ -356,9 +376,13 @@ export function createNotifier(deps: {
 }): Notifier;
 
 export interface TitleFlasher {
-  /** Alternates document.title between `Time's up: <label>` and `Chronograph` every 1000 ms. */
+  /**
+   * Shows the alert title at once, then alternates it with the current base title every 1000 ms.
+   * Alert title: `Time's up: <label>`, or `Time's up` when label is null. Base defaults to `Chronograph`.
+   */
   start(label: string | null): void;
-  stop(): void; // restores the last title set through setBase
+  stop(): void; // cancels flashing and restores the current base title
+  /** Sets the base. Applied to document.title at once unless the alert title is showing; then it shows at the next flip. */
   setBase(title: string): void;
 }
 export function createTitleFlasher(deps: { doc: Pick<Document, 'title'>; scheduler: Scheduler }): TitleFlasher;
@@ -386,6 +410,14 @@ export function applyTheme(root: HTMLElement, theme: ResolvedTheme): void;
 /** Subscribes to (prefers-color-scheme: dark) and applies the resolved theme. */
 export function useTheme(setting: ThemeSetting): ResolvedTheme;
 
+// src/theme/initTheme.ts — a function, no import side effects. main.tsx calls it before createRoot (design 3.8, F19).
+/** Reads only `theme` from chronograph.settings (missing/invalid/throwing getItem -> 'system'), resolves and applies it. */
+export function initTheme(deps: {
+  getItem: (key: string) => string | null; // localStorage.getItem; may throw when storage is blocked
+  prefersDark: () => boolean;
+  root: HTMLElement;
+}): ResolvedTheme;
+
 // ---------------------------------------------------------------------------
 // src/input/shortcuts.ts (pure) + useGlobalShortcuts.ts
 // ---------------------------------------------------------------------------
@@ -412,7 +444,13 @@ export type ShortcutAction =
   | { readonly type: 'stop' }
   | { readonly type: 'restartRecent'; readonly index: number };   // 0..9; Alt+0 -> 9
 
-/** Returns null when the key must keep its default behaviour. Full table in the design doc. */
+/**
+ * Returns null when the key must keep its default behaviour. Full table in the design doc (2.3).
+ * - Returns null for Enter and Esc when target is 'command-bar': CommandBar handles them itself (start; clear + blur).
+ * - Returns null whenever modalOpen: the native <dialog> handles Esc (settings close, alert Stop).
+ * - Esc with target 'text-input', 'interactive' or 'other', no modal, status running|paused -> { type: 'stop' }.
+ * - Returns null on key repeat for Space and Alt+digit, and whenever isComposing.
+ */
 export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutAction | null;
 export function useGlobalShortcuts(): void;
 

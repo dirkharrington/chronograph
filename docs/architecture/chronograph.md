@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.0.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.1.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -63,7 +63,7 @@ Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and 
 | Background | `div` with `aria-hidden="true"`, image set with `element.style.setProperty('--bg-image', url)` (CSSOM, CSP-safe), scrim overlay from tokens | Cross-fades on change (none under `prefers-reduced-motion`). Plain uses `--color-bg`. `tone` from the manifest picks `--scrim-on-light-photo` or `--scrim-on-dark-photo` so text keeps contrast |
 | TopBar | `header`. App name is text, not `h1` (the `h1` is the timer label, visually styled) | StatusChips: **Offline** (`data-testid=status-offline`, informational: "Offline · everything still works"), **Not saving** (`status-storage`, shown when storage is unavailable, with a tooltip and `aria-describedby` text). Settings button opens the dialog, `aria-haspopup="dialog"` |
 | CountdownBlock | `section`. Label in `h1#timer-label`. Digits `role="timer"` (`aria-live` off by default) with `data-testid=countdown-digits`. ProgressBar `role="progressbar"`, `aria-valuemin=0`, `aria-valuemax=100`, `aria-valuenow`=elapsed %, `aria-label="Elapsed"`. Container `tabIndex=-1` so focus can move here after Start | Digits use `font-variant-numeric: tabular-nums`. Pause and Resume are one toggle button (`aria-pressed` is not used: the label changes "Pause"/"Resume"). Reset returns to full duration, paused |
-| CommandBar | `form` with `aria-label="New timer"`. `input type="text"`, `maxLength=80`, `autocomplete="off"`, `spellcheck=false`, `enterkeyhint="go"`, `<label>` "Set a timer" (may be visually hidden; the placeholder is never the only name), `aria-describedby=parse-preview`, `aria-invalid` when Enter was pressed on an invalid entry | Preview recalculates on every input change (pure, synchronous). Enter: if `ok`, start, clear the input and move focus to CountdownBlock. If not ok, keep the text, set `aria-invalid` and the error message. Esc inside the bar clears and blurs it |
+| CommandBar | `form` with `aria-label="New timer"`. `input type="text"`, `maxLength=80`, `autocomplete="off"`, `spellcheck=false`, `enterkeyhint="go"`, `<label>` "Set a timer" (may be visually hidden; the placeholder is never the only name), `aria-describedby=parse-preview`, `aria-invalid` when Enter was pressed on an invalid entry | Preview recalculates on every input change (pure, synchronous). Enter: if `ok`, start, clear the input and move focus to CountdownBlock. If not ok, keep the text, set `aria-invalid` and the error message. Esc inside the bar clears and blurs it. CommandBar handles Enter and Esc itself; `resolveShortcut` returns null for them in the bar (2.3) |
 | ParsePreview | `p#parse-preview`, `data-testid=parse-preview`. Not a live region (the input's description is read on focus). Start also announces through LiveAnnouncer | Shows `tea · 4 min`, `4 min`, or a hint: empty: "Type a name and a time, like tea 4m". no-duration: "Add a time, like 5m, 1:30 or 1h15". zero: "Needs at least 1 second". too-long: "Up to 24 hours". label-too-long: "Name up to 40 characters". input-too-long: "That's too long" |
 | RecentsGrid | `section` with `h2#recents-heading` "Recent". `ol` of cards. Each card has a primary `button` ("Restart tea, 4 min", with an Alt+N hint in `aria-keyshortcuts="Alt+1"`) and a secondary icon `button` "Delete tea, 4 min". `data-testid=recent-card` | Desktop: 5 columns x 2 rows. Tablet: auto-fill, 180 px minimum. Phone: 2 columns inside RecentsSheet. Deleting moves focus to the next card, or the previous one, or the heading |
 | RecentsSheet (phone) | `button aria-expanded aria-controls` "Recent (n)" handle + region | Pull-up sheet over the lower screen. Tap the handle or swipe up/down (swipe is an enhancement; the button always works). Closed by default |
@@ -72,7 +72,7 @@ Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and 
 | TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, "Ended at 14:05" when restored), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion |
 | Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, suppressed while ringing |
 | LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min) |
-| ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.*` keys, then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
+| ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.settings`, `.recents` and `.active` through `AppStorage.remove`, which skips write-protected keys (3.11), then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
 
 ### 2.2 States
 
@@ -82,7 +82,7 @@ Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and 
 | **Idle with recents** | Dimmed `0:00`, label "Ready" | Same | Grid of up to 10 cards, newest first | |
 | **Running** | Label, live digits, progress filling, Pause and Reset | Ready for a new timer (starting a new one replaces the current) | Card of the running timer moved to first place | Title `4:00 · tea · Chronograph`, updated each second while visible |
 | **Paused** | Digits at reduced emphasis + "Paused" badge, Resume and Reset | Same | Same | Title `Paused · 3:12 · tea` |
-| **Ringing** | Shows `0:00`, progress full (behind the alert) | Inert (modal) | Inert | TimesUpAlert open. Sound loops. Title flashes `Time's up: tea` / `Chronograph`. Notification if the page is hidden and notifications are enabled and granted |
+| **Ringing** | Shows `0:00`, progress full (behind the alert) | Inert (modal) | Inert | TimesUpAlert open. Sound loops. Title flashes `Time's up: tea` (or `Time's up` with no label) / the flasher's base, which stays at its default `Chronograph`. The CountdownBlock title effect (F14) writes `document.title` for idle, running and paused only and leaves it alone while ringing; `alarm.silence()` restores `Chronograph` before that effect sets the next state's title. Notification if the page is hidden and notifications are enabled and granted |
 | **Missed** (restored more than 60 min after end) | Idle + MissedNote "‘tea’ finished at 14:05" with Dismiss | Same | Same | No sound |
 | **Offline** | No change | No change | No change | Offline chip in TopBar. Every feature works |
 | **Storage unavailable** | No change (timer works in memory) | No change | Works for this session only | "Not saving" chip with the explanation "Recent timers and settings won't be kept after you close this tab" |
@@ -90,18 +90,25 @@ Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and 
 
 ### 2.3 Keyboard (`resolveShortcut`, pure)
 
-| Key | Where | Action |
-|---|---|---|
-| Any printable character (`key.length === 1`, no Ctrl/Meta/Alt, not Space) | focus outside a text field, no modal | `preventDefault`, focus the bar, append the character |
-| `/` | outside a text field, no modal | focus the bar (character not inserted) |
-| Enter | in the bar | start if the preview is ok |
-| Space | focus on body, CountdownBlock or another non-interactive element, no modal, running or paused | toggle pause. Ignored on buttons, inputs and radios, and on key repeat |
-| Esc | outside the bar, no modal, running or paused | stop (to idle) |
-| Esc | in the bar | clear the text and blur |
-| Esc | settings open | close settings (native dialog) |
-| Esc | alert open | Stop (dialog `cancel` event) |
-| Alt+1 ... Alt+9, Alt+0 (Option on Mac; matched on `event.code` `Digit1`..`Digit0`) | anywhere including the bar, no modal | restart recent 1..10 (Alt+0 = 10th). No-op when there's no such card |
-| IME composing (`isComposing`) | anywhere | ignored |
+`resolveShortcut` owns only the rows marked **resolveShortcut**; for every other row it returns `null` and the named
+component handles the key. It returns `null` for everything while `modalOpen` (the native `<dialog>` owns Esc) and while
+`isComposing`.
+
+| Key | Where | Action | Handled by |
+|---|---|---|---|
+| Any printable character (`key.length === 1`, no Ctrl/Meta/Alt, not Space) | focus outside a text field, no modal | `preventDefault`, focus the bar, append the character | resolveShortcut (`focusBar`) |
+| `/` | outside a text field, no modal | focus the bar (character not inserted) | resolveShortcut (`focusBar`, insert null) |
+| Enter | in the bar | start if the preview is ok | CommandBar (`resolveShortcut` returns null) |
+| Space | focus on body, CountdownBlock or another non-interactive element (target `other`), no modal, running or paused | toggle pause. Ignored on buttons, inputs and radios, and on key repeat | resolveShortcut (`togglePause`) |
+| Esc | any target except the bar (`text-input`, `interactive`, `other`), no modal, running or paused | stop (to idle) | resolveShortcut (`stop`) |
+| Esc | in the bar | clear the text and blur | CommandBar (`resolveShortcut` returns null) |
+| Esc | settings open | close settings | native dialog (`resolveShortcut` returns null: modal) |
+| Esc | alert open | Stop | TimesUpAlert via dialog `cancel` (`resolveShortcut` returns null: modal) |
+| Alt+1 ... Alt+9, Alt+0 (Option on Mac; matched on `event.code` `Digit1`..`Digit0`) | anywhere including the bar, no modal. Ignored on key repeat (holding the keys restarts once) | restart recent 1..10 (Alt+0 = 10th). No-op when there's no such card | resolveShortcut (`restartRecent`) |
+| IME composing (`isComposing`) | anywhere | ignored | resolveShortcut (null) |
+
+Esc in a non-bar text input (`text-input`) stops a running or paused timer, like any other non-bar target. Today every
+other text field sits inside a modal, so this only matters if a non-modal text field is added later; revisit then.
 
 Known limitation: on Linux, Chrome and Firefox reserve Alt+1-9 for tab switching, so the page never receives them (Q7).
 
@@ -131,9 +138,12 @@ unit       := h | hr | hrs | hour | hours
             | s | sec | secs | second | seconds
 ```
 
-Splitting label and duration: try **suffixes** of the token list from longest to shortest. The first one that parses as a
-`duration` wins, and the tokens before it are the label. If no suffix parses, try **prefixes** the same way (`4m tea`,
-`2 eggs`). If neither parses, `no-duration`. Seconds = `round(h*3600 + m*60 + s)`. 0 gives `zero`, more than 86 400 gives
+Splitting label and duration: try **suffixes** of the token list from longest to shortest. The first **acceptable** one
+wins, and the tokens before it are the label. If no suffix is acceptable, try **prefixes** the same way (`4m tea`,
+`2 eggs`). If neither gives an acceptable split, `no-duration`. A split is acceptable when the duration part parses as a
+`duration` **and** the label part (its tokens joined by one space) is empty or does **not** itself parse as a `duration`.
+So two durations side by side never split into "label + duration": `5m 1h`, `1h 2h`, `30s 10` and `5 5m` are
+`no-duration`. A label that merely contains a number still works (`level 2 boss 5m`, `tea 5 5m` -> label `tea 5`). Seconds = `round(h*3600 + m*60 + s)`. 0 gives `zero`, more than 86 400 gives
 `too-long`. Label = `normaliseLabel(rest)` (trim, collapse whitespace, drop `\p{Cc}`), and more than 40 code points gives `label-too-long`.
 
 | Input | Result |
@@ -158,7 +168,8 @@ Splitting label and duration: try **suffixes** of the token list from longest to
 | `level 2 boss 5m` | 300, `level 2 boss` |
 | `tea 5 min` | 300, `tea` |
 | `` (empty), `   ` | `empty` |
-| `tea`, `1:5`, `1:60`, `5m 1h`, `1h 2h`, `30s 10`, `-5m`, `5x` | `no-duration` |
+| `tea 5 5m` | 300, `tea 5` |
+| `tea`, `1:5`, `1:60`, `5m 1h`, `1h 2h`, `30s 10`, `5 5m`, `-5m`, `5x` | `no-duration` |
 | `0`, `0:00`, `0.2s` | `zero` |
 | `25h`, `24:00:01`, `1441` | `too-long` |
 | 41-character label + ` 5m` | `label-too-long` |
@@ -236,8 +247,11 @@ pause, resume and +1 min.
 ### 3.8 Theme (`src/theme/`)
 
 - `resolveTheme(setting, prefersDark)`. `applyTheme` sets `data-theme` and `style.colorScheme` on `<html>`.
-- `src/theme/initTheme.ts` is imported first in `main.tsx`. It reads settings synchronously and applies the theme before
-  React renders. There's no inline script, so the CSP stays strict. The CSS default follows `prefers-color-scheme`, so only
+- `src/theme/initTheme.ts` exports a function, not a side-effect module: `initTheme({ getItem, prefersDark, root })`
+  (F10). It reads only `theme` from `chronograph.settings` (allow-listed; anything missing, unparsable or unknown means
+  `system`, and a throwing `getItem` is caught), resolves it and calls `applyTheme(root, ...)`. `src/main.tsx` calls it
+  synchronously **before `createRoot`**, with `localStorage.getItem` (bound), `matchMedia('(prefers-color-scheme: dark)').matches`
+  and `document.documentElement`. That wiring is part of **F19** (which owns `main.tsx`). There's no inline script, so the CSP stays strict. The CSS default follows `prefers-color-scheme`, so only
   users who override the system theme can see a one-frame flash.
 
 ### 3.9 Asset manifest (`src/assets/`)
@@ -252,6 +266,27 @@ pause, resume and +1 min.
 
 - `usePwaStatus` wraps `useRegisterSW` from `virtual:pwa-register/react` (mocked in unit tests).
 - `useOnlineStatus` uses `navigator.onLine` and the `online`/`offline` events. It only drives the chip.
+
+### 3.11 Storage adapter (`src/storage/appStorage.ts`)
+
+The read pipeline is in section 5. These rules settle the edge cases (contract 1.1.0, confirmed from the F3 build):
+
+| Situation | Behaviour |
+|---|---|
+| `getBackend` throws or returns null, or the boot probe fails | Memory mode from the start, status `unavailable` |
+| `getItem`, `setItem` or `removeItem` throws later | Switch to memory mode for the rest of the session, status `unavailable`, status listeners fire. A failed read returns the fallback; a failed write is stored in memory |
+| Switch to memory mode | Values already in the backend are **not** copied (the backend may be unreadable). Stores keep their own snapshots from boot and don't re-read, so the user sees no change; only this session's later writes are kept |
+| Decode finds `version > currentVersion` | Fallback, and the key becomes write-protected: `write` **and** `remove` skip it, so an older app never overwrites or deletes a newer app's data |
+| Later decode finds the key absent or at `version <= currentVersion` (a read or an external change) | Protection lifts (the newer tab removed or downgraded it) |
+| Oversized, unparsable or version-less payload | Fallback; protection state unchanged |
+| `storage` event for the key | Decoded with the same rules (including protection) and delivered to that key's `onExternalChange` listeners, also in memory mode |
+| `storage` event with a null key (another tab called `localStorage.clear()`) | Every listener of every key receives its fallback; protection lifts |
+
+`PersistedKey<T>` is invariant in `T` (`encode` takes a `T`), so every method that takes a key is generic
+(`remove<T>(key: PersistedKey<T>)`), never `PersistedKey<unknown>`.
+
+ErrorBoundary "Reset saved data" removes keys through `AppStorage.remove`, so a write-protected (newer-version) key
+survives. That is intended: this version never decodes such a key, so it can't be what crashed the app.
 
 ---
 
@@ -385,7 +420,8 @@ caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB,
 
 | Group | Tokens | Proposed light / dark (moss green accent; replace with mockup values, Q8) |
 |---|---|---|
-| Surfaces | `--color-bg`, `--color-surface`, `--color-surface-glass`, `--color-border` | `#F4F5F0` / `#111410`; `#FFFFFF` / `#1A1E18`; `rgb(255 255 255 / 0.72)` / `rgb(22 26 20 / 0.72)`; `#D5D9CF` / `#2E352B` |
+| Surfaces | `--color-bg`, `--color-surface`, `--color-surface-glass` | `#F4F5F0` / `#111410`; `#FFFFFF` / `#1A1E18`; `rgb(255 255 255 / 0.72)` / `rgb(22 26 20 / 0.72)` |
+| Boundaries | `--color-border` (control boundary: command bar input, recent cards, radios, switch, slider track, outline buttons), `--color-divider` (decorative: separators, panel edges, nothing that identifies a control) | `#7A8270` / `#6E7866` (about 3.65:1 on bg and 4.0:1 on surface light; 4.0:1 on bg and 3.65:1 on surface dark); `#D5D9CF` / `#2E352B` (the 1.0.0 border values, 1.31:1 / 1.47:1 on bg, no requirement) |
 | Text | `--color-text`, `--color-text-muted`, `--color-text-on-photo` | `#1B1F17` / `#EEF1EA`; `#545B4E` / `#A9B1A2`; `#FFFFFF` / `#FFFFFF` |
 | Accent | `--color-accent`, `--color-accent-hover`, `--color-on-accent`, `--color-focus` | `#47683A` / `#9DC183`; `#3B5830` / `#B2D19B`; `#FFFFFF` / `#10200A`; `#2F5D23` / `#C3E3AA` |
 | Status | `--color-danger`, `--color-on-danger` | `#A3332B` / `#F2857B`; `#FFFFFF` / `#2A0805` |
@@ -398,7 +434,10 @@ caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB,
 | Layers | `--z-background`, `--z-content`, `--z-sheet`, `--z-dialog`, `--z-alert`, `--z-toast` | |
 
 Contrast: `tests/theme/contrast.test.ts` parses `tokens.css` and asserts WCAG AA for each pair in both themes: text and
-text-muted on bg and surface at least 4.5:1, on-accent on accent at least 4.5:1, focus and border on bg at least 3:1.
+text-muted on bg and surface at least 4.5:1, on-accent on accent at least 4.5:1, and `--color-focus` and `--color-border`
+on bg **and** surface at least 3:1 (WCAG 1.4.11: they identify controls and focus). `--color-divider` has no contrast
+requirement and must never be the only thing that marks a control's boundary. The 1.0.0 border values (1.31:1 light,
+1.47:1 dark) failed this rule, so they moved to `--color-divider` and `--color-border` got the darker or lighter values above.
 Text over photos is guarded by the scrim and checked visually in review (axe can't measure text over images).
 
 ---
@@ -510,7 +549,7 @@ the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the 
 | F8 ∥ | 1 | `createNotifier` + `createTitleFlasher` | `npx vitest run src/alerts/notifier.test.ts src/alerts/titleFlasher.test.ts` | `src/alerts/notifier.ts`, `src/alerts/titleFlasher.ts`, tests | F0 |
 | F10 ∥ | 1 | Theme tokens (light/dark/system/reduced motion), `resolveTheme`, `applyTheme`, `initTheme`, `useTheme`, token-usage and contrast tests | `npx vitest run src/theme tests/theme` | `src/theme/tokens.css`, `src/theme/theme.ts`, `src/theme/initTheme.ts`, `src/theme/useTheme.ts`, tests, `tests/theme/tokens-usage.test.ts`, `tests/theme/contrast.test.ts` | F0 |
 | F11 ∥ | 1 | `resolveShortcut` (pure, table 2.3) | `npx vitest run src/input/shortcuts.test.ts` | `src/input/shortcuts.ts`, `src/input/shortcuts.test.ts` | F0 |
-| F3b | 2 | Storage keys: `settingsKey`, `recentsKey`, `activeKey` guards + storage contract conformance test | `npx vitest run tests/contract/storage.contract.test.ts src/storage/keys.test.ts` | `src/storage/keys.ts`, `src/storage/keys.test.ts`, `tests/contract/storage.contract.test.ts`, `tests/contract/fixtures/storage/**` | F2, F3 |
+| F3b | 2 | Storage keys: `settingsKey`, `recentsKey`, `activeKey` guards + storage contract conformance test; `appStorage.remove` made generic (1.1.0) | `npx vitest run tests/contract/storage.contract.test.ts src/storage/keys.test.ts src/storage/appStorage.test.ts` | `src/storage/keys.ts`, `src/storage/keys.test.ts`, `src/storage/appStorage.ts`, `src/storage/appStorage.test.ts`, `tests/contract/storage.contract.test.ts`, `tests/contract/fixtures/storage/**` | F2, F3 |
 | F4 ∥ | 3 | `addRecent`/`removeRecent`/`recentKey` + `createRecentsStore` | `npx vitest run src/domain/recents.test.ts src/recents` | `src/domain/recents.ts`, `src/recents/recentsStore.ts`, tests | F3b |
 | F5 ∥ | 3 | `createSettingsStore` + `DEFAULT_SETTINGS` (repair, clamp) | `npx vitest run src/settings` | `src/settings/settingsStore.ts`, test | F3b, F6a |
 | F9 ∥ | 3 | `createTimerController` (deadline, display tick, wake, persist, restore, cross-tab, ring callbacks) | `npx vitest run src/timer/timerController.test.ts` | `src/timer/timerController.ts`, test | F2, F3b |
@@ -526,9 +565,21 @@ the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the 
 | F16 ∥ | 5 | `RecentsArea` + `RecentsGrid` + `RecentsSheet` + `PresetChips` (empty, list, delete focus, phone sheet) | `npx vitest run src/components/Recents` | `src/components/Recents/*` | F12 |
 | F17 ∥ | 5 | `SettingsDialog` (sound + preview, volume, notifications switch incl. denied, background picker, theme, credits; responsive panel/sheet) | `npx vitest run src/components/SettingsDialog` | `src/components/SettingsDialog/*` | F12, F6e |
 | F18 ∥ | 5 | `TimesUpAlert` (Stop, +1 min, Esc, restored "Ended at", audio-locked hint) | `npx vitest run src/components/TimesUpAlert` | `src/components/TimesUpAlert/*` | F12 |
-| F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, shortcuts wired, audio unlock listeners, `Toasts`, `ErrorBoundary` with Reset saved data | `npx vitest run src/app` | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18 |
+| F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, `initTheme` called in `main.tsx` before `createRoot`, shortcuts wired, audio unlock listeners, `Toasts`, `ErrorBoundary` with Reset saved data | `npx vitest run src/app` | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18 |
 | F20 | 7 | PWA + CSP: vite-plugin-pwa config (ADR 0004), web app manifest, update/offline toasts wired, build-time CSP meta plugin (section 8), `sourcemap: false`, `assetsInlineLimit: 0` | `npm run build && grep -q "Content-Security-Policy" dist/index.html && test -f dist/sw.js && ! ls dist/assets/*.map` | `vite.config.ts`, `index.html` | F19, F6e |
 | F21 | 8 | E2E suite (section 10) on `desktop` and `phone` with axe in each state and a CSP-violation listener | `npm run build && npx playwright test` | `e2e/*.spec.ts`, `e2e/fixtures.ts`, `playwright.config.ts` | F20 |
+
+Follow-ups from wave 1 (contract 1.1.0), part of the named task's scope and check:
+- **F3b** switches `src/storage/appStorage.ts` to the generic `remove<T>(key: PersistedKey<T>)` (the F3 build still has
+  `PersistedKey<unknown>`), and its tests cover the 3.11 table. F3b's files gain `src/storage/appStorage.ts` and its test.
+- **F12** repoints the local, structurally identical type copies that wave-1 builders declared until the owners merged:
+  `ThemeSetting` (owner `src/settings/settingsStore.ts`, F5; copy in `src/theme/theme.ts`) and `Scheduler` (owner
+  `src/platform/types.ts`, F3; copy in `src/alerts/titleFlasher.ts`). Check: `grep` finds no other declaration of either
+  type, and `npm run typecheck` passes.
+- **F19** wires `initTheme` into `src/main.tsx` before `createRoot` (3.8). Check: a test that the root has `data-theme`
+  before the first render.
+- **F10** splits `--color-border` / `--color-divider` (section 7) and the contrast test checks border and focus on bg and surface.
+- The `eslint.config.js` `ignores` entry for the lint-canary fixture belongs to **D1** (devsecops), not to a frontend task.
 
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F3b ∥ F7 ∥ (F6d, F6b, F6c in
 sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9 in parallel, then F6e when the
@@ -543,7 +594,7 @@ None. There's no backend (`.claude/team.json` has `backend: null`).
 
 | ID | Task: one output | Check | Files | Depends |
 |---|---|---|---|---|
-| D1 ∥ | CI workflow: Node from `.nvmrc`, `npm ci`, lint, typecheck, `test:ci` (coverage gate), build, Playwright `desktop` + `phone` (Chromium), upload reports; `permissions: contents: read`; actions pinned by SHA; concurrency cancel | Workflow green on the PR; `actionlint` and `zizmor` clean | `.github/workflows/ci.yml` | F0 |
+| D1 ∥ | CI workflow: Node from `.nvmrc`, `npm ci`, lint, typecheck, `test:ci` (coverage gate), build, Playwright `desktop` + `phone` (Chromium), upload reports; `permissions: contents: read`; actions pinned by SHA; concurrency cancel. Plus a **lint canary** (ADR 0001): a fixture that violates `react/no-danger`, a `jsx-a11y` rule and a `react-hooks` rule must make ESLint fail with each rule id reported, proving the plugins under npm `overrides` still load and run on ESLint 10. The fixture is listed in `ignores` in `eslint.config.js` (so `npm run lint` stays green) and the canary runs `npx eslint --no-ignore --format json` on it | Workflow green on the PR; `actionlint` and `zizmor` clean; canary step fails if any expected rule id is missing from the ESLint output | `.github/workflows/ci.yml`, `.github/lint-canary/**`, `eslint.config.js` (one `ignores` entry) | F0 |
 | D2 | Build-output gate: built `dist/index.html` CSP meta equals the policy in `docs/security/csp.md` and contains no `unsafe-`; no `*.map` in `dist`; precache total at most 5 MB. Optional: trial Trusted Types | Script exits 0 on a real build and 1 on seeded bad fixtures | `.github/scripts/check-dist.mjs`, `.github/scripts/fixtures/**`, `docs/security/csp.md`, `.github/workflows/ci.yml` | F20, D1 |
 | D3 ∥ | Dependency audit: `npm audit --omit=dev --audit-level=high` (blocking), full `npm audit` (report), `npm audit signatures`; Dependabot for npm + github-actions | CI steps present and green; `.github/dependabot.yml` valid | `.github/workflows/ci.yml`, `.github/dependabot.yml` | D1 |
 | D4 ∥ | Licence check: production dependency licences on an allowlist (MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, 0BSD, OFL-1.1 for the font package only); dev licences reported; asset test (`tests/assets`) confirmed as a required step | CI step green; fails when the allowlist is narrowed in a dry run | `.github/workflows/ci.yml`, `docs/security/licences.md` | D1 |
