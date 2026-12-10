@@ -1,14 +1,19 @@
 ---
 name: scanner-quirks
-description: Chronograph CI/scanner quirks - semgrep auto config, ESLint typed lint on .github scripts, local tool setup, hook limits
+description: How to run security checks in chronograph reviews: team scan behaviour, semgrep/zizmor settings, ESLint probing, known lint gaps
 metadata:
   type: reference
 ---
 
-- **semgrep `--config auto`** refuses to run with `--metrics=off`; team-gates uses explicit packs (p/javascript, p/typescript, p/react, p/secrets, p/github-actions) with metrics off instead.
-- **ESLint typed lint** (`projectService`) errors on any `.mjs`/`.ts` outside the tsconfigs, so `eslint .` breaks on new `.github/scripts/*.mjs`. Write CI scripts as `.js` (covered by the `**/*.js` disableTypeChecked block) and use `process.stdout.write`, not `console`, so a future `no-console` does not trip them.
-- **Local tools (macOS, 2026-12):** no actionlint, zizmor, pipx, shellcheck; Docker daemon usually down. Working setup: zizmor + semgrep in a scratchpad venv; actionlint and trivy from `gh release download` with the release checksums file verified.
-- **Hooks:** bash commands that mention `~/.claude` are refused (use the Read tool for templates); multi-command git pipelines are refused in worktrees, so run `git ls-remote` one repo per call.
+- **Team scan** (`python3 ~/.claude/team/team_hooks.py scan <branch>`), fixed 2026-12-10: each run uses its own temp checkout of the branch's exact SHA, so parallel scans are safe; scanner applicability (lockfile, workflows, Dockerfile, IaC) is read from the scanned branch; osv-scanner runs with `--no-ignore`; a scanner that did not really run (exit 126/127, osv 128, semgrep 2, gitleaks "0 commits scanned") is listed under `failed`, the scan exits 3, and the devsecops check fails. `2>&1` no longer trips bash-guard.
+- semgrep `--config auto` default ignores skip tests/ dirs; tests/ is not scanned.
+- semgrep `--config auto` exits 2 if combined with `--metrics=off`. CI (team-gates.yml) runs semgrep 1.188.0 with p/javascript p/typescript p/react p/secrets p/github-actions and metrics off; reproduce that locally for parity (local was 1.189.0 on 2026-12-10).
+- zizmor runs offline by default, so online audits (impostor-commit, known-vulnerable-actions, ref-confusion) don't run; pass a GH token to enable them.
+- **ESLint typed lint** (`projectService`) errors on any `.mjs`/`.ts` outside the tsconfigs, so `eslint .` breaks on new `.github/scripts/*.mjs`. Write CI scripts as `.js` (covered by the `**/*.js` disableTypeChecked block) and use `process.stdout.write`, not `console`.
+- Probe ESLint rules without writing app source: `npx eslint --stdin --stdin-filename <EXISTING src file path> < probe.txt`. A new .ts path fails with "not found by the project service"; .js/.jsx paths work with any name.
+- Node 25 runs .ts directly, so a copy of the hand-written JSON-Schema checker from tests/assets/assets.test.ts can be probed in the scratchpad.
+- **Local tools (macOS, 2026-12-10):** gitleaks, osv-scanner, trivy via Homebrew; semgrep and zizmor via pipx. No actionlint or shellcheck; Docker daemon usually down.
 - **Trivy image** pin: same index digest on Docker Hub `aquasec/trivy` and `ghcr.io/aquasecurity/trivy`; cross-check both before bumping (March 2026 trivy release compromise).
+- Known lint gaps after F0 hardening (accepted as Low, 2026-12-10): `setHTMLUnsafe`, `setAttribute('srcdoc'|'on*')`, `Reflect.set(el,'innerHTML')` are not flagged; no-restricted-imports for src/test covers only .ts/.tsx. See [[asset-schema-checker]].
 
 Related: [[lint-canary]]
