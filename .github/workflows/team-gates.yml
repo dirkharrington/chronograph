@@ -41,7 +41,7 @@ jobs:
 
       - name: SAST (fails on findings)
         run: >-
-          pipx run semgrep==1.188.0 scan --metrics=off --error
+          pipx run semgrep==1.189.0 scan --metrics=off --error
           --config p/javascript --config p/typescript --config p/react
           --config p/secrets --config p/github-actions
 
