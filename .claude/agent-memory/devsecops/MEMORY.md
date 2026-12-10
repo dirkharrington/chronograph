@@ -1,0 +1,1 @@
+- [Scanner quirks](scanner_quirks.md) — semgrep auto vs metrics, typed-lint on .github scripts, local scanner setup, hook limits
