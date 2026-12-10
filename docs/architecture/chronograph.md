@@ -555,7 +555,7 @@ None. There's no backend (`.claude/team.json` has `backend: null`).
 
 ## 12. Open questions
 
-**Answered 2026-12-10:** the user approved every proposed default below. Q2 (hosting) stays open and blocks D7 only; Q4 means the user approves the candidate photos before F6c commits them. Q8: use the mockup's values (accent moss `#3f8a4f`, Figtree, digits 132px on desktop, glass surfaces at 72% opacity with 14px blur).
+**Answered 2026-12-10:** the user approved every proposed default below. Q2 (hosting) stays open and blocks D7 only; Q4 means the user approves the candidate photos before F6c commits them. Q8: the section 7 tokens stand (Figtree, glass surfaces at 72% opacity with 14px blur, digits clamp to 13rem). The mockup's moss `#3f8a4f` gives about 4.2:1 against white text, below the AA 4.5:1 the contrast test requires, so the accent is section 7's `#47683A` (light) / `#9DC183` (dark).
 
 | # | Question | Proposal (used until answered) |
 |---|---|---|
