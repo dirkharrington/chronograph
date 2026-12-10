@@ -1,0 +1,23 @@
+import type { VisibilitySource } from '../../platform/types';
+
+export class FakeVisibility implements VisibilitySource {
+  private visible = true;
+  private readonly listeners = new Set<() => void>();
+  isVisible(): boolean {
+    return this.visible;
+  }
+  onWake(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+  }
+  /** Becomes visible and fires every wake listener. */
+  wake(): void {
+    this.visible = true;
+    for (const listener of [...this.listeners]) listener();
+  }
+}

@@ -1,0 +1,150 @@
+export interface TimerSpec {
+  readonly label: string | null;
+  readonly durationSeconds: number;
+}
+
+export type TimerState =
+  | { readonly status: 'idle' }
+  | {
+      readonly status: 'running';
+      readonly timer: TimerSpec;
+      readonly endsAtMs: number;
+      readonly segmentMs: number;
+    }
+  | {
+      readonly status: 'paused';
+      readonly timer: TimerSpec;
+      readonly remainingMs: number;
+      readonly segmentMs: number;
+    }
+  | { readonly status: 'ringing'; readonly timer: TimerSpec; readonly endedAtMs: number };
+
+export type TimerEvent =
+  | { readonly type: 'start'; readonly timer: TimerSpec; readonly now: number }
+  | { readonly type: 'pause'; readonly now: number }
+  | { readonly type: 'resume'; readonly now: number }
+  | { readonly type: 'reset' }
+  | { readonly type: 'stop' }
+  | { readonly type: 'tick'; readonly now: number }
+  | { readonly type: 'addMinute'; readonly now: number };
+
+const IDLE = { status: 'idle' } as const;
+const ADD_MINUTE_MS = 60_000;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+function pausedAtFull(timer: TimerSpec): TimerState {
+  const full = timer.durationSeconds * 1000;
+  return { status: 'paused', timer, remainingMs: full, segmentMs: full };
+}
+
+/** Transition table: design doc section 3.2. Ignored events return the SAME state object. */
+export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
+  if (event.type === 'start') {
+    const segmentMs = event.timer.durationSeconds * 1000;
+    return { status: 'running', timer: event.timer, endsAtMs: event.now + segmentMs, segmentMs };
+  }
+  switch (state.status) {
+    case 'idle':
+      return state;
+    case 'running':
+      switch (event.type) {
+        case 'pause':
+          return {
+            status: 'paused',
+            timer: state.timer,
+            remainingMs: clamp(state.endsAtMs - event.now, 0, state.segmentMs),
+            segmentMs: state.segmentMs,
+          };
+        case 'reset':
+          return pausedAtFull(state.timer);
+        case 'stop':
+          return IDLE;
+        case 'tick':
+          return event.now >= state.endsAtMs
+            ? { status: 'ringing', timer: state.timer, endedAtMs: state.endsAtMs }
+            : state;
+        default:
+          return state;
+      }
+    case 'paused':
+      switch (event.type) {
+        case 'resume':
+          return {
+            status: 'running',
+            timer: state.timer,
+            endsAtMs: event.now + state.remainingMs,
+            segmentMs: state.segmentMs,
+          };
+        case 'reset':
+          return pausedAtFull(state.timer);
+        case 'stop':
+          return IDLE;
+        default:
+          return state;
+      }
+    case 'ringing':
+      switch (event.type) {
+        case 'stop':
+          return IDLE;
+        case 'addMinute':
+          return {
+            status: 'running',
+            timer: state.timer,
+            endsAtMs: event.now + ADD_MINUTE_MS,
+            segmentMs: ADD_MINUTE_MS,
+          };
+        default:
+          return state;
+      }
+  }
+}
+
+/** clamp(endsAtMs - now, 0, segmentMs) when running; remainingMs when paused; 0 when ringing; 0 when idle. */
+export function remainingMs(state: TimerState, now: number): number {
+  switch (state.status) {
+    case 'running':
+      return clamp(state.endsAtMs - now, 0, state.segmentMs);
+    case 'paused':
+      return state.remainingMs;
+    default:
+      return 0;
+  }
+}
+
+/** Elapsed fraction of the current segment, 0..1 (idle 0, ringing 1). */
+export function progress(state: TimerState, now: number): number {
+  switch (state.status) {
+    case 'idle':
+      return 0;
+    case 'ringing':
+      return 1;
+    default:
+      return 1 - remainingMs(state, now) / state.segmentMs;
+  }
+}
+
+/** Boot-time restore policy (ADR 0002). */
+export const RESTORE_RING_WINDOW_MS = 3_600_000;
+
+export interface MissedTimer {
+  readonly timer: TimerSpec;
+  readonly endedAtMs: number;
+}
+
+export type RestoreResult =
+  | { readonly state: TimerState; readonly missed: null }
+  | { readonly state: { readonly status: 'idle' }; readonly missed: MissedTimer };
+
+export function restoreTimer(persisted: TimerState, now: number): RestoreResult {
+  if (persisted.status === 'running' && persisted.endsAtMs <= now) {
+    const endedAtMs = persisted.endsAtMs;
+    if (now - endedAtMs <= RESTORE_RING_WINDOW_MS) {
+      return { state: { status: 'ringing', timer: persisted.timer, endedAtMs }, missed: null };
+    }
+    return { state: IDLE, missed: { timer: persisted.timer, endedAtMs } };
+  }
+  return { state: persisted, missed: null };
+}
