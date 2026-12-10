@@ -1,6 +1,6 @@
 # ADR 0001: Stack
 
-- Status: **Proposed. Needs user confirmation** (see "Confirm" at the end)
+- Status: **Accepted** (user approved the proposed defaults, 2026-12-10)
 - Date: 2026-12-10
 - Deciders: user (confirm), architect (proposal)
 
