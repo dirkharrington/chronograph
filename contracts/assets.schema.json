@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chronograph.local/contracts/assets.schema.json",
+  "title": "Chronograph asset manifest",
+  "description": "Schema for src/assets/manifest.json: every bundled sound, background photo, font and app icon, plus every code-synthesised sound. The asset test (task F6a) validates the manifest against this schema, checks that every file under src/assets/sounds, src/assets/backgrounds and public/icons has exactly one entry and vice versa, that sha256 and bytes match the file on disk, and that ASSETS.md has a row with the same id, title, author, sourceUrl and licence for every entry. File paths are relative to the repository root.",
+  "x-contract-version": "1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "defaults", "sounds", "backgrounds", "fonts", "icons"],
+  "properties": {
+    "version": { "const": 1, "x-data-class": "public" },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["soundId", "backgroundId"],
+      "properties": {
+        "soundId": {
+          "description": "Must be the id of a sound with kind 'synth', so the default works even before any file decodes.",
+          "$ref": "#/$defs/AssetId",
+          "x-data-class": "public"
+        },
+        "backgroundId": {
+          "description": "'plain' or the id of a background entry.",
+          "$ref": "#/$defs/AssetId",
+          "x-data-class": "public"
+        }
+      },
+      "x-data-class": "public"
+    },
+    "sounds": {
+      "description": "6 to 8 sounds in total, at least 2 of them synth and at least 1 a file.",
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/Sound" },
+      "x-data-class": "public"
+    },
+    "backgrounds": {
+      "description": "6 to 8 photos. The 'plain' option is built in and has no entry.",
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/Background" },
+      "x-data-class": "public"
+    },
+    "fonts": {
+      "type": "array",
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/Font" },
+      "x-data-class": "public"
+    },
+    "icons": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/Icon" },
+      "x-data-class": "public"
+    }
+  },
+  "$defs": {
+    "AssetId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "Title": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "Sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "minLength": 64, "maxLength": 64 },
+    "MediaLicence": {
+      "description": "Licences allowed for sounds, photos and icons. CC0-1.0: Creative Commons Zero. PDM-1.0: Public Domain Mark. LicenseRef-US-Gov-PD: work of the US federal government (e.g. NASA-produced imagery), public domain in the US.",
+      "enum": ["CC0-1.0", "PDM-1.0", "LicenseRef-US-Gov-PD"]
+    },
+    "LicenceUrl": {
+      "type": "string",
+      "pattern": "^https://",
+      "maxLength": 300
+    },
+    "ThirdPartySourceUrl": {
+      "description": "Page the asset was taken from, on an approved source. Adding a host is a contract change.",
+      "type": "string",
+      "pattern": "^https://(www\\.)?(kenney\\.nl|commons\\.wikimedia\\.org|images\\.nasa\\.gov|([a-z0-9-]+\\.)?nasa\\.gov|freesound\\.org|github\\.com|fonts\\.google\\.com)/",
+      "maxLength": 2048
+    },
+    "Provenance": {
+      "description": "Who made it and on what terms. origin 'original' means created for this repo (code-synthesised sound, in-house icon); it is dedicated CC0-1.0 and needs no sourceUrl.",
+      "type": "object",
+      "required": ["origin", "author", "licence", "licenceUrl"],
+      "properties": {
+        "origin": { "enum": ["third-party", "original"], "x-data-class": "public" },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120, "x-data-class": "public" },
+        "sourceUrl": { "$ref": "#/$defs/ThirdPartySourceUrl", "x-data-class": "public" },
+        "licence": { "$ref": "#/$defs/MediaLicence", "x-data-class": "public" },
+        "licenceUrl": { "$ref": "#/$defs/LicenceUrl", "x-data-class": "public" },
+        "modifications": {
+          "description": "What was changed from the source, e.g. 'transcoded OGG to MP3 128 kbps, trimmed to 1.2 s' or 'resized to 1920 px long edge, WebP q75, metadata stripped'.",
+          "type": "string",
+          "maxLength": 300,
+          "x-data-class": "public"
+        }
+      },
+      "if": { "properties": { "origin": { "const": "third-party" } } },
+      "then": { "required": ["sourceUrl", "modifications"] },
+      "else": { "properties": { "licence": { "const": "CC0-1.0" } } }
+    },
+    "Sound": {
+      "oneOf": [{ "$ref": "#/$defs/FileSound" }, { "$ref": "#/$defs/SynthSound" }]
+    },
+    "SoundCommon": {
+      "type": "object",
+      "required": ["id", "title", "loopGapMs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/AssetId", "x-data-class": "public" },
+        "title": { "$ref": "#/$defs/Title", "x-data-class": "public" },
+        "loopGapMs": {
+          "description": "Silence appended after the sound before it repeats while ringing.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "x-data-class": "public"
+        }
+      }
+    },
+    "FileSound": {
+      "allOf": [{ "$ref": "#/$defs/SoundCommon" }, { "$ref": "#/$defs/Provenance" }],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["kind", "file", "sha256", "bytes"],
+      "properties": {
+        "kind": { "const": "file", "x-data-class": "public" },
+        "file": {
+          "type": "string",
+          "pattern": "^src/assets/sounds/[a-z0-9-]+\\.mp3$",
+          "maxLength": 120,
+          "x-data-class": "public"
+        },
+        "sha256": { "$ref": "#/$defs/Sha256", "x-data-class": "public" },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 200000, "x-data-class": "public" }
+      },
+      "examples": [
+        {
+          "id": "glass",
+          "title": "Glass",
+          "kind": "file",
+          "file": "src/assets/sounds/glass.mp3",
+          "sha256": "3f0a9c1d2e4b5a6978c0d1e2f3a4b5c6d7e8f90112233445566778899aabbccd",
+          "bytes": 24000,
+          "loopGapMs": 700,
+          "origin": "third-party",
+          "author": "Kenney",
+          "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+          "licence": "CC0-1.0",
+          "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "modifications": "transcoded OGG to MP3 128 kbps, trimmed to 1.1 s"
+        }
+      ]
+    },
+    "SynthSound": {
+      "allOf": [{ "$ref": "#/$defs/SoundCommon" }, { "$ref": "#/$defs/Provenance" }],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["kind", "recipe"],
+      "properties": {
+        "kind": { "const": "synth", "x-data-class": "public" },
+        "recipe": {
+          "description": "Key of a recipe in src/audio/synthRecipes.ts. origin must be 'original'.",
+          "$ref": "#/$defs/AssetId",
+          "x-data-class": "public"
+        },
+        "origin": { "const": "original", "x-data-class": "public" }
+      },
+      "examples": [
+        {
+          "id": "chime",
+          "title": "Chime",
+          "kind": "synth",
+          "recipe": "chime",
+          "loopGapMs": 800,
+          "origin": "original",
+          "author": "Chronograph contributors",
+          "licence": "CC0-1.0",
+          "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+        }
+      ]
+    },
+    "Background": {
+      "allOf": [{ "$ref": "#/$defs/Provenance" }],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["id", "title", "file", "sha256", "bytes", "thumbFile", "thumbSha256", "thumbBytes", "width", "height", "tone", "origin"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/AssetId",
+          "not": { "const": "plain" },
+          "x-data-class": "public"
+        },
+        "title": {
+          "description": "Accessible name in the background picker, e.g. 'Moss-covered forest floor'.",
+          "$ref": "#/$defs/Title",
+          "x-data-class": "public"
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^src/assets/backgrounds/[a-z0-9-]+\\.webp$",
+          "maxLength": 120,
+          "x-data-class": "public"
+        },
+        "sha256": { "$ref": "#/$defs/Sha256", "x-data-class": "public" },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 500000, "x-data-class": "public" },
+        "thumbFile": {
+          "type": "string",
+          "pattern": "^src/assets/backgrounds/thumbs/[a-z0-9-]+\\.webp$",
+          "maxLength": 120,
+          "x-data-class": "public"
+        },
+        "thumbSha256": { "$ref": "#/$defs/Sha256", "x-data-class": "public" },
+        "thumbBytes": { "type": "integer", "minimum": 1, "maximum": 40000, "x-data-class": "public" },
+        "width": {
+          "description": "Pixel width of the main file; long edge is 1920.",
+          "type": "integer",
+          "minimum": 640,
+          "maximum": 1920,
+          "x-data-class": "public"
+        },
+        "height": { "type": "integer", "minimum": 640, "maximum": 1920, "x-data-class": "public" },
+        "tone": {
+          "description": "Overall brightness, used to choose the scrim strength so text stays readable in both themes.",
+          "enum": ["light", "dark"],
+          "x-data-class": "public"
+        },
+        "objectPosition": {
+          "description": "CSS object-position / background-position keeping the subject visible on narrow screens.",
+          "type": "string",
+          "pattern": "^(\\d{1,3}% \\d{1,3}%|center|top|bottom|left|right)$",
+          "maxLength": 9,
+          "x-data-class": "public"
+        },
+        "origin": { "const": "third-party", "x-data-class": "public" }
+      }
+    },
+    "Font": {
+      "description": "Fonts come from an npm package and are bundled by Vite. Licence OFL-1.1 is allowed for fonts only, pending user confirmation (ADR 0001, Confirm #3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "family", "package", "author", "sourceUrl", "licence", "licenceUrl"],
+      "properties": {
+        "id": { "$ref": "#/$defs/AssetId", "x-data-class": "public" },
+        "family": { "type": "string", "minLength": 1, "maxLength": 60, "x-data-class": "public" },
+        "package": {
+          "type": "string",
+          "pattern": "^@?[a-z0-9-]+(/[a-z0-9-]+)?$",
+          "maxLength": 100,
+          "x-data-class": "public"
+        },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120, "x-data-class": "public" },
+        "sourceUrl": { "$ref": "#/$defs/ThirdPartySourceUrl", "x-data-class": "public" },
+        "licence": { "enum": ["OFL-1.1"], "x-data-class": "public" },
+        "licenceUrl": { "$ref": "#/$defs/LicenceUrl", "x-data-class": "public" }
+      },
+      "examples": [
+        {
+          "id": "figtree",
+          "family": "Figtree",
+          "package": "@fontsource-variable/figtree",
+          "author": "Erik Kennedy",
+          "sourceUrl": "https://github.com/erikdkennedy/figtree",
+          "licence": "OFL-1.1",
+          "licenceUrl": "https://openfontlicense.org/open-font-license-official-text/"
+        }
+      ]
+    },
+    "Icon": {
+      "description": "App and favicon images, created for this repo.",
+      "allOf": [{ "$ref": "#/$defs/Provenance" }],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["id", "title", "file", "sha256", "bytes", "purpose", "origin"],
+      "properties": {
+        "id": { "$ref": "#/$defs/AssetId", "x-data-class": "public" },
+        "title": { "$ref": "#/$defs/Title", "x-data-class": "public" },
+        "file": {
+          "type": "string",
+          "pattern": "^public/icons/[a-z0-9-]+\\.(png|svg|ico)$",
+          "maxLength": 120,
+          "x-data-class": "public"
+        },
+        "sha256": { "$ref": "#/$defs/Sha256", "x-data-class": "public" },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 100000, "x-data-class": "public" },
+        "purpose": { "enum": ["any", "maskable", "favicon"], "x-data-class": "public" },
+        "origin": { "const": "original", "x-data-class": "public" }
+      }
+    }
+  }
+}

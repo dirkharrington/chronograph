@@ -1,0 +1,57 @@
+# ADR 0002: Timer accuracy (end timestamp, injected clock, separate deadline timeout)
+
+- Status: Proposed (agreed in principle in PLAN.md "How the timer stays accurate")
+- Date: 2026-12-10
+
+## Context
+
+A countdown must ring on time and show the right time left:
+- when the tab is in the background (browsers throttle timers in hidden tabs; Chrome's "intensive throttling" runs
+  *chained* timers only once a minute after a page has been hidden for 5 minutes),
+- after the device sleeps,
+- after a reload or a browser restart (PLAN: "restore a running timer after reload"),
+- under test, without real waiting.
+
+## Options
+
+1. **Counter.** Decrement a counter with `setInterval(1000)`. Drifts, stops when throttled or asleep, and is lost on reload. Rejected.
+2. **Monotonic clock** (`performance.now()` + `timeOrigin`). Immune to wall-clock changes, but on some platforms it pauses
+   during sleep and it can't be persisted across reloads. Rejected as the source of truth.
+3. **Wall-clock end timestamp** (`endsAtMs = Date.now() + remaining`), recompute `remaining = endsAtMs - now()` on every tick,
+   persist `endsAtMs`. Chosen.
+4. **Keep the tab "audible"** by playing silent audio so it isn't throttled. Costs battery, is blocked by autoplay rules and
+   looks like abuse. Rejected.
+5. **Scheduled system notification** (Notification Triggers / push). Notification Triggers never shipped, and push needs a
+   server. Rejected (no backend).
+
+## Decision
+
+- The timer state holds `endsAtMs` (running), `remainingMs` (paused) or `endedAtMs` (ringing), never a counter.
+- Time comes from an injected `Clock { now(): number }` and timers from an injected `Scheduler`. Production uses `Date.now`
+  and `window.setTimeout`. Unit tests use a fake clock and a manual scheduler. E2E uses Playwright's `page.clock`.
+- The controller keeps **two independent timeouts**:
+  - **Deadline timeout**: one un-chained `setTimeout(endsAtMs - now)`, re-armed only on state changes. One un-chained timeout
+    escapes intensive throttling, so in a hidden tab the ring is late by about 1 s at most (normal hidden-tab throttling).
+  - **Display tick**: a chain that fires at the next whole-second boundary of the remaining time
+    (`remaining % 1000 || 1000` ms), and only while `document.visibilityState === 'visible'`.
+- `visibilitychange` (to visible), `pageshow` and `focus` force an immediate tick, so the right value shows on return from
+  sleep and an overdue timer rings at once.
+- `remaining = clamp(endsAtMs - now, 0, segmentMs)`. If the wall clock moves backwards, the display never shows more than the
+  segment length.
+- A running timer is persisted on every state change (not every tick) as `chronograph.active` (see `contracts/storage.schema.json`).
+  On boot:
+  - `running` with `endsAtMs > now`: resume running.
+  - `running` with `endsAtMs <= now` and ended **60 min or less** ago: go to `ringing` with `endedAtMs = endsAtMs` (UI shows "Ended at HH:MM").
+  - ended more than 60 min ago: go to `idle` and show a dismissable "‘tea’ finished at HH:MM" note (threshold: open question Q5).
+  - `paused` and `ringing`: restored as stored.
+
+## Consequences
+
+- Accuracy holds through throttling, sleep and reload. The worst case is "rings as soon as the device wakes". The app can't
+  ring while the device sleeps or the browser is closed. That's a stated non-goal.
+- Changing the system clock while a timer runs moves the end time with it (wall-clock semantics). Accepted. It's rare and
+  the clamp keeps the display sane.
+- All timing logic is pure (`timerReducer`) or uses injected dependencies, so the 100% coverage target is reachable without
+  real waits.
+- Two tabs on the same origin share `chronograph.active` through the `storage` event. They show the same timer, and Stop in
+  one stops the other (ADR 0003).

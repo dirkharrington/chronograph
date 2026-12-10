@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chronograph.local/contracts/storage.schema.json",
+  "title": "Chronograph localStorage",
+  "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over newer versions, and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
+  "x-contract-version": "1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "chronograph.settings": {
+      "$ref": "#/$defs/SettingsV1",
+      "x-data-class": "public"
+    },
+    "chronograph.recents": {
+      "$ref": "#/$defs/RecentsV1",
+      "x-data-class": "public"
+    },
+    "chronograph.active": {
+      "$ref": "#/$defs/ActiveTimerV1",
+      "x-data-class": "public"
+    },
+    "chronograph.probe": {
+      "description": "Written and removed immediately at boot to detect whether storage is usable. Never left behind.",
+      "const": "1",
+      "x-data-class": "public"
+    }
+  },
+  "$defs": {
+    "AssetId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "Label": {
+      "description": "User-typed timer name after normalisation: trimmed, internal whitespace collapsed to one space, Unicode control characters (\\p{Cc}) removed. Length counted in code points. Rendered only as text, never as HTML.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^\\S(.*\\S)?$"
+    },
+    "EpochMs": {
+      "description": "Milliseconds since the Unix epoch (Date.now()).",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8640000000000000
+    },
+    "DurationSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400
+    },
+    "SegmentMs": {
+      "description": "Length of the current run segment in ms: the full timer duration, or 60000 after +1 min.",
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 86400000
+    },
+    "TimerSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "durationSeconds"],
+      "properties": {
+        "label": {
+          "oneOf": [{ "$ref": "#/$defs/Label" }, { "type": "null" }],
+          "x-data-class": "public"
+        },
+        "durationSeconds": {
+          "$ref": "#/$defs/DurationSeconds",
+          "x-data-class": "public"
+        }
+      }
+    },
+    "SettingsV1": {
+      "title": "chronograph.settings v1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "soundId", "volume", "backgroundId", "theme", "notificationsEnabled"],
+      "properties": {
+        "version": { "const": 1, "x-data-class": "public" },
+        "soundId": {
+          "description": "Id of an entry in the asset manifest's sounds. Unknown ids fall back to the default sound at read time.",
+          "$ref": "#/$defs/AssetId",
+          "x-data-class": "public"
+        },
+        "volume": {
+          "description": "Alarm and preview volume in percent.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "x-data-class": "public"
+        },
+        "backgroundId": {
+          "description": "Id of an entry in the asset manifest's backgrounds, or 'plain'. Unknown ids fall back to the default at read time.",
+          "$ref": "#/$defs/AssetId",
+          "x-data-class": "public"
+        },
+        "theme": {
+          "enum": ["light", "dark", "system"],
+          "x-data-class": "public"
+        },
+        "notificationsEnabled": {
+          "description": "User opted in to a system notification when a timer ends while the page is hidden. Effective only if Notification.permission is 'granted'.",
+          "type": "boolean",
+          "x-data-class": "public"
+        }
+      },
+      "examples": [
+        {
+          "version": 1,
+          "soundId": "chime",
+          "volume": 70,
+          "backgroundId": "plain",
+          "theme": "system",
+          "notificationsEnabled": false
+        }
+      ]
+    },
+    "RecentTimerV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "durationSeconds", "lastUsedAtMs"],
+      "properties": {
+        "id": {
+          "description": "crypto.randomUUID() at first use; kept when the entry is merged.",
+          "type": "string",
+          "format": "uuid",
+          "x-data-class": "public"
+        },
+        "label": {
+          "oneOf": [{ "$ref": "#/$defs/Label" }, { "type": "null" }],
+          "x-data-class": "public"
+        },
+        "durationSeconds": {
+          "$ref": "#/$defs/DurationSeconds",
+          "x-data-class": "public"
+        },
+        "lastUsedAtMs": {
+          "$ref": "#/$defs/EpochMs",
+          "x-data-class": "public"
+        }
+      }
+    },
+    "RecentsV1": {
+      "title": "chronograph.recents v1",
+      "description": "Newest first (sorted by lastUsedAtMs descending). No two items share the merge key (label lower-cased with toLocaleLowerCase('und'), or '' for null, plus durationSeconds). At most 10 items.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "items"],
+      "properties": {
+        "version": { "const": 1, "x-data-class": "public" },
+        "items": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/RecentTimerV1" },
+          "x-data-class": "public"
+        }
+      },
+      "examples": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": "6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f",
+              "label": "tea",
+              "durationSeconds": 240,
+              "lastUsedAtMs": 1796904000000
+            },
+            {
+              "id": "0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+              "label": null,
+              "durationSeconds": 90,
+              "lastUsedAtMs": 1796900000000
+            }
+          ]
+        }
+      ]
+    },
+    "ActiveTimerV1": {
+      "title": "chronograph.active v1",
+      "description": "The timer that is running, paused or ringing. The key is removed when the timer goes idle.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "timer", "state"],
+      "properties": {
+        "version": { "const": 1, "x-data-class": "public" },
+        "timer": { "$ref": "#/$defs/TimerSpec", "x-data-class": "public" },
+        "state": {
+          "oneOf": [
+            { "$ref": "#/$defs/RunningState" },
+            { "$ref": "#/$defs/PausedState" },
+            { "$ref": "#/$defs/RingingState" }
+          ],
+          "x-data-class": "public"
+        }
+      },
+      "examples": [
+        {
+          "version": 1,
+          "timer": { "label": "tea", "durationSeconds": 240 },
+          "state": { "status": "running", "endsAtMs": 1796904240000, "segmentMs": 240000 }
+        }
+      ]
+    },
+    "RunningState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "endsAtMs", "segmentMs"],
+      "properties": {
+        "status": { "const": "running", "x-data-class": "public" },
+        "endsAtMs": { "$ref": "#/$defs/EpochMs", "x-data-class": "public" },
+        "segmentMs": { "$ref": "#/$defs/SegmentMs", "x-data-class": "public" }
+      }
+    },
+    "PausedState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "remainingMs", "segmentMs"],
+      "properties": {
+        "status": { "const": "paused", "x-data-class": "public" },
+        "remainingMs": {
+          "description": "Must be at most segmentMs (checked by the runtime guard; JSON Schema cannot compare sibling values).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400000,
+          "x-data-class": "public"
+        },
+        "segmentMs": { "$ref": "#/$defs/SegmentMs", "x-data-class": "public" }
+      }
+    },
+    "RingingState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "endedAtMs"],
+      "properties": {
+        "status": { "const": "ringing", "x-data-class": "public" },
+        "endedAtMs": { "$ref": "#/$defs/EpochMs", "x-data-class": "public" }
+      }
+    }
+  }
+}

@@ -1,0 +1,572 @@
+# Chronograph: architecture and plan
+
+- Status: **Draft for user agreement** (2026-12-10)
+- Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
+- Contract (v1.0.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
+
+---
+
+## 1. Problem, goals, non-goals
+
+**Problem.** Setting a kitchen, focus or break timer on a desktop should take one line of typing. It should ring reliably
+even when the tab is in the background, and it should work with no network and no account.
+
+**Goals**
+1. One command bar takes a name and a duration together (`tea 4m`, `focus 25`, `1:30`, `90s`, `1h30`, `1h 15m`) and shows a live preview of how it was read (R1).
+2. Rings on time: Web Audio loop until Stop, tab title flash, optional system notification (R2). Accurate through throttling, sleep and reload (ADR 0002).
+3. 6-8 CC0, public-domain or code-synthesised sounds with preview and volume (R3).
+4. Fully offline and installable once loaded (R4, ADR 0004).
+5. Last 10 timers on the device: newest first, duplicates merged, restart with one click or Alt+1-0, delete one (R5).
+6. 6-8 bundled CC0 or public-domain background photos plus Plain (R6). Light, Dark and System theme from tokens (R7).
+7. Desktop-first (1024 px and up), usable down to 360 px with 44 px targets, fully keyboard-operable, axe-clean.
+8. 100% unit coverage. Every asset has a licence entry that a test checks.
+
+**Non-goals**
+- Accounts, sync between devices, any backend or runtime network call (same-origin static files served by the SW are the only fetches).
+- Ringing while the browser is closed or the device sleeps. The app rings as soon as it's running and awake (ADR 0002).
+- Several timers running at once, stopwatch or lap mode, alarms at a clock time, pomodoro sequences.
+- Coordinating multiple tabs beyond mirroring shared storage (both tabs show the same timer).
+- Localisation. The UI is English, and number formats are fixed (`1:30`, `4 min`).
+- User-uploaded sounds or backgrounds.
+
+---
+
+## 2. Page: component tree in reading order
+
+All components are function components with CSS Modules (`*.module.css`) that use theme tokens only (section 7).
+Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and up, **tablet** 640-1023 px, **phone** 360-639 px.
+
+```
+<App>                                      ErrorBoundary + AppServicesProvider + theme
+├─ <Background/>                           decorative layer, aria-hidden
+├─ <TopBar/>              <header>         app name · <StatusChips/> · Settings button
+├─ <main>
+│  ├─ <CountdownBlock/>   <section aria-labelledby="timer-label">
+│  │    label · digits (role="timer") · <ProgressBar/> · Pause|Resume · Reset · <MissedNote/>
+│  ├─ <CommandBar/>       <form aria-label="New timer">
+│  │    <input> · Start button · <ParsePreview/> (id referenced by aria-describedby)
+│  └─ <RecentsArea/>      <section aria-labelledby="recents-heading">
+│       desktop/tablet: <RecentsGrid/> inline; phone: <RecentsSheet/> (disclosure) wrapping <RecentsGrid/>
+│       empty: <PresetChips/> + hint
+├─ <SettingsDialog/>      <dialog> modal   right panel (desktop/tablet) · bottom sheet (phone)
+│    Sound (radio group + preview) · Volume (slider) · Notifications (switch) · Background (radio thumbnails) · Theme (radio) · Credits
+├─ <TimesUpAlert/>        <dialog role="alertdialog"> modal, full window
+├─ <Toasts/>              role="status"    "Ready to work offline" · "New version ready · Reload"
+└─ <LiveAnnouncer/>       aria-live="polite" visually hidden
+```
+
+### 2.1 Roles and behaviour
+
+| Component | Role / semantics | Behaviour |
+|---|---|---|
+| Background | `div` with `aria-hidden="true"`, image set with `element.style.setProperty('--bg-image', url)` (CSSOM, CSP-safe), scrim overlay from tokens | Cross-fades on change (none under `prefers-reduced-motion`). Plain uses `--color-bg`. `tone` from the manifest picks `--scrim-on-light-photo` or `--scrim-on-dark-photo` so text keeps contrast |
+| TopBar | `header`. App name is text, not `h1` (the `h1` is the timer label, visually styled) | StatusChips: **Offline** (`data-testid=status-offline`, informational: "Offline · everything still works"), **Not saving** (`status-storage`, shown when storage is unavailable, with a tooltip and `aria-describedby` text). Settings button opens the dialog, `aria-haspopup="dialog"` |
+| CountdownBlock | `section`. Label in `h1#timer-label`. Digits `role="timer"` (`aria-live` off by default) with `data-testid=countdown-digits`. ProgressBar `role="progressbar"`, `aria-valuemin=0`, `aria-valuemax=100`, `aria-valuenow`=elapsed %, `aria-label="Elapsed"`. Container `tabIndex=-1` so focus can move here after Start | Digits use `font-variant-numeric: tabular-nums`. Pause and Resume are one toggle button (`aria-pressed` is not used: the label changes "Pause"/"Resume"). Reset returns to full duration, paused |
+| CommandBar | `form` with `aria-label="New timer"`. `input type="text"`, `maxLength=80`, `autocomplete="off"`, `spellcheck=false`, `enterkeyhint="go"`, `<label>` "Set a timer" (may be visually hidden; the placeholder is never the only name), `aria-describedby=parse-preview`, `aria-invalid` when Enter was pressed on an invalid entry | Preview recalculates on every input change (pure, synchronous). Enter: if `ok`, start, clear the input and move focus to CountdownBlock. If not ok, keep the text, set `aria-invalid` and the error message. Esc inside the bar clears and blurs it |
+| ParsePreview | `p#parse-preview`, `data-testid=parse-preview`. Not a live region (the input's description is read on focus). Start also announces through LiveAnnouncer | Shows `tea · 4 min`, `4 min`, or a hint: empty: "Type a name and a time, like tea 4m". no-duration: "Add a time, like 5m, 1:30 or 1h15". zero: "Needs at least 1 second". too-long: "Up to 24 hours". label-too-long: "Name up to 40 characters". input-too-long: "That's too long" |
+| RecentsGrid | `section` with `h2#recents-heading` "Recent". `ol` of cards. Each card has a primary `button` ("Restart tea, 4 min", with an Alt+N hint in `aria-keyshortcuts="Alt+1"`) and a secondary icon `button` "Delete tea, 4 min". `data-testid=recent-card` | Desktop: 5 columns x 2 rows. Tablet: auto-fill, 180 px minimum. Phone: 2 columns inside RecentsSheet. Deleting moves focus to the next card, or the previous one, or the heading |
+| RecentsSheet (phone) | `button aria-expanded aria-controls` "Recent (n)" handle + region | Pull-up sheet over the lower screen. Tap the handle or swipe up/down (swipe is an enhancement; the button always works). Closed by default |
+| PresetChips | `ul` of `button`s: 1 min, 3 min, 5 min, 10 min, 25 min (Q6) | Shown only when there are no recents. Click starts the preset |
+| SettingsDialog | Native `<dialog>` via `showModal()` (focus trap, inert background, Esc closes). `h2` "Settings". Sound: `fieldset`/`legend` + radios, each row with a "Preview <title>" button. Volume: `input type=range` 0-100 step 5, `aria-valuetext="70%"`. Notifications: `button role="switch" aria-checked`. Background: radios rendered as thumbnails with `title` as the accessible name, plus "Plain". Theme: radios Light/Dark/System. Credits: `details` listing `manifest.credits` | Changes apply and save immediately (no Save button). Enabling notifications calls `notifier.request()` inside the click handler. If denied, the switch stays off with the text "Blocked in browser settings". Focus returns to the Settings button on close |
+| TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, "Ended at 14:05" when restored), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion |
+| Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, suppressed while ringing |
+| LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min) |
+| ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.*` keys, then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
+
+### 2.2 States
+
+| State | CountdownBlock | CommandBar | Recents area | Other |
+|---|---|---|---|---|
+| **Empty** (idle, no recents, first visit) | Dimmed `0:00`, label "Ready" | Placeholder "tea 4m", hint preview | PresetChips + "Your last 10 timers will appear here" | Toast "Ready to work offline" once the SW has precached |
+| **Idle with recents** | Dimmed `0:00`, label "Ready" | Same | Grid of up to 10 cards, newest first | |
+| **Running** | Label, live digits, progress filling, Pause and Reset | Ready for a new timer (starting a new one replaces the current) | Card of the running timer moved to first place | Title `4:00 · tea · Chronograph`, updated each second while visible |
+| **Paused** | Digits at reduced emphasis + "Paused" badge, Resume and Reset | Same | Same | Title `Paused · 3:12 · tea` |
+| **Ringing** | Shows `0:00`, progress full (behind the alert) | Inert (modal) | Inert | TimesUpAlert open. Sound loops. Title flashes `Time's up: tea` / `Chronograph`. Notification if the page is hidden and notifications are enabled and granted |
+| **Missed** (restored more than 60 min after end) | Idle + MissedNote "‘tea’ finished at 14:05" with Dismiss | Same | Same | No sound |
+| **Offline** | No change | No change | No change | Offline chip in TopBar. Every feature works |
+| **Storage unavailable** | No change (timer works in memory) | No change | Works for this session only | "Not saving" chip with the explanation "Recent timers and settings won't be kept after you close this tab" |
+| **Audio unsupported** (no `AudioContext`) | No change | No change | No change | Settings sound section says "Sound isn't available in this browser". Ringing still flashes and notifies |
+
+### 2.3 Keyboard (`resolveShortcut`, pure)
+
+| Key | Where | Action |
+|---|---|---|
+| Any printable character (`key.length === 1`, no Ctrl/Meta/Alt, not Space) | focus outside a text field, no modal | `preventDefault`, focus the bar, append the character |
+| `/` | outside a text field, no modal | focus the bar (character not inserted) |
+| Enter | in the bar | start if the preview is ok |
+| Space | focus on body, CountdownBlock or another non-interactive element, no modal, running or paused | toggle pause. Ignored on buttons, inputs and radios, and on key repeat |
+| Esc | outside the bar, no modal, running or paused | stop (to idle) |
+| Esc | in the bar | clear the text and blur |
+| Esc | settings open | close settings (native dialog) |
+| Esc | alert open | Stop (dialog `cancel` event) |
+| Alt+1 ... Alt+9, Alt+0 (Option on Mac; matched on `event.code` `Digit1`..`Digit0`) | anywhere including the bar, no modal | restart recent 1..10 (Alt+0 = 10th). No-op when there's no such card |
+| IME composing (`isComposing`) | anywhere | ignored |
+
+Known limitation: on Linux, Chrome and Firefox reserve Alt+1-9 for tab switching, so the page never receives them (Q7).
+
+---
+
+## 3. Modules
+
+Signatures are the contract in `contracts/modules.md`. This section covers behaviour.
+
+### 3.1 `parseDuration` grammar (`src/domain/duration.ts`, pure)
+
+Normalisation: count code points first (more than 80 gives `input-too-long`). Trim. If empty, `empty`. Split on runs of
+whitespace into tokens. Matching is case-insensitive. All regexes are anchored with no nested quantifiers (linear time).
+
+```
+duration   := clock | units | bare
+bare       := number                                   ; minutes
+clock      := int ":" d2 | int ":" d2 ":" d2           ; m:ss or h:mm:ss; d2 = two digits 00-59
+units      := part (ws? part)* (ws? number)?           ; strictly decreasing units h > m > s, each at most once;
+                                                       ; trailing bare number = next smaller unit after the last part
+                                                       ; (after h -> minutes, after m -> seconds, not allowed after s)
+part       := number ws? unit
+number     := digit{1,6} ("." digit{1,3})?
+int        := digit{1,6}
+unit       := h | hr | hrs | hour | hours
+            | m | min | mins | minute | minutes
+            | s | sec | secs | second | seconds
+```
+
+Splitting label and duration: try **suffixes** of the token list from longest to shortest. The first one that parses as a
+`duration` wins, and the tokens before it are the label. If no suffix parses, try **prefixes** the same way (`4m tea`,
+`2 eggs`). If neither parses, `no-duration`. Seconds = `round(h*3600 + m*60 + s)`. 0 gives `zero`, more than 86 400 gives
+`too-long`. Label = `normaliseLabel(rest)` (trim, collapse whitespace, drop `\p{Cc}`), and more than 40 code points gives `label-too-long`.
+
+| Input | Result |
+|---|---|
+| `5m`, `5 min`, `5` | 300 s, label null |
+| `90s`, `90 sec` | 90 |
+| `1:30`, `01:30` | 90 |
+| `90:00` | 5400 |
+| `1:05:00` | 3900 |
+| `1h`, `1 hour` | 3600 |
+| `1h30`, `1h 30`, `1h30m`, `1.5h` | 5400 |
+| `1h15m`, `1h 15m`, `1 hour 15 minutes` | 4500 |
+| `4m30s`, `4m30`, `4m 30` | 270 |
+| `2.5` | 150 |
+| `0.6s` | 1 |
+| `24h`, `24:00:00` | 86400 |
+| `tea 4m` | 240, `tea` |
+| `  Tea   4M ` | 240, `Tea` |
+| `focus 25` | 1500, `focus` |
+| `4m tea` | 240, `tea` |
+| `2 eggs` | 120, `eggs` |
+| `level 2 boss 5m` | 300, `level 2 boss` |
+| `tea 5 min` | 300, `tea` |
+| `` (empty), `   ` | `empty` |
+| `tea`, `1:5`, `1:60`, `5m 1h`, `1h 2h`, `30s 10`, `-5m`, `5x` | `no-duration` |
+| `0`, `0:00`, `0.2s` | `zero` |
+| `25h`, `24:00:01`, `1441` | `too-long` |
+| 41-character label + ` 5m` | `label-too-long` |
+| 81 characters | `input-too-long` |
+
+Each row is a test case, plus a 10 000-character input that must return in under 50 ms (ReDoS guard).
+
+### 3.2 Timer state machine (`src/domain/timerMachine.ts`, pure)
+
+States: `idle`, `running{timer, endsAtMs, segmentMs}`, `paused{timer, remainingMs, segmentMs}`, `ringing{timer, endedAtMs}`.
+`segmentMs` is the length of the current run (the full duration, or 60 000 after +1 min). It keeps progress right across
+pause, resume and +1 min.
+
+| From \ Event | start(timer) | pause | resume | reset | stop | tick (now >= endsAtMs) | addMinute |
+|---|---|---|---|---|---|---|---|
+| idle | running (endsAt = now + d, segment = d) | - | - | - | - | - | - |
+| running | running (new timer) | paused (remaining = clamp(endsAt - now)) | - | paused (remaining = segment = d) | idle | ringing (endedAt = endsAt) | - |
+| paused | running (new timer) | - | running (endsAt = now + remaining) | paused (remaining = segment = d) | idle | - | - |
+| ringing | running (new timer) | - | - | - | idle | - | running (endsAt = now + 60 000, segment = 60 000) |
+
+`-` returns the same state object. `tick` before the end time returns the same object (the controller derives
+`remainingMs` itself). `restoreTimer` applies the ADR 0002 policy (ring window 60 min, otherwise `missed`).
+
+### 3.3 Timer controller (`src/timer/timerController.ts`)
+
+- Holds `TimerState`, exposes a `TimerView` snapshot. The snapshot object changes only when the state, the displayed second
+  or `missed` changes, so `useSyncExternalStore` re-renders at most once a second.
+- **Deadline timeout**: one `scheduler.setTimeout(endsAtMs - now)`, re-armed on every state change and cleared when not running.
+- **Display tick**: chained at `remaining % 1000 || 1000` ms while `visibility.isVisible()`. Stopped while hidden.
+- `visibility.onWake`: immediate tick (catches sleep and background).
+- On entering `ringing`: `onRingStart(timer, endedAtMs)`. On leaving it: `onRingStop()`.
+- Persists through `storage.write(activeKey)` on every state change (idle removes the key). Follows
+  `storage.onExternalChange(activeKey)`: adopts the other tab's state without writing it back (no echo loop).
+- Boot: `restoreTimer(storage.read(activeKey), clock.now())`.
+
+### 3.4 Recents (`src/domain/recents.ts` pure, `src/recents/recentsStore.ts`)
+
+- `addRecent`: merge key = lower-cased label (or empty) + duration. A merged entry keeps its `id`, takes the new label casing
+  and `lastUsedAtMs`, and moves to the front. The list is capped at 10 (the oldest drops off).
+- Added when a timer **starts** from the bar, a preset or a card. +1 min and resume don't add.
+- `remove(id)`. No "clear all" (not required; easy to add).
+- The store persists on change and follows `onExternalChange`.
+
+### 3.5 Settings (`src/settings/settingsStore.ts`)
+
+- Defaults: sound = `manifest.defaults.soundId` (a synth sound), volume 70, background = `manifest.defaults.backgroundId`,
+  theme `system`, notifications off.
+- `update(patch)`: clamp volume to 0-100 (integer), replace unknown sound or background ids with defaults, persist.
+- Read also repairs unknown ids (for example a background removed in a later release).
+
+### 3.6 Audio service (`src/audio/audioService.ts`, `synth.ts`, `synthRecipes.ts`)
+
+- The `AudioContext` is created lazily inside `unlock()`. `App` calls `unlock()` from one-time capture listeners for
+  `pointerdown` and `keydown` (autoplay policy). Until then the status is `locked`.
+- Every sound becomes an `AudioBuffer`:
+  - **file**: `fetchSound(url)` (same-origin, from the SW precache), then `decodeAudioData`. Cached per id.
+  - **synth**: `recipe.render(offlineCtx)` with oscillators and gain envelopes, then `startRendering()`. Cached per id.
+- **Loop**: build one buffer of sound + `loopGapMs` of silence, then play it through an `AudioBufferSourceNode` with
+  `loop = true` into a `GainNode` (volume/100 on a perceptual curve `v^2`). It needs no JS timers, so it keeps playing in
+  background tabs. Stop = `source.stop()` and disconnect.
+- `startLoop` while locked remembers the request, and `unlock()` starts it. `preview` while locked unlocks first (preview is
+  always a gesture).
+- Proposed sounds (7; final list at sourcing, F6b): synth `chime` (default), `soft-bell`, `beeper`, `pulse`; Kenney files
+  for 3 more (for example a glass "ding", a marimba-like "bong", a digital "confirmation").
+
+### 3.7 Alerts (`notifier.ts`, `titleFlasher.ts`, `alarm.ts`)
+
+- `alarm.ring(timer)`: `audio.startLoop(settings.soundId, settings.volume)`, `titleFlasher.start(label)`, and if
+  `!visibility.isVisible() && settings.notificationsEnabled`, `notifier.show("Time's up", label ?? formatDuration(d))`.
+- `alarm.silence()`: stop all three.
+- Notification: `new Notification(title, { body, tag: 'chronograph', requireInteraction: true })` with `onclick` set to
+  `window.focus()` and close. If the constructor throws (Android), fall back to `registration.showNotification` (ADR 0004).
+- Ringing has no time limit, as the spec says "loops until Stop" (Q10).
+
+### 3.8 Theme (`src/theme/`)
+
+- `resolveTheme(setting, prefersDark)`. `applyTheme` sets `data-theme` and `style.colorScheme` on `<html>`.
+- `src/theme/initTheme.ts` is imported first in `main.tsx`. It reads settings synchronously and applies the theme before
+  React renders. There's no inline script, so the CSP stays strict. The CSS default follows `prefers-color-scheme`, so only
+  users who override the system theme can see a one-frame flash.
+
+### 3.9 Asset manifest (`src/assets/`)
+
+- `manifest.json` (validated by `contracts/assets.schema.json`) is the source of truth. `assets.ts` maps its `file` paths to
+  hashed URLs with `import.meta.glob('./sounds/*.mp3' | './backgrounds/**/*.webp', { eager: true, query: '?url', import: 'default' })`
+  and exposes the `AssetManifest` shape from the contract, including `credits` for the Settings > Credits list.
+- `ASSETS.md` at the repo root is for people: one table row per manifest entry with `id`, title, author, source URL,
+  licence and modifications. The asset test keeps both in step (section 9).
+
+### 3.10 PWA and connectivity (`src/pwa/`)
+
+- `usePwaStatus` wraps `useRegisterSW` from `virtual:pwa-register/react` (mocked in unit tests).
+- `useOnlineStatus` uses `navigator.onLine` and the `online`/`offline` events. It only drives the chip.
+
+---
+
+## 4. Data flow
+
+```mermaid
+flowchart LR
+  subgraph Input
+    KB["Keyboard (useGlobalShortcuts)"]
+    CB["CommandBar input"]
+    RC["Recent card / Alt+N"]
+    ST["SettingsDialog"]
+  end
+  subgraph Domain["Pure domain"]
+    PD["parseDuration"]
+    TR["timerReducer"]
+    AR["addRecent / removeRecent"]
+  end
+  subgraph Stores["Stores (useSyncExternalStore)"]
+    TC["TimerController"]
+    RS["RecentsStore"]
+    SS["SettingsStore"]
+  end
+  subgraph Platform["Injected platform"]
+    CLK["Clock + Scheduler + Visibility"]
+    AS["AppStorage (localStorage)"]
+    AU["AudioService (Web Audio)"]
+    NT["Notifier + TitleFlasher"]
+  end
+  CB -->|"text"| PD
+  PD -->|"preview / TimerSpec"| CB
+  CB -->|"Enter: start(spec)"| TA["useTimerActions"]
+  RC -->|"restart(i)"| TA
+  KB -->|"togglePause / stop / focusBar / restartRecent"| TA
+  TA -->|"add(spec)"| RS
+  TA -->|"start/pause/stop"| TC
+  TC <-->|"events, state"| TR
+  RS <--> AR
+  TC <-->|"chronograph.active"| AS
+  RS <-->|"chronograph.recents"| AS
+  ST -->|"update(patch)"| SS
+  SS <-->|"chronograph.settings"| AS
+  CLK -->|"now(), deadline, ticks, wake"| TC
+  TC -->|"onRingStart / onRingStop"| AL["Alarm"]
+  SS -->|"sound, volume, notifications"| AL
+  AL --> AU
+  AL --> NT
+  AS -.->|"storage event (other tab)"| TC
+  AS -.-> RS
+  AS -.-> SS
+  TC -->|"TimerView"| UI["CountdownBlock / TimesUpAlert / title"]
+  RS -->|"items"| UI2["RecentsGrid"]
+  SS -->|"theme, background"| UI3["Theme + Background"]
+```
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant Bar as CommandBar
+  participant TC as TimerController
+  participant S as AppStorage
+  participant Sch as Scheduler
+  participant Al as Alarm
+  U->>Bar: types "tea 4m" + Enter
+  Bar->>TC: start({label:"tea", durationSeconds:240}) (via useTimerActions, after recents.add)
+  TC->>S: write active {running, endsAtMs, segmentMs}
+  TC->>Sch: setTimeout(deadline = endsAtMs - now)
+  Note over TC,Sch: display ticks only while visible; wake events force a tick
+  Sch-->>TC: deadline fires (or a wake tick finds now >= endsAtMs)
+  TC->>TC: reducer -> ringing(endedAtMs)
+  TC->>S: write active {ringing}
+  TC->>Al: onRingStart(timer)
+  Al->>Al: audio.startLoop, title flash, notify if hidden
+  U->>TC: Stop (button / Esc)
+  TC->>S: remove active
+  TC->>Al: onRingStop -> silence
+```
+
+---
+
+## 5. Storage schema, versioning and migration
+
+Full schema: `contracts/storage.schema.json`. Rationale: ADR 0003.
+
+| Key | v1 shape (summary) | Written when |
+|---|---|---|
+| `chronograph.settings` | `{version:1, soundId, volume 0-100, backgroundId, theme, notificationsEnabled}` | any settings change |
+| `chronograph.recents` | `{version:1, items: [{id uuid, label or null, durationSeconds 1-86400, lastUsedAtMs}] at most 10}` | a timer starts; delete |
+| `chronograph.active` | `{version:1, timer:{label, durationSeconds}, state: running{endsAtMs, segmentMs} or paused{remainingMs, segmentMs} or ringing{endedAtMs}}`; removed when idle | every timer state change |
+| `chronograph.probe` | `"1"`, written and removed at boot | boot |
+
+Read pipeline (all in `createAppStorage` and per-key `decode`): length at most 65 536, then `JSON.parse`, then an object with
+an integer `version`. If the version is newer: fallback and write-protect the key. Then migrate `v -> v+1` until current,
+then the allow-list guard builds a new object. Anything invalid falls back to defaults.
+
+Cross-field rules the guards enforce beyond JSON Schema: `remainingMs <= segmentMs`, recents sorted by `lastUsedAtMs`
+descending with unique ids and unique merge keys (dedupe on read, keep the newest).
+
+Migration procedure for a future v2:
+1. Add `SettingsV2` (for example) to the schema, bump the contract minor version and add a CHANGELOG entry.
+2. Add `migrations[1] = (v1) => v2` in `keys.ts`, with a unit test from a v1 fixture.
+3. Bump `currentVersion`. Old payloads migrate on read and are rewritten on the next write.
+4. Never rename keys. Never delete fields without a migration.
+
+Contract conformance test (`tests/contract/storage.contract.test.ts`): fixtures in `tests/contract/fixtures/storage/`
+(valid and invalid per key) are validated by Ajv 2020 against the schema **and** by the runtime guards, and both must
+agree. The schema examples are also checked to validate.
+
+---
+
+## 6. Offline
+
+See ADR 0004. Summary: `generateSW`, precache everything (HTML, JS, CSS, WebP, MP3, woff2, icons, manifest), no runtime
+caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB, update toast never shown while ringing.
+
+---
+
+## 7. Theme tokens
+
+- `src/theme/tokens.css` is the only file allowed to contain colour literals or length literals (px/rem/em).
+  Components use `var(--token)` only. `tests/theme/tokens-usage.test.ts` scans `src/**/*.css` and `src/**/*.tsx` and fails
+  on `#hex`, `rgb(`, `hsl(`, `oklch(` or `\d+(px|rem|em)` outside `tokens.css`.
+- Structure:
+
+```css
+:root { /* light */ --color-bg: ...; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { /* dark values */ color-scheme: dark; } }
+:root[data-theme="dark"] { /* dark values */ color-scheme: dark; }
+@media (prefers-reduced-motion: reduce) { :root { --duration-fast: 0ms; --duration-base: 0ms; } }
+```
+
+| Group | Tokens | Proposed light / dark (moss green accent; replace with mockup values, Q8) |
+|---|---|---|
+| Surfaces | `--color-bg`, `--color-surface`, `--color-surface-glass`, `--color-border` | `#F4F5F0` / `#111410`; `#FFFFFF` / `#1A1E18`; `rgb(255 255 255 / 0.72)` / `rgb(22 26 20 / 0.72)`; `#D5D9CF` / `#2E352B` |
+| Text | `--color-text`, `--color-text-muted`, `--color-text-on-photo` | `#1B1F17` / `#EEF1EA`; `#545B4E` / `#A9B1A2`; `#FFFFFF` / `#FFFFFF` |
+| Accent | `--color-accent`, `--color-accent-hover`, `--color-on-accent`, `--color-focus` | `#47683A` / `#9DC183`; `#3B5830` / `#B2D19B`; `#FFFFFF` / `#10200A`; `#2F5D23` / `#C3E3AA` |
+| Status | `--color-danger`, `--color-on-danger` | `#A3332B` / `#F2857B`; `#FFFFFF` / `#2A0805` |
+| Photo scrims | `--scrim-on-light-photo`, `--scrim-on-dark-photo` | gradients that keep `--color-text-on-photo` at AA or better |
+| Space | `--space-1` ... `--space-8` | 4, 8, 12, 16, 24, 32, 48, 64 px |
+| Size | `--target-min` (44 px), `--bar-height`, `--card-min`, `--panel-width` (400 px), `--border-thin` (1 px), `--focus-width` (2 px) | |
+| Radius | `--radius-s`, `--radius-m`, `--radius-l`, `--radius-pill` | 8, 12, 20, 999 px |
+| Type | `--font-sans` (`"Figtree Variable", system-ui, sans-serif`), `--font-size-xs`...`--font-size-xl`, `--font-size-digits` (`clamp(4.5rem, 16vw, 13rem)`), `--font-weight-regular/medium/digits` | |
+| Motion | `--duration-fast` (120 ms), `--duration-base` (200 ms), `--ease-standard` | 0 under reduced motion |
+| Layers | `--z-background`, `--z-content`, `--z-sheet`, `--z-dialog`, `--z-alert`, `--z-toast` | |
+
+Contrast: `tests/theme/contrast.test.ts` parses `tokens.css` and asserts WCAG AA for each pair in both themes: text and
+text-muted on bg and surface at least 4.5:1, on-accent on accent at least 4.5:1, focus and border on bg at least 3:1.
+Text over photos is guarded by the scrim and checked visually in review (axe can't measure text over images).
+
+---
+
+## 8. Threat model (OWASP ASVS 4.0.3 Level 1)
+
+**Assets**: integrity of the shipped code and SW cache; user-typed labels and settings in localStorage (data class
+`public`, but user content); alarm reliability (availability); the notification permission; licence compliance of
+bundled media and dependencies.
+
+**Trust boundaries**
+1. User input (command bar) to parser and render.
+2. localStorage to app. The data can be stale, written by another app version, corrupted, or edited by extensions or devtools.
+3. npm registry to build (supply chain).
+4. Third-party asset sources (Kenney, Wikimedia Commons, NASA) to repo.
+5. Hosting/CDN to browser to SW cache (whatever is served first is cached).
+
+| # | Risk | ASVS | Mitigation | Owner |
+|---|---|---|---|---|
+| T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML` via `no-restricted-properties`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
+| T2 | Tampered, oversized or old-format localStorage crashes the app or injects unexpected fields | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap, `JSON.parse` only, version gate, allow-list guards that build fresh objects, fallbacks, contract conformance test, ErrorBoundary with "Reset saved data" | frontend |
+| T3 | Hostile command bar input: ReDoS, huge strings, control characters | 5.1.3, 5.2.2 | `maxLength=80` in the input and in the parser, anchored linear regexes, `\p{Cc}` stripped, 40-character label cap, 10k-character timing test | frontend |
+| T4 | Vulnerable or malicious dependency | 14.2.1, 10.3.2 | Committed lockfile, `npm ci`, `npm audit --audit-level=high` (blocking for prod deps), `npm audit signatures`, Dependabot, no CDN or remote code | devsecops |
+| T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json`; re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
+| T6 | Dependency licence incompatible | project rule | Production licence allowlist check in CI | devsecops |
+| T7 | Debug info or source exposure | 14.3.2, 14.3.3 | `build.sourcemap: false`; ESLint `no-console` (except `console.error` in ErrorBoundary); no test-only hooks in prod code (testids are inert attributes) | frontend; devsecops (dist check: no `.map` files) |
+| T8 | Clickjacking | 14.4.7 | `frame-ancestors 'none'` + `X-Frame-Options: DENY` as **HTTP headers** (meta CSP can't set these) | devsecops (hosting, Q2) |
+| T9 | Transport and header hardening | 9.1.1, 14.4.1, 14.4.4, 14.4.5, 14.4.6 | HTTPS-only hosting, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, correct `Content-Type` for `.webmanifest`, `.mp3`, `.webp`, `.woff2` | devsecops (Q2) |
+| T10 | Malicious or stale SW update | 10.3.1 | SW and precache served same-origin over HTTPS; revision hashes; no `importScripts` from other origins; prompt-to-update | frontend (config); devsecops (review) |
+| T11 | Privacy: data leaving the device, excessive permissions | 8.2.2 (also 10.2.1/10.2.2, L2, noted) | No telemetry, `connect-src 'self'`; notification permission requested only from the explicit toggle; nothing sensitive stored | frontend |
+| T12 | Unneeded features shipped | 14.2.2 | No dev or test code in the bundle; the PWA dev SW is disabled in prod | frontend |
+| T13 | Subdomain takeover of the host | 10.3.3 | DNS hygiene for the chosen domain | devsecops (Q2) |
+| - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
+
+**Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
+`transformIndexHtml` plugin in `vite.config.ts`. Vite dev needs inline styles for HMR):
+
+```
+default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests
+```
+
+Notes: React writes `style` through the CSSOM, which `style-src 'self'` allows. `build.assetsInlineLimit: 0` avoids
+`data:` URLs. vite-plugin-pwa uses `injectRegister: false`. The same policy plus `frame-ancestors 'none'` goes into the
+hosting headers once Q2 is settled. Trusted Types (`require-trusted-types-for 'script'`) is an optional hardening for
+devsecops to trial (D2). E2E fails on any `securitypolicyviolation` event.
+
+---
+
+## 9. Asset sourcing
+
+**Approved sources** (encoded in `assets.schema.json` `ThirdPartySourceUrl`):
+- **Sounds**: Kenney audio packs (kenney.nl: "Interface Sounds", "UI Audio", "Digital Audio", "Impact Sounds"), all CC0-1.0.
+  Freesound only for files explicitly marked CC0. Plus synth recipes written in this repo (origin `original`, CC0-1.0).
+- **Photos**: Wikimedia Commons files whose file page carries `{{cc-zero}}` or a public-domain template, and NASA-produced
+  imagery from images.nasa.gov or nasa.gov. NASA: only items credited to NASA (not ESA, JAXA or third parties), no NASA
+  insignia, no identifiable people. Unsplash and Pexels licences are **not** CC0 and aren't allowed.
+- **Font**: Figtree via `@fontsource-variable/figtree` (OFL-1.1, pending Q3).
+- **Icons**: original artwork drawn in this repo (SVG source plus PNG exports), CC0-1.0.
+
+**Selection** (moss-green palette): 6-8 calm, low-detail photos with room for large digits. Candidate themes: moss and forest
+floor, misty mountains, coastline, alpine lake, desert dunes, autumn leaves, Earth from orbit (NASA), night sky (NASA).
+Final picks need the user's approval (Q4).
+
+**Processing**: photos resized to 1920 px long edge, WebP quality about 75, metadata stripped, at most 500 kB, plus a
+320 px thumbnail of at most 40 kB. Sounds trimmed and transcoded to MP3 128 kbps (decodes everywhere), at most 200 kB.
+Tool: `cwebp`/`ffmpeg` if installed, otherwise `sharp` as a devDependency in `scripts/` (not shipped). The exact steps go
+in each entry's `modifications`.
+
+**Enforcement** (`tests/assets/assets.test.ts`, part of `npm run test:ci`):
+1. `src/assets/manifest.json` validates against `contracts/assets.schema.json` (Ajv 2020).
+2. The files under `src/assets/sounds/`, `src/assets/backgrounds/**` and `public/icons/` are exactly the files the manifest references.
+3. sha256 and byte size of each file match the entry.
+4. `ASSETS.md` has a row for each entry with the same id, title, author, source URL (or "original") and licence, and no extra rows.
+5. Every synth entry's `recipe` exists in `synthRecipes` (checked in the audio test).
+6. `defaults.soundId` is a synth sound. `defaults.backgroundId` is `plain` or an existing background.
+
+---
+
+## 10. Testing strategy
+
+| Layer | Tool | Scope |
+|---|---|---|
+| Unit (pure) | Vitest | parseDuration table, reducer transition table (every cell), recents merge, settings repair, shortcut table, theme resolve, contrast |
+| Unit (injected) | Vitest + fakes (`src/test/fakes/`: FakeClock, ManualScheduler, FakeVisibility, MemoryBackend, FakeAudioContext, FakeOfflineContext, FakeNotification) | controller scheduling, wake, restore, cross-tab; storage failures; audio lock, loop and preview; notifier fallback |
+| Component | RTL + user-event, jsdom (`<dialog>` shim in `src/test/setup.ts` if jsdom lacks `showModal`) | each component in each state from section 2.2; keyboard paths; focus management |
+| Contract | Vitest + Ajv | storage fixtures against schema and guards; manifest against asset schema |
+| E2E | Playwright `desktop` and `phone` projects against `vite preview`; `page.clock` for time; `@axe-core/playwright` in each state (empty, running, paused, ringing, settings open, recents sheet open, dark theme) | smoke: type `tea 4m`, Enter, fast-forward, alert shows, Stop, card appears first; Alt+1 restarts (desktop); reload mid-run restores; offline: wait for SW, `context.setOffline(true)`, reload, app + background + sound file load; zero `securitypolicyviolation` events |
+
+Coverage: 100% statements, branches, functions and lines over `src/**/*.{ts,tsx}`. Exclusions, each with a reason in the
+Vitest config: `src/**/*.d.ts` (type-only), `src/platform/types.ts` (type-only), `src/test/**` (test helpers). Generated
+`dev-dist/` and `dist/` sit outside `src` anyway.
+
+---
+
+## 11. Plan
+
+Every task leaves `npm run lint && npm run typecheck && npm run test:ci` green (100% coverage). The **Check** column is
+the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the same wave with satisfied dependencies can run in parallel (marked ∥).
+
+### Frontend tasks
+
+| ID | Wave | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|---|
+| F0 | 0 | **Scaffold**: buildable shell with scripts `dev`, `build`, `preview`, `lint`, `typecheck`, `test`, `test:ci`, `e2e`, `format`; strict TS; Vitest jsdom with 100% thresholds and listed exclusions; ESLint flat config incl. the security rules from T1/T7; Prettier; Playwright `desktop` + `phone` projects | `npm ci && npm run lint && npm run typecheck && npm run test:ci && npm run build && npx playwright test --list` | `package.json`, `package-lock.json`, `.nvmrc`, `tsconfig*.json`, `vite.config.ts`, `vitest.config.ts`, `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `index.html`, `src/main.tsx`, `src/app/App.tsx`, `src/app/App.test.tsx`, `src/test/setup.ts`, `src/vite-env.d.ts`, `playwright.config.ts` | - |
+| F1 ∥ | 1 | `parseDuration`, `formatDuration`, `formatClock`, `normaliseLabel` | `npx vitest run src/domain/duration.test.ts` (every row of the 3.1 table + ReDoS timing) | `src/domain/duration.ts`, `src/domain/duration.test.ts` | F0 |
+| F2 ∥ | 1 | `timerReducer`, `remainingMs`, `progress`, `restoreTimer` | `npx vitest run src/domain/timerMachine.test.ts` (every cell of the 3.2 table) | `src/domain/timerMachine.ts`, `src/domain/timerMachine.test.ts` | F0 |
+| F3 ∥ | 1 | Platform types + test fakes + `createAppStorage` (probe, size cap, parse, version gate, migrations loop, write failure to memory, storage events) | `npx vitest run src/storage/appStorage.test.ts` | `src/platform/types.ts`, `src/test/fakes/*.ts`, `src/storage/appStorage.ts`, `src/storage/appStorage.test.ts` | F0 |
+| F6a ∥ | 1 | Asset manifest module + enforcement test (rules 1-4, 6 of section 9) against good and bad fixtures. On the real manifest it validates each entry against its `$defs` schema and checks files, hashes and ASSETS.md rows. The whole-document check including counts comes in F6e | `npx vitest run tests/assets` | `src/assets/assets.ts`, `src/assets/assets.test.ts`, `src/assets/manifest.json` (initially synth entries only), `ASSETS.md`, `tests/assets/assets.test.ts`, `tests/assets/fixtures/**` | F0 |
+| F8 ∥ | 1 | `createNotifier` + `createTitleFlasher` | `npx vitest run src/alerts/notifier.test.ts src/alerts/titleFlasher.test.ts` | `src/alerts/notifier.ts`, `src/alerts/titleFlasher.ts`, tests | F0 |
+| F10 ∥ | 1 | Theme tokens (light/dark/system/reduced motion), `resolveTheme`, `applyTheme`, `initTheme`, `useTheme`, token-usage and contrast tests | `npx vitest run src/theme tests/theme` | `src/theme/tokens.css`, `src/theme/theme.ts`, `src/theme/initTheme.ts`, `src/theme/useTheme.ts`, tests, `tests/theme/tokens-usage.test.ts`, `tests/theme/contrast.test.ts` | F0 |
+| F11 ∥ | 1 | `resolveShortcut` (pure, table 2.3) | `npx vitest run src/input/shortcuts.test.ts` | `src/input/shortcuts.ts`, `src/input/shortcuts.test.ts` | F0 |
+| F3b | 2 | Storage keys: `settingsKey`, `recentsKey`, `activeKey` guards + storage contract conformance test | `npx vitest run tests/contract/storage.contract.test.ts src/storage/keys.test.ts` | `src/storage/keys.ts`, `src/storage/keys.test.ts`, `tests/contract/storage.contract.test.ts`, `tests/contract/fixtures/storage/**` | F2, F3 |
+| F4 ∥ | 3 | `addRecent`/`removeRecent`/`recentKey` + `createRecentsStore` | `npx vitest run src/domain/recents.test.ts src/recents` | `src/domain/recents.ts`, `src/recents/recentsStore.ts`, tests | F3b |
+| F5 ∥ | 3 | `createSettingsStore` + `DEFAULT_SETTINGS` (repair, clamp) | `npx vitest run src/settings` | `src/settings/settingsStore.ts`, test | F3b, F6a |
+| F9 ∥ | 3 | `createTimerController` (deadline, display tick, wake, persist, restore, cross-tab, ring callbacks) | `npx vitest run src/timer/timerController.test.ts` | `src/timer/timerController.ts`, test | F2, F3b |
+| F7 ∥ | 2 | `synthRecipes` (4 recipes) + `createAudioService` (unlock, decode, render, loop buffer, preview, volume, pending loop) | `npx vitest run src/audio` (includes "every synth manifest entry has a recipe") | `src/audio/audioService.ts`, `src/audio/synth.ts`, `src/audio/synthRecipes.ts`, tests | F3, F6a |
+| F6b | 2 | Source 3-4 Kenney CC0 sounds; manifest entries + ASSETS.md rows; synth entries complete (7 sounds total) | `npx vitest run tests/assets` | `src/assets/sounds/*.mp3`, `src/assets/manifest.json`, `ASSETS.md` | F6a |
+| F6c | 2 | Source 6-8 approved photos (after Q4) + thumbnails; manifest + ASSETS.md | `npx vitest run tests/assets` | `src/assets/backgrounds/*.webp`, `src/assets/backgrounds/thumbs/*.webp`, `src/assets/manifest.json`, `ASSETS.md` | F6b, Q4 |
+| F6d | 2 | App icons (original SVG + 192/512/maskable PNG + favicon) and font entry | `npx vitest run tests/assets` | `public/icons/*`, `src/assets/manifest.json`, `ASSETS.md` | F6a (run before F6b or after F6c: shares manifest.json and ASSETS.md) |
+| F6e | 3 | Asset completeness: full-manifest schema validation incl. counts (6-8 sounds, 6-8 backgrounds, at least 3 icons) | `npx vitest run tests/assets/complete.test.ts` | `tests/assets/complete.test.ts` | F6b, F6c, F6d |
+| F12 | 4 | `createAlarm` + composition root `createBrowserServices`, `AppServicesProvider`, `useServices`, `useTimer`, `useTimerActions`, `useRecents`, `useSettings`, `usePwaStatus`, `useOnlineStatus`, `useGlobalShortcuts`, LiveAnnouncer | `npx vitest run src/app src/alerts/alarm.test.ts src/pwa src/input` | `src/alerts/alarm.ts`, `src/app/services.tsx`, `src/app/createBrowserServices.ts`, `src/timer/useTimer.ts`, `src/recents/useRecents.ts`, `src/settings/useSettings.ts`, `src/pwa/*.ts`, `src/input/useGlobalShortcuts.ts`, `src/components/LiveAnnouncer/*`, tests | F4, F5, F7, F8, F9, F10, F11 |
+| F13 ∥ | 5 | `Background` + `TopBar` + `StatusChips` (offline, not saving) | `npx vitest run src/components/Background src/components/TopBar` | `src/components/Background/*`, `src/components/TopBar/*` | F12 |
+| F14 ∥ | 5 | `CountdownBlock` + `ProgressBar` + `MissedNote` (idle, running, paused, missed) + document title while running/paused | `npx vitest run src/components/CountdownBlock` | `src/components/CountdownBlock/*` | F12 |
+| F15 ∥ | 5 | `CommandBar` + `ParsePreview` (all preview messages, Enter ok/invalid, Esc clears, focus move) | `npx vitest run src/components/CommandBar` | `src/components/CommandBar/*` | F1, F12 |
+| F16 ∥ | 5 | `RecentsArea` + `RecentsGrid` + `RecentsSheet` + `PresetChips` (empty, list, delete focus, phone sheet) | `npx vitest run src/components/Recents` | `src/components/Recents/*` | F12 |
+| F17 ∥ | 5 | `SettingsDialog` (sound + preview, volume, notifications switch incl. denied, background picker, theme, credits; responsive panel/sheet) | `npx vitest run src/components/SettingsDialog` | `src/components/SettingsDialog/*` | F12, F6e |
+| F18 ∥ | 5 | `TimesUpAlert` (Stop, +1 min, Esc, restored "Ended at", audio-locked hint) | `npx vitest run src/components/TimesUpAlert` | `src/components/TimesUpAlert/*` | F12 |
+| F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, shortcuts wired, audio unlock listeners, `Toasts`, `ErrorBoundary` with Reset saved data | `npx vitest run src/app` | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18 |
+| F20 | 7 | PWA + CSP: vite-plugin-pwa config (ADR 0004), web app manifest, update/offline toasts wired, build-time CSP meta plugin (section 8), `sourcemap: false`, `assetsInlineLimit: 0` | `npm run build && grep -q "Content-Security-Policy" dist/index.html && test -f dist/sw.js && ! ls dist/assets/*.map` | `vite.config.ts`, `index.html` | F19, F6e |
+| F21 | 8 | E2E suite (section 10) on `desktop` and `phone` with axe in each state and a CSP-violation listener | `npm run build && npx playwright test` | `e2e/*.spec.ts`, `e2e/fixtures.ts`, `playwright.config.ts` | F20 |
+
+Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F3b ∥ F7 ∥ (F6d, F6b, F6c in
+sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9 in parallel, then F6e when the
+assets are in. Wave 5 = F13-F18 (6 in parallel). The rest is sequential. F6c is blocked on Q4 (photo approval), but
+nothing before F17 and F20 waits on it.
+
+### Backend tasks
+
+None. There's no backend (`.claude/team.json` has `backend: null`).
+
+### DevSecOps tasks
+
+| ID | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|
+| D1 ∥ | CI workflow: Node from `.nvmrc`, `npm ci`, lint, typecheck, `test:ci` (coverage gate), build, Playwright `desktop` + `phone` (Chromium), upload reports; `permissions: contents: read`; actions pinned by SHA; concurrency cancel | Workflow green on the PR; `actionlint` and `zizmor` clean | `.github/workflows/ci.yml` | F0 |
+| D2 | Build-output gate: built `dist/index.html` CSP meta equals the policy in `docs/security/csp.md` and contains no `unsafe-`; no `*.map` in `dist`; precache total at most 5 MB. Optional: trial Trusted Types | Script exits 0 on a real build and 1 on seeded bad fixtures | `.github/scripts/check-dist.mjs`, `.github/scripts/fixtures/**`, `docs/security/csp.md`, `.github/workflows/ci.yml` | F20, D1 |
+| D3 ∥ | Dependency audit: `npm audit --omit=dev --audit-level=high` (blocking), full `npm audit` (report), `npm audit signatures`; Dependabot for npm + github-actions | CI steps present and green; `.github/dependabot.yml` valid | `.github/workflows/ci.yml`, `.github/dependabot.yml` | D1 |
+| D4 ∥ | Licence check: production dependency licences on an allowlist (MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, 0BSD, OFL-1.1 for the font package only); dev licences reported; asset test (`tests/assets`) confirmed as a required step | CI step green; fails when the allowlist is narrowed in a dry run | `.github/workflows/ci.yml`, `docs/security/licences.md` | D1 |
+| D5 ∥ | Secret scanning (gitleaks) on pushes and PRs | CI step green | `.github/workflows/ci.yml`, `.gitleaks.toml` | D1 |
+| D6 | ASVS 4.0.3 L1 mapping: each requirement met, N/A or open, with evidence links | Review | `docs/security/asvs-l1.md` | D2-D5 |
+| D7 | Hosting security headers (T8, T9, T13): CSP + `frame-ancestors 'none'`, XFO DENY, HSTS, nosniff, Referrer-Policy, Permissions-Policy, content types | `curl -sI <preview-url>` shows each header | host-specific config (Q2) | Q2 |
+
+---
+
+## 12. Open questions
+
+**Answered 2026-12-10:** the user approved every proposed default below. Q2 (hosting) stays open and blocks D7 only; Q4 means the user approves the candidate photos before F6c commits them. Q8: use the mockup's values (accent moss `#3f8a4f`, Figtree, digits 132px on desktop, glass surfaces at 72% opacity with 14px blur).
+
+| # | Question | Proposal (used until answered) |
+|---|---|---|
+| Q1 | TypeScript 6.0 or 7.x? 7.0 is the latest stable, but typescript-eslint doesn't support it yet | 6.0.x now, upgrade when typescript-eslint supports TS 7 (ADR 0001) |
+| Q2 | Where will it be hosted, and at what base path? Needed for HTTP security headers (frame-ancestors, HSTS, nosniff, Referrer-Policy), manifest `scope` and any cost | Host-agnostic build with base `/`. D7 waits for the answer |
+| Q3 | Figtree is OFL-1.1, not CC0. Allow OFL for fonts only? | Yes for fonts only, listed in ASSETS.md. Alternative: system font stack |
+| Q4 | Who picks and approves the 6-8 background photos? | Frontend proposes candidates (source page + licence) from the themes in section 9; the user approves before F6c commits them |
+| Q5 | A timer that ended while the app was closed: ring if it ended up to 60 min ago, otherwise show a "finished at" note? | 60 min |
+| Q6 | Preset chips (R1) aren't in Direction C. Show them only in the empty state? Which values? | Empty state only: 1, 3, 5, 10, 25 min |
+| Q7 | Alt+1-0 is taken by tab switching on Linux browsers. Accept, or add a second binding? | Accept for now; cards stay clickable |
+| Q8 | Exact token values (moss green, digit size, glass opacity) are in the mockup artifact, which the builders may not be able to open | Use the proposed values in section 7; the user supplies the mockup values or approves these |
+| Q9 | Add desktop Firefox and WebKit to Playwright (Safari is a primary target)? | Chromium `desktop` + `phone` required; WebKit and Firefox as a non-blocking CI job |
+| Q10 | Alarm loops until Stop with no limit. Add an auto-silence (for example after 10 min) while keeping the alert open? | No limit, as specified |
+| Q11 | Longest timer allowed: 24 h? | 24 h |
