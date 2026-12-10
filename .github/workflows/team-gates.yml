@@ -1,0 +1,52 @@
+# Team security gate, installed by devsecops (Pipeline mode) from ~/.claude/team/templates/team-gates.yml.
+#
+# Adapted to this repo:
+# - The template's `contract` job is omitted: Chronograph has no OpenAPI contract (contracts/ holds
+#   JSON Schemas and a module contract, which contract_lint.py does not cover), so
+#   .github/team/contract_lint.py is not installed either.
+# - Semgrep uses explicit registry rulesets with metrics off instead of `--config auto`, which
+#   refuses to run unless metrics (repo metadata) are sent to Semgrep.
+#
+# Pins (verified 2026-12-10):
+# - actions/checkout: commit SHA for tag v7.0.1 (git ls-remote + gh api).
+# - zizmor and semgrep: exact PyPI versions.
+# - trivy: image digest for aquasec/trivy:0.77.0, identical on Docker Hub and ghcr.io/aquasecurity/trivy.
+name: team-gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    name: Workflow hygiene, SAST, dependency and secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Workflow hygiene (pinned actions, least-privilege permissions)
+        run: pipx run zizmor==1.33.1 --offline .github/workflows
+
+      - name: SAST (fails on findings)
+        run: >-
+          pipx run semgrep==1.188.0 scan --metrics=off --error
+          --config p/javascript --config p/typescript --config p/react
+          --config p/secrets --config p/github-actions
+
+      - name: Secrets, dependency and misconfiguration scan (fails on High/Critical)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 .

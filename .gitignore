@@ -7,3 +7,8 @@ test-results/
 *.local
 .claude/settings.local.json
 .claude/worktrees/
+
+# Local secrets never belong in the repo (devsecops F0 note).
+.env
+.env.*
+!.env.example
