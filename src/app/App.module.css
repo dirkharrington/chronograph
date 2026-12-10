@@ -1,0 +1,23 @@
+.header {
+  display: flex;
+  align-items: center;
+  min-height: var(--bar-height);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-thin) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.name {
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-lg);
+}
+
+.main {
+  padding: var(--space-6) var(--space-4);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-medium);
+}
