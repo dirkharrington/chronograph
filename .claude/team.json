@@ -1,0 +1,15 @@
+{
+  "frontend": {
+    "root": ".",
+    "manager": "npm",
+    "framework": "react",
+    "commands": {
+      "lint": "npm run lint",
+      "typecheck": "npm run typecheck",
+      "test": "npm run test:ci"
+    }
+  },
+  "backend": null,
+  "data_classes": ["public"],
+  "a11y_axe_check": true
+}
