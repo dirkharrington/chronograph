@@ -1,0 +1,82 @@
+# D1 (docs/architecture/chronograph.md section 11): lint, typecheck, 100% coverage gate, build and
+# Playwright desktop + phone on Chromium. Security scanners live in team-gates.yml.
+#
+# Every action is pinned to a full commit SHA; the trailing comment is the release tag it was
+# resolved from (git ls-remote and gh api, 2026-12-10). Dependabot (D3) keeps them current.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, typecheck, unit tests, build, e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No dependency cache: avoids cache poisoning, and npm ci on this tree takes seconds.
+          package-manager-cache: false
+
+      # No dependency in the lockfile declares an install script, so this costs nothing and stops
+      # a compromised package from running code at install time (T4).
+      - name: Install dependencies (lockfile only, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Lint canary (security and a11y rules still fire under ESLint 10)
+        run: node .github/scripts/lint-canary.js
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests with 100% coverage gate
+        run: npm run test:ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: E2E (desktop and phone, Chromium)
+        run: npx --no-install playwright test --project=desktop --project=phone
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
