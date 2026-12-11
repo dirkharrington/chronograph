@@ -99,13 +99,23 @@ describe('CountdownBlock', () => {
 
   it('strips and caps a hostile label in the title and the heading', () => {
     render(ui());
-    const label = `${'a'.repeat(60)}‮evil`;
+    const label = `${'a'.repeat(60)}\u202Eevil`;
     act(() => {
       h.services.timer.start({ label, durationSeconds: 60 });
     });
-    expect(document.title).not.toContain('‮');
+    expect(document.title).not.toContain('\u202E');
     expect(document.title).toBe(`1:00 · ${'a'.repeat(39)}… · Chronograph`);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).not.toContain('‮');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).not.toContain('\u202E');
+  });
+
+  it('strips a bidi override from a short label in the title and the heading', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: 'te\u202Ea', durationSeconds: 60 });
+    });
+    expect(document.title).not.toContain('\u202E');
+    expect(document.title).toBe('1:00 · tea · Chronograph');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).not.toContain('\u202E');
   });
 
   it('leaves the title alone while ringing and restores it after the ring ends', () => {
@@ -269,6 +279,8 @@ describe('ProgressBar', () => {
     [-1, '0'],
     [7, '100'],
     [Number.NaN, '0'],
+    [Number.POSITIVE_INFINITY, '0'],
+    [Number.NEGATIVE_INFINITY, '0'],
   ])('maps %s to %s', (value, now) => {
     render(<ProgressBar value={value} />);
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', now);
