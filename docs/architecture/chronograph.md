@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.1.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.2.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -63,7 +63,7 @@ Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and 
 | Background | `div` with `aria-hidden="true"`, image set with `element.style.setProperty('--bg-image', url)` (CSSOM, CSP-safe), scrim overlay from tokens | Cross-fades on change (none under `prefers-reduced-motion`). Plain uses `--color-bg`. `tone` from the manifest picks `--scrim-on-light-photo` or `--scrim-on-dark-photo` so text keeps contrast |
 | TopBar | `header`. App name is text, not `h1` (the `h1` is the timer label, visually styled) | StatusChips: **Offline** (`data-testid=status-offline`, informational: "Offline · everything still works"), **Not saving** (`status-storage`, shown when storage is unavailable, with a tooltip and `aria-describedby` text). Settings button opens the dialog, `aria-haspopup="dialog"` |
 | CountdownBlock | `section`. Label in `h1#timer-label`. Digits `role="timer"` (`aria-live` off by default) with `data-testid=countdown-digits`. ProgressBar `role="progressbar"`, `aria-valuemin=0`, `aria-valuemax=100`, `aria-valuenow`=elapsed %, `aria-label="Elapsed"`. Container `tabIndex=-1` so focus can move here after Start | Digits use `font-variant-numeric: tabular-nums`. Pause and Resume are one toggle button (`aria-pressed` is not used: the label changes "Pause"/"Resume"). Reset returns to full duration, paused |
-| CommandBar | `form` with `aria-label="New timer"`. `input type="text"`, `maxLength=80`, `autocomplete="off"`, `spellcheck=false`, `enterkeyhint="go"`, `<label>` "Set a timer" (may be visually hidden; the placeholder is never the only name), `aria-describedby=parse-preview`, `aria-invalid` when Enter was pressed on an invalid entry | Preview recalculates on every input change (pure, synchronous). Enter: if `ok`, start, clear the input and move focus to CountdownBlock. If not ok, keep the text, set `aria-invalid` and the error message. Esc inside the bar clears and blurs it. CommandBar handles Enter and Esc itself; `resolveShortcut` returns null for them in the bar (2.3) |
+| CommandBar | `form` with `aria-label="New timer"`. `input type="text"`, `maxLength=160` (`MAX_INPUT_CODE_UNITS`; a typing aid, the parser enforces the limits, 3.1), `autocomplete="off"`, `spellcheck=false`, `enterkeyhint="go"`, `<label>` "Set a timer" (may be visually hidden; the placeholder is never the only name), `aria-describedby=parse-preview`, `aria-invalid` when Enter was pressed on an invalid entry | Preview recalculates on every input change (pure, synchronous). Enter: if `ok`, start, clear the input and move focus to CountdownBlock. If not ok, keep the text, set `aria-invalid` and the error message. Esc inside the bar clears and blurs it. CommandBar handles Enter and Esc itself; `resolveShortcut` returns null for them in the bar (2.3) |
 | ParsePreview | `p#parse-preview`, `data-testid=parse-preview`. Not a live region (the input's description is read on focus). Start also announces through LiveAnnouncer | Shows `tea · 4 min`, `4 min`, or a hint: empty: "Type a name and a time, like tea 4m". no-duration: "Add a time, like 5m, 1:30 or 1h15". zero: "Needs at least 1 second". too-long: "Up to 24 hours". label-too-long: "Name up to 40 characters". input-too-long: "That's too long" |
 | RecentsGrid | `section` with `h2#recents-heading` "Recent". `ol` of cards. Each card has a primary `button` ("Restart tea, 4 min", with an Alt+N hint in `aria-keyshortcuts="Alt+1"`) and a secondary icon `button` "Delete tea, 4 min". `data-testid=recent-card` | Desktop: 5 columns x 2 rows. Tablet: auto-fill, 180 px minimum. Phone: 2 columns inside RecentsSheet. Deleting moves focus to the next card, or the previous one, or the heading |
 | RecentsSheet (phone) | `button aria-expanded aria-controls` "Recent (n)" handle + region | Pull-up sheet over the lower screen. Tap the handle or swipe up/down (swipe is an enhancement; the button always works). Closed by default |
@@ -72,7 +72,7 @@ Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and 
 | TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, "Ended at 14:05" when restored), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion |
 | Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, suppressed while ringing |
 | LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min) |
-| ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.settings`, `.recents` and `.active` through `AppStorage.remove`, which skips write-protected keys (3.11), then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
+| ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.settings`, `.recents` and `.active` through `AppStorage.forceRemove`, which ignores the version gate, so newer-version data goes too (3.11), then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
 
 ### 2.2 States
 
@@ -120,8 +120,33 @@ Signatures are the contract in `contracts/modules.md`. This section covers behav
 
 ### 3.1 `parseDuration` grammar (`src/domain/duration.ts`, pure)
 
-Normalisation: count code points first (more than 80 gives `input-too-long`). Trim. If empty, `empty`. Split on runs of
-whitespace into tokens. Matching is case-insensitive. All regexes are anchored with no nested quantifiers (linear time).
+Normalisation: first `input.length > 160` (UTF-16 code units, `MAX_INPUT_CODE_UNITS`) gives `input-too-long` in O(1),
+before any regex, `trim` or code-point scan. Then count code points (more than 80 gives `input-too-long`). Trim. If
+empty, `empty`. Split on runs of whitespace into tokens. Matching is case-insensitive. All regexes are anchored with no
+nested quantifiers (linear time).
+
+**Length limits and emoji.** Both input and label limits count **code points**, so an emoji costs what it is made of:
+`🍵` 1, `👍🏽` 2, `1️⃣` 3, `👨‍👩‍👧‍👦` 7 (4 people + 3 ZWJ), a subdivision flag `🏴󠁧󠁢󠁳󠁣󠁴󠁿` 7. The command bar's `maxLength=160` is a
+typing aid, not a bound the parser relies on: Blink and Gecko count UTF-16 code units, Safari has counted grapheme
+clusters. So:
+- **80 code points**: never blocked by `maxLength` (at most 160 code units and at most 80 graphemes); the parser accepts
+  the length (the result depends on the content).
+- **81 code points**: `maxLength` lets it through whenever it is 160 code units or fewer (any mostly-BMP text), and the
+  parser returns `input-too-long` ("That's too long"). If it is over 160 code units (80 or more astral emoji), a
+  code-unit browser stops typing or truncates a paste at 160 units, which is at most 80 code points, so the 81st code
+  point never reaches the parser; a grapheme-counting browser lets it through and the parser's 160-unit pre-check
+  rejects it. An 81-code-point input is never accepted.
+- **Label**: at most 40 code points after `normaliseLabel`; 41 gives `label-too-long` ("Name up to 40 characters").
+
+**`normaliseLabel`** (signature and exact steps in `contracts/modules.md`): whitespace runs become one space; `\p{Cc}`
+and `\p{Cf}` are removed (bidi controls U+202A-202E, U+2066-2069, U+200E/200F, U+061C; zero-width U+200B/200C/2060;
+soft hyphen; stray tag characters) except U+200D ZWJ and well-formed emoji tag sequences (U+1F3F4 + 1-7 tag letters or
+digits + U+E007F); a ZWJ survives only with a non-space, non-ZWJ character on both sides; then collapse and trim.
+Variation selectors, skin-tone modifiers and keycaps are not `\p{Cf}`, so every RGI emoji survives unchanged.
+U+200C ZWNJ is dropped (it isn't needed for emoji; Persian/Indic text still reads, with joining that may differ).
+
+**Formatters**: `formatDuration` floors fractions; NaN, ±Infinity and negatives give `0 s`. `formatClock` rounds up;
+NaN, ±Infinity and negatives give `0:00`.
 
 ```
 duration   := clock | units | bare
@@ -144,7 +169,7 @@ wins, and the tokens before it are the label. If no suffix is acceptable, try **
 `duration` **and** the label part (its tokens joined by one space) is empty or does **not** itself parse as a `duration`.
 So two durations side by side never split into "label + duration": `5m 1h`, `1h 2h`, `30s 10` and `5 5m` are
 `no-duration`. A label that merely contains a number still works (`level 2 boss 5m`, `tea 5 5m` -> label `tea 5`). Seconds = `round(h*3600 + m*60 + s)`. 0 gives `zero`, more than 86 400 gives
-`too-long`. Label = `normaliseLabel(rest)` (trim, collapse whitespace, drop `\p{Cc}`), and more than 40 code points gives `label-too-long`.
+`too-long`. Label = `normaliseLabel(rest)` (above), and more than 40 code points gives `label-too-long`.
 
 | Input | Result |
 |---|---|
@@ -174,8 +199,21 @@ So two durations side by side never split into "label + duration": `5m 1h`, `1h 
 | `25h`, `24:00:01`, `1441` | `too-long` |
 | 41-character label + ` 5m` | `label-too-long` |
 | 81 characters | `input-too-long` |
+| `🍵 tea 4m` | 240, `🍵 tea` |
+| `👨‍👩‍👧‍👦 5m`, `🏴󠁧󠁢󠁳󠁣󠁴󠁿 5m`, `👍🏽 5m` | 300, label unchanged (ZWJs, tag sequence and modifier kept) |
+| `te`U+202E`a 4m`, `te`U+2066`a`U+2069` 4m`, `t`U+200B`ea 4m` | 240, `tea` |
+| U+200B ` 5m`, U+200D ` 5m`, U+202E ` 5m` | 300, label null |
+| `a`U+200D` 5m`, `a`U+200D U+200D`b 5m`, `a`U+E0041` 5m` | 300, `a` / `ab` / `a` |
+| 40-code-point label containing `👨‍👩‍👧‍👦` + ` 5m` | 300, label kept; one more code point gives `label-too-long` |
+| 80 code points (e.g. 77-character text + ` 5m`, or 79 spaces + `5`) | not `input-too-long` |
+| 81 BMP code points | `input-too-long` (code-point count) |
+| 80 astral emoji (160 code units) | not `input-too-long` (then `no-duration`) |
+| 81 astral emoji (162 code units), 80 astral emoji + `a` (161 units) | `input-too-long` (pre-check) |
 
-Each row is a test case, plus a 10 000-character input that must return in under 50 ms (ReDoS guard).
+Each row is a test case. ReDoS guard: a 10 000-character input returns `input-too-long` in under 50 ms, and so must
+the worst-case inputs that pass the pre-check, each under 50 ms: 80 code points of `5 ` repeated, of `1.` repeated, of
+alternating digits and letters (`1a1a…`), and 80 astral emoji. `normaliseLabel` alone gets a 100 000-character mix of
+U+200D, spaces and U+E0020 under 50 ms. Property: `normaliseLabel` is idempotent.
 
 ### 3.2 Timer state machine (`src/domain/timerMachine.ts`, pure)
 
@@ -243,13 +281,17 @@ pause, resume and +1 min.
 - Notification: `new Notification(title, { body, tag: 'chronograph', requireInteraction: true })` with `onclick` set to
   `window.focus()` and close. If the constructor throws (Android), fall back to `registration.showNotification` (ADR 0004).
 - Ringing has no time limit, as the spec says "loops until Stop" (Q10).
+- Labels shown outside React text go through `toDisplayLabel` (contract 1.2.0; bounded, stripped like `normaliseLabel`,
+  at most 40 code points with `…` when cut): `notifier.show` applies it to title and body, `titleFlasher.start` to its
+  label, and the CountdownBlock title effect (F14) to the label it puts into `setBase`. Labels from the parser and the
+  storage guards already satisfy it, so this is defence in depth for any future caller.
 
 ### 3.8 Theme (`src/theme/`)
 
 - `resolveTheme(setting, prefersDark)`. `applyTheme` sets `data-theme` and `style.colorScheme` on `<html>`.
 - `src/theme/initTheme.ts` exports a function, not a side-effect module: `initTheme({ getItem, prefersDark, root })`
-  (F10). It reads only `theme` from `chronograph.settings` (allow-listed; anything missing, unparsable or unknown means
-  `system`, and a throwing `getItem` is caught), resolves it and calls `applyTheme(root, ...)`. `src/main.tsx` calls it
+  (F10). It reads only `theme` from `chronograph.settings` (allow-listed; anything missing, longer than 65 536 chars
+  (not parsed), unparsable or unknown means `system`, and a throwing `getItem` is caught), resolves it and calls `applyTheme(root, ...)`. `src/main.tsx` calls it
   synchronously **before `createRoot`**, with `localStorage.getItem` (bound), `matchMedia('(prefers-color-scheme: dark)').matches`
   and `document.documentElement`. That wiring is part of **F19** (which owns `main.tsx`). There's no inline script, so the CSP stays strict. The CSS default follows `prefers-color-scheme`, so only
   users who override the system theme can see a one-frame flash.
@@ -269,24 +311,25 @@ pause, resume and +1 min.
 
 ### 3.11 Storage adapter (`src/storage/appStorage.ts`)
 
-The read pipeline is in section 5. These rules settle the edge cases (contract 1.1.0, confirmed from the F3 build):
+The read pipeline is in section 5. These rules settle the edge cases (contract 1.2.0; the "active store" is the backend,
+or the in-memory map after a switch):
 
 | Situation | Behaviour |
 |---|---|
-| `getBackend` throws or returns null, or the boot probe fails | Memory mode from the start, status `unavailable` |
-| `getItem`, `setItem` or `removeItem` throws later | Switch to memory mode for the rest of the session, status `unavailable`, status listeners fire. A failed read returns the fallback; a failed write is stored in memory |
-| Switch to memory mode | Values already in the backend are **not** copied (the backend may be unreadable). Stores keep their own snapshots from boot and don't re-read, so the user sees no change; only this session's later writes are kept |
-| Decode finds `version > currentVersion` | Fallback, and the key becomes write-protected: `write` **and** `remove` skip it, so an older app never overwrites or deletes a newer app's data |
-| Later decode finds the key absent or at `version <= currentVersion` (a read or an external change) | Protection lifts (the newer tab removed or downgraded it) |
-| Oversized, unparsable or version-less payload | Fallback; protection state unchanged |
-| `storage` event for the key | Decoded with the same rules (including protection) and delivered to that key's `onExternalChange` listeners, also in memory mode |
-| `storage` event with a null key (another tab called `localStorage.clear()`) | Every listener of every key receives its fallback; protection lifts |
+| `getBackend` throws or returns null, or the boot probe fails | Memory mode from the start (empty map), status `unavailable` |
+| `getItem`, `setItem` or `removeItem` throws later | Switch to memory mode for the rest of the session, status `unavailable`, status listeners fire once. The failed operation then completes against the map: a read decodes the last-known value (fallback if none), a write stores the value, a remove deletes it |
+| Switch to memory mode | The map starts with the **last-known** raw value of each key: whatever this session last read, wrote or received in a `storage` event (absent if last seen removed or cleared, or never seen). Nothing is re-read from the failing backend. Stores keep their own snapshots, so the user sees no change |
+| Read finds `version > currentVersion` | Fallback |
+| `write` or `remove` (lazy version gate) | First reads the value in the active store. If it is at most 65 536 chars, parses to an object and has an integer `version > currentVersion`: no-op, so an older app never overwrites or deletes a newer app's data, even for a key it never read. Absent, older, current, oversized, unparsable or version-less values are overwritten or removed. No flag is cached from earlier reads. A throwing `getItem` here switches to memory mode first |
+| `forceRemove` | Removes without the gate. Used only by ErrorBoundary "Reset saved data" (for all three keys, then reload), so an explicit reset really clears everything, including data a newer version wrote (ADR 0003, amended). No same-tab listener notification; other tabs get a `storage` event |
+| `key.encode` or `JSON.stringify` throws in `write` | The write is dropped: nothing stored, stored value and status unchanged, no memory-mode switch (a programming error, not a storage failure) |
+| A listener (`onExternalChange` or `subscribeStatus`) throws | Caught and ignored; the remaining listeners still run; adapter state and status unchanged |
+| `storage` event for the key | Updates the last-known value (and, in memory mode, the map), then is decoded with the read rules and delivered to that key's `onExternalChange` listeners, also in memory mode |
+| `storage` event with a null key (another tab called `localStorage.clear()`) | All three keys become absent in last-known values (and the map in memory mode); every listener of every key receives its fallback |
+| `storage` event from `sessionStorage` (`storageArea !== localStorage`) | Dropped by the `StorageEventSource` adapter in `createBrowserServices` (F12) before it reaches `AppStorage`. If `window.localStorage` throws, the adapter delivers nothing |
 
 `PersistedKey<T>` is invariant in `T` (`encode` takes a `T`), so every method that takes a key is generic
-(`remove<T>(key: PersistedKey<T>)`), never `PersistedKey<unknown>`.
-
-ErrorBoundary "Reset saved data" removes keys through `AppStorage.remove`, so a write-protected (newer-version) key
-survives. That is intended: this version never decodes such a key, so it can't be what crashed the app.
+(`remove<T>`, `forceRemove<T>`), never `PersistedKey<unknown>`.
 
 ---
 
@@ -379,11 +422,14 @@ Full schema: `contracts/storage.schema.json`. Rationale: ADR 0003.
 | `chronograph.probe` | `"1"`, written and removed at boot | boot |
 
 Read pipeline (all in `createAppStorage` and per-key `decode`): length at most 65 536, then `JSON.parse`, then an object with
-an integer `version`. If the version is newer: fallback and write-protect the key. Then migrate `v -> v+1` until current,
-then the allow-list guard builds a new object. Anything invalid falls back to defaults.
+an integer `version`. If the version is newer: fallback (writes to that key are then refused by the lazy gate, 3.11).
+Then migrate `v -> v+1` until current, then the allow-list guard builds a new object. Anything invalid falls back to defaults.
 
-Cross-field rules the guards enforce beyond JSON Schema: `remainingMs <= segmentMs`, recents sorted by `lastUsedAtMs`
-descending with unique ids and unique merge keys (dedupe on read, keep the newest).
+Rules the guards enforce beyond JSON Schema: `remainingMs <= segmentMs`; recents sorted by `lastUsedAtMs`
+descending with unique ids and unique merge keys (dedupe on read, keep the newest); every label equals
+`normaliseLabel(label)` (so a stored bidi or other `\p{Cf}` character makes the whole key fall back). Conformance
+fixtures for these rules sit in `invalid-guard-only/`: schema-valid, and the guards must reject (or, for duplicates,
+dedupe) them.
 
 Migration procedure for a future v2:
 1. Add `SettingsV2` (for example) to the schema, bump the contract minor version and add a CHANGELOG entry.
@@ -435,7 +481,9 @@ caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB,
 
 Contrast: `tests/theme/contrast.test.ts` parses `tokens.css` and asserts WCAG AA for each pair in both themes: text and
 text-muted on bg and surface at least 4.5:1, on-accent on accent at least 4.5:1, and `--color-focus` and `--color-border`
-on bg **and** surface at least 3:1 (WCAG 1.4.11: they identify controls and focus). `--color-divider` has no contrast
+on bg **and** surface at least 3:1 (WCAG 1.4.11: they identify controls and focus). Since 1.2.0 also `--color-danger` on
+bg and surface at least 4.5:1 (it colours error text such as an invalid entry's preview) and `--color-on-danger` on
+`--color-danger` at least 4.5:1; the section values already pass (about 6.3-7.5:1), so this only guards regressions. `--color-divider` has no contrast
 requirement and must never be the only thing that marks a control's boundary. The 1.0.0 border values (1.31:1 light,
 1.47:1 dark) failed this rule, so they moved to `--color-divider` and `--color-border` got the darker or lighter values above.
 Text over photos is guarded by the scrim and checked visually in review (axe can't measure text over images).
@@ -457,9 +505,9 @@ bundled media and dependencies.
 
 | # | Risk | ASVS | Mitigation | Owner |
 |---|---|---|---|---|
-| T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML` via `no-restricted-properties`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
-| T2 | Tampered, oversized or old-format localStorage crashes the app or injects unexpected fields | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap, `JSON.parse` only, version gate, allow-list guards that build fresh objects, fallbacks, contract conformance test, ErrorBoundary with "Reset saved data" | frontend |
-| T3 | Hostile command bar input: ReDoS, huge strings, control characters | 5.1.3, 5.2.2 | `maxLength=80` in the input and in the parser, anchored linear regexes, `\p{Cc}` stripped, 40-character label cap, 10k-character timing test | frontend |
+| T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`setHTMLUnsafe`/`Document.parseHTMLUnsafe` and `setAttribute` with `'srcdoc'` or an `on*` name, in `.ts`, `.tsx`, `.js` and `.jsx` alike. Title and notification text go through `toDisplayLabel`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
+| T2 | Tampered, oversized or old-format localStorage crashes the app or injects unexpected fields | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data) | frontend |
+| T3 | Hostile command bar input: ReDoS, huge strings, control characters, bidi and other invisible format characters (label spoofing, e.g. U+202E) | 5.1.3, 5.2.2 | Parser pre-check `input.length > 160` before any regex, then 80 code points; input `maxLength=160` as a typing aid only; anchored linear regexes; `normaliseLabel` strips `\p{Cc}` and `\p{Cf}` but keeps U+200D inside emoji sequences and well-formed emoji tag sequences; 40-code-point label cap; guards reject stored labels that aren't normalised; timing tests (10k characters and 80-code-point worst cases) | frontend |
 | T4 | Vulnerable or malicious dependency | 14.2.1, 10.3.2 | Committed lockfile, `npm ci`, `npm audit --audit-level=high` (blocking for prod deps), `npm audit signatures`, Dependabot, no CDN or remote code | devsecops |
 | T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json`; re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
 | T6 | Dependency licence incompatible | project rule | Production licence allowlist check in CI | devsecops |
@@ -468,7 +516,7 @@ bundled media and dependencies.
 | T9 | Transport and header hardening | 9.1.1, 14.4.1, 14.4.4, 14.4.5, 14.4.6 | HTTPS-only hosting, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, correct `Content-Type` for `.webmanifest`, `.mp3`, `.webp`, `.woff2` | devsecops (Q2) |
 | T10 | Malicious or stale SW update | 10.3.1 | SW and precache served same-origin over HTTPS; revision hashes; no `importScripts` from other origins; prompt-to-update | frontend (config); devsecops (review) |
 | T11 | Privacy: data leaving the device, excessive permissions | 8.2.2 (also 10.2.1/10.2.2, L2, noted) | No telemetry, `connect-src 'self'`; notification permission requested only from the explicit toggle; nothing sensitive stored | frontend |
-| T12 | Unneeded features shipped | 14.2.2 | No dev or test code in the bundle; the PWA dev SW is disabled in prod | frontend |
+| T12 | Unneeded features shipped | 14.2.2 | No dev or test code in the bundle (ESLint bans importing `src/test/**` from production files, `.ts`/`.tsx`/`.js`/`.jsx`); the PWA dev SW is disabled in prod | frontend |
 | T13 | Subdomain takeover of the host | 10.3.3 | DNS hygiene for the chosen domain | devsecops (Q2) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
@@ -507,12 +555,14 @@ Tool: `cwebp`/`ffmpeg` if installed, otherwise `sharp` as a devDependency in `sc
 in each entry's `modifications`.
 
 **Enforcement** (`tests/assets/assets.test.ts`, part of `npm run test:ci`):
-1. `src/assets/manifest.json` validates against `contracts/assets.schema.json` (Ajv 2020).
+1. `src/assets/manifest.json` validates against `contracts/assets.schema.json`. The test's own minimal 2020-12 checker
+   fails closed: a schema keyword it doesn't implement is an error, not a pass. Property checks use `Object.hasOwn`.
 2. The files under `src/assets/sounds/`, `src/assets/backgrounds/**` and `public/icons/` are exactly the files the manifest references.
 3. sha256 and byte size of each file match the entry.
 4. `ASSETS.md` has a row for each entry with the same id, title, author, source URL (or "original") and licence, and no extra rows.
 5. Every synth entry's `recipe` exists in `synthRecipes` (checked in the audio test).
 6. `defaults.soundId` is a synth sound. `defaults.backgroundId` is `plain` or an existing background.
+7. Every id is unique across sounds, backgrounds, fonts and icons (contract 1.2.0; JSON Schema can't express it).
 
 ---
 
@@ -549,7 +599,12 @@ the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the 
 | F8 ∥ | 1 | `createNotifier` + `createTitleFlasher` | `npx vitest run src/alerts/notifier.test.ts src/alerts/titleFlasher.test.ts` | `src/alerts/notifier.ts`, `src/alerts/titleFlasher.ts`, tests | F0 |
 | F10 ∥ | 1 | Theme tokens (light/dark/system/reduced motion), `resolveTheme`, `applyTheme`, `initTheme`, `useTheme`, token-usage and contrast tests | `npx vitest run src/theme tests/theme` | `src/theme/tokens.css`, `src/theme/theme.ts`, `src/theme/initTheme.ts`, `src/theme/useTheme.ts`, tests, `tests/theme/tokens-usage.test.ts`, `tests/theme/contrast.test.ts` | F0 |
 | F11 ∥ | 1 | `resolveShortcut` (pure, table 2.3) | `npx vitest run src/input/shortcuts.test.ts` | `src/input/shortcuts.ts`, `src/input/shortcuts.test.ts` | F0 |
-| F3b | 2 | Storage keys: `settingsKey`, `recentsKey`, `activeKey` guards + storage contract conformance test; `appStorage.remove` made generic (1.1.0) | `npx vitest run tests/contract/storage.contract.test.ts src/storage/keys.test.ts src/storage/appStorage.test.ts` | `src/storage/keys.ts`, `src/storage/keys.test.ts`, `src/storage/appStorage.ts`, `src/storage/appStorage.test.ts`, `tests/contract/storage.contract.test.ts`, `tests/contract/fixtures/storage/**` | F2, F3 |
+| F0b ∥ | 2 | Lint follow-up (1.2.0, T1/T12): ban `setHTMLUnsafe`, `parseHTMLUnsafe`, `setAttribute('srcdoc' \| 'on*')`; security rules and the `src/test/**` import ban apply to `.js`/`.jsx` as well as `.ts`/`.tsx` | `npx vitest run tests/lint` (ESLint Node API `lintText` on inline snippets: each banned sink and a `.js`/`.jsx` test import reports the expected rule; a clean snippet reports nothing) | `eslint.config.js`, `tests/lint/security-rules.test.ts` | F0 |
+| F1b ∥ | 2 | Duration follow-up (1.2.0): `MAX_INPUT_CODE_UNITS` pre-check, `normaliseLabel` `\p{Cf}` rule, `toDisplayLabel`, NaN/Infinity/negative clamps in both formatters | `npx vitest run src/domain/duration.test.ts` (new 3.1 rows, boundary rows, ReDoS cases, idempotence) | `src/domain/duration.ts`, `src/domain/duration.test.ts` | F1 |
+| F8b | 2 | Alerts follow-up (1.2.0): `notifier.show` and `titleFlasher.start` use `toDisplayLabel` | `npx vitest run src/alerts` (a U+202E label and a 200-character label are stripped and capped in the notification and the title) | `src/alerts/notifier.ts`, `src/alerts/titleFlasher.ts`, tests | F1b |
+| F10b ∥ | 2 | Theme follow-up (1.2.0): `initTheme` ignores stored strings over 65 536 chars; contrast test adds the danger pairs (section 7) | `npx vitest run src/theme/initTheme.test.ts tests/theme/contrast.test.ts` | `src/theme/initTheme.ts`, `src/theme/initTheme.test.ts`, `tests/theme/contrast.test.ts` | F10 |
+| F6f ∥ | 2 | Asset checker follow-up (1.2.0): fails closed on unknown schema keywords, `Object.hasOwn` instead of `in`, rule 7 (unique ids) | `npx vitest run tests/assets` (bad fixtures: a schema with an unknown keyword, a manifest with a duplicate id, an inherited-property object) | `tests/assets/assets.test.ts`, `tests/assets/fixtures/**` | F6a |
+| F3b | 2 | Storage keys: `settingsKey`, `recentsKey`, `activeKey` guards (labels must equal `normaliseLabel(label)`) + storage contract conformance test incl. `invalid-guard-only/` and `__proto__`/`constructor` fixtures; `appStorage` to 1.2.0: generic `remove`, `forceRemove`, lazy version gate, encode errors dropped, listener isolation, last-known values on the switch to memory | `npx vitest run tests/contract/storage.contract.test.ts src/storage/keys.test.ts src/storage/appStorage.test.ts` (every row of the 3.11 table) | `src/storage/keys.ts`, `src/storage/keys.test.ts`, `src/storage/appStorage.ts`, `src/storage/appStorage.test.ts`, `tests/contract/storage.contract.test.ts`, `tests/contract/fixtures/storage/**` | F1b, F2, F3 |
 | F4 ∥ | 3 | `addRecent`/`removeRecent`/`recentKey` + `createRecentsStore` | `npx vitest run src/domain/recents.test.ts src/recents` | `src/domain/recents.ts`, `src/recents/recentsStore.ts`, tests | F3b |
 | F5 ∥ | 3 | `createSettingsStore` + `DEFAULT_SETTINGS` (repair, clamp) | `npx vitest run src/settings` | `src/settings/settingsStore.ts`, test | F3b, F6a |
 | F9 ∥ | 3 | `createTimerController` (deadline, display tick, wake, persist, restore, cross-tab, ring callbacks) | `npx vitest run src/timer/timerController.test.ts` | `src/timer/timerController.ts`, test | F2, F3b |
@@ -581,8 +636,20 @@ Follow-ups from wave 1 (contract 1.1.0), part of the named task's scope and chec
 - **F10** splits `--color-border` / `--color-divider` (section 7) and the contrast test checks border and focus on bg and surface.
 - The `eslint.config.js` `ignores` entry for the lint-canary fixture belongs to **D1** (devsecops), not to a frontend task.
 
-Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F3b ∥ F7 ∥ (F6d, F6b, F6c in
-sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9 in parallel, then F6e when the
+Follow-ups from the wave-1 reviews (contract 1.2.0). Wave 2 gets F0b, F1b, F8b, F10b, F6f and the wider F3b (rows
+above). Later tasks carry the rest in their own scope and check:
+- **F12**: the `StorageEventSource` adapter in `createBrowserServices` ignores events whose `storageArea` isn't
+  `localStorage` and delivers nothing if `window.localStorage` throws. Check: a test with a `sessionStorage` event and a
+  throwing `localStorage` getter.
+- **F14**: the document-title effect builds its title with `toDisplayLabel(label)`. Check: a long label with U+202E is
+  stripped and capped in `document.title`.
+- **F15**: `maxLength={MAX_INPUT_CODE_UNITS}` (160) and "That's too long" for `input-too-long`. Check: an 81-character
+  paste shows the message.
+- **F19**: ErrorBoundary "Reset saved data" calls `storage.forceRemove` for the three keys, then reloads. Check: a
+  newer-version settings payload is gone after reset.
+
+Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
+(F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9 in parallel, then F6e when the
 assets are in. Wave 5 = F13-F18 (6 in parallel). The rest is sequential. F6c is blocked on Q4 (photo approval), but
 nothing before F17 and F20 waits on it.
 

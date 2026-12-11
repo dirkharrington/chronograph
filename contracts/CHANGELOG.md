@@ -1,5 +1,25 @@
 # Contract changelog
 
+## 1.2.0 (2026-12-10)
+Compatible: one constant, one function and one `AppStorage` method added; no signature removed or narrowed; no persisted
+shape changes (schema descriptions and versions only). From the wave-1 devsecops review notes:
+- `duration.ts`: `normaliseLabel` also strips `\p{Cf}` (bidi and other format characters), keeping U+200D between two
+  non-space characters and well-formed emoji tag sequences; ordered steps and idempotence specified (ASVS 5.2.2).
+- `duration.ts`: new `MAX_INPUT_CODE_UNITS = 160`. `parseDuration` returns `input-too-long` for `input.length > 160`
+  before any regex or code-point scan; the 80-code-point rule is unchanged. The command bar's `maxLength` becomes 160
+  (was 80), a typing aid only (design 3.1 has the 80/81 boundary).
+- `duration.ts`: `formatDuration` gives `"0 s"` and `formatClock` gives `"0:00"` for NaN, +/-Infinity and negatives.
+- `duration.ts`: new `toDisplayLabel(raw)` (bounded, stripped, capped at 40 code points with an ellipsis). `Notifier.show`
+  and `TitleFlasher.start` pass labels through it; callers putting a label into `setBase` use it.
+- `AppStorage`: new `forceRemove<T>(key)` that ignores the version gate, for "Reset saved data" only (ADR 0003 amended).
+  The newer-version gate on `write`/`remove` now checks the stored value at call time (lazy) instead of a flag set by
+  earlier reads. Encode/stringify errors drop the write (no memory mode). Throwing listeners are isolated. On the switch
+  to memory mode the last-known values are kept (1.1.0 started from empty). Storage events also update memory in memory mode.
+- `StorageEventSource`: ignores events whose `storageArea` is not `localStorage`; delivers nothing if `localStorage` throws.
+- `initTheme`: ignores a stored string over 65 536 chars.
+- `storage.schema.json` `Label`: description lists the `\p{Cf}` rule and the guard-only `normaliseLabel(label) === label` rule.
+- `assets.schema.json`: ids are unique across the whole manifest (checked by the asset test).
+
 ## 1.1.0 (2026-12-10)
 Compatible. No persisted shape changes; schema files carry the new version only (storage description now also says
 "never remove newer versions"). Findings from wave-1 builders (F1, F3, F8, F10, F11):

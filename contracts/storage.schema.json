@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://chronograph.local/contracts/storage.schema.json",
   "title": "Chronograph localStorage",
-  "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions, and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
-  "x-contract-version": "1.1.0",
+  "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions (checked against the stored value at each write; only the user's explicit 'Reset saved data' removes them), and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
+  "x-contract-version": "1.2.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -33,7 +33,7 @@
       "maxLength": 40
     },
     "Label": {
-      "description": "User-typed timer name after normalisation: trimmed, internal whitespace collapsed to one space, Unicode control characters (\\p{Cc}) removed. Length counted in code points. Rendered only as text, never as HTML.",
+      "description": "User-typed timer name after normaliseLabel (contracts/modules.md): trimmed, internal whitespace collapsed to one space, Unicode control (\\p{Cc}) and format (\\p{Cf}, including bidi controls) characters removed, except U+200D ZERO WIDTH JOINER between two non-space characters and well-formed emoji tag sequences (U+1F3F4, 1-7 tag letters or digits, U+E007F). Length counted in code points. The runtime guard also requires normaliseLabel(label) === label, which JSON Schema cannot express; a stored label that fails it makes the whole key fall back. Rendered only as text, never as HTML.",
       "type": "string",
       "minLength": 1,
       "maxLength": 40,

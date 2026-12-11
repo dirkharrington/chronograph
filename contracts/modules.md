@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.1.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.2.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -18,14 +18,20 @@ Conventions
 // ---------------------------------------------------------------------------
 // src/domain/duration.ts  (pure)
 // ---------------------------------------------------------------------------
-export const MAX_INPUT_LENGTH = 80;        // command bar maxLength; longer input -> 'input-too-long'
-export const MAX_LABEL_LENGTH = 40;        // code points, after normalisation
+export const MAX_INPUT_LENGTH = 80;        // code points; longer input -> 'input-too-long'
+/**
+ * 2 * MAX_INPUT_LENGTH UTF-16 code units. parseDuration returns 'input-too-long' when input.length exceeds it, before any
+ * regex or code-point scan (O(1)); no string over 160 code units can be 80 code points or fewer. Also the command bar's
+ * maxLength, which is a typing aid only (browsers count it differently; Safari has counted grapheme clusters).
+ */
+export const MAX_INPUT_CODE_UNITS = 160;
+export const MAX_LABEL_LENGTH = 40;        // code points, after normalisation (an emoji ZWJ sequence counts each code point)
 export const MIN_SECONDS = 1;
 export const MAX_SECONDS = 86_400;         // 24 h (open question Q11)
 
 export type ParseError =
   | 'empty'            // blank after trimming
-  | 'input-too-long'   // > MAX_INPUT_LENGTH code points
+  | 'input-too-long'   // > MAX_INPUT_CODE_UNITS code units (checked first), or > MAX_INPUT_LENGTH code points
   | 'no-duration'      // no prefix or suffix parses as a duration
   | 'zero'             // duration rounds to 0 s
   | 'too-long'         // duration > MAX_SECONDS
@@ -38,14 +44,42 @@ export type ParseResult =
 /** Grammar and examples: docs/architecture/chronograph.md "parseDuration grammar". */
 export function parseDuration(input: string): ParseResult;
 
-/** Human duration for previews, cards and announcements: 240 -> "4 min", 90 -> "1 min 30 s", 5400 -> "1 h 30 min", 45 -> "45 s". */
+/**
+ * Human duration for previews, cards and announcements: 240 -> "4 min", 90 -> "1 min 30 s", 5400 -> "1 h 30 min", 45 -> "45 s".
+ * Fractions are floored (90.9 -> "1 min 30 s"). NaN, +/-Infinity and negative values give "0 s". Never throws.
+ */
 export function formatDuration(seconds: number): string;
 
-/** Countdown digits. Rounds UP to whole seconds: 239_001 -> "4:00", 59_000 -> "0:59", 5_400_000 -> "1:30:00", 0 -> "0:00". */
+/**
+ * Countdown digits. Rounds UP to whole seconds: 239_001 -> "4:00", 59_000 -> "0:59", 5_400_000 -> "1:30:00", 0 -> "0:00".
+ * NaN, +/-Infinity and negative values give "0:00". Never throws.
+ */
 export function formatClock(ms: number): string;
 
-/** Normalise a label: trim, collapse whitespace, drop \p{Cc}. Returns null for an empty result. */
+/**
+ * Normalise a label (design 3.1), in this order:
+ * 1. Replace each run of whitespace (JS `\s`) with one space.
+ * 2. Remove \p{Cc} (control) and \p{Cf} (format: bidi controls U+202A-202E and U+2066-2069, U+200E/200F, U+061C,
+ *    U+200B, U+200C, U+2060, U+00AD, ...), EXCEPT U+200D ZERO WIDTH JOINER and well-formed emoji tag sequences:
+ *    U+1F3F4 followed by 1-7 tag characters from U+E0030-E0039 / U+E0061-E007A and ending with U+E007F (subdivision
+ *    flags). Stray tag characters are removed. Variation selectors (U+FE0F), skin-tone modifiers and keycap U+20E3 are
+ *    not \p{Cf} and are kept.
+ * 3. Remove every U+200D that does not have, immediately on BOTH sides, a character that is neither whitespace nor U+200D
+ *    (so a leading, trailing, doubled or space-adjacent joiner goes; the joiners inside an emoji ZWJ sequence stay).
+ * 4. Collapse whitespace runs to one space again and trim.
+ * Returns null for an empty result. Idempotent: normaliseLabel(normaliseLabel(x) ?? '') equals normaliseLabel(x).
+ * Linear time (no nested quantifiers). Does not cap the length: parseDuration rejects > MAX_LABEL_LENGTH code points.
+ */
 export function normaliseLabel(raw: string): string | null;
+
+/**
+ * Label made safe for display outside React text (document.title, system notifications). Defence in depth: labels in a
+ * TimerSpec are already normalised and capped. null -> null. Otherwise: keep at most the first MAX_INPUT_CODE_UNITS code
+ * units (ending on a code-point boundary: a split surrogate pair is dropped), normaliseLabel, and if the result is longer
+ * than MAX_LABEL_LENGTH code points, keep the first 39 code points + "…" and normaliseLabel again (removes stray tag
+ * characters a cut leaves behind). Result is null or 1..MAX_LABEL_LENGTH code points. Never throws.
+ */
+export function toDisplayLabel(raw: string | null): string | null;
 
 // ---------------------------------------------------------------------------
 // src/domain/timerMachine.ts  (pure)
@@ -110,7 +144,11 @@ export interface KeyValueBackend {
 }
 
 export interface StorageEventSource {
-  /** Subscribes to window 'storage' events; delivers key + newValue. */
+  /**
+   * Subscribes to window 'storage' events for localStorage only; delivers key + newValue. Events whose storageArea is not
+   * the window's localStorage (sessionStorage) are ignored. If reading window.localStorage throws (storage blocked), the
+   * subscription delivers nothing. Implemented in createBrowserServices.
+   */
   onStorage(listener: (key: string | null, newValue: string | null) => void): () => void;
 }
 
@@ -139,26 +177,46 @@ export interface PersistedKey<T> {
 
 /**
  * Behaviour rules (design doc 3.11 has the full table):
+ * - Active store: the backend, or the in-memory map after a switch to memory mode.
  * - Memory mode: ANY backend failure (getBackend throws or returns null, probe fails, getItem/setItem/removeItem throws)
- *   switches to in-memory mode for the rest of the session: status becomes 'unavailable' and status listeners fire on the switch.
- *   Values already in the backend are NOT copied to memory; later reads see only what this session wrote since the switch.
- *   A failing read returns the fallback.
- * - Write protection: a key is write-protected when a decode (read or external change) finds version > currentVersion.
- *   It is lifted when a later decode finds the key absent or at a supported version (<= currentVersion). Oversized,
- *   unparsable or version-less payloads leave the protection state unchanged. write AND remove skip protected keys.
+ *   switches to in-memory mode for the rest of the session: status becomes 'unavailable' and status listeners fire once.
+ *   The map starts with the LAST-KNOWN value of each key: the raw string this session last read, wrote or received in a
+ *   storage event (a key last seen removed or cleared is absent; a key never seen is absent). The operation that failed
+ *   then completes against the map (a failed read decodes the last-known value, or returns the fallback if none).
+ * - Version gate on read: a stored payload with version > currentVersion decodes to the fallback.
+ * - Version gate on write (lazy): write and remove first read the value currently in the active store. If it is at most
+ *   65_536 chars, JSON-parses to an object and has an integer version > currentVersion, the call is a no-op (a newer app
+ *   version owns the key). Anything else (absent, older or current version, oversized, unparsable, version-less) is
+ *   overwritten or removed. Nothing is cached from earlier reads. A getItem that throws during the check switches to
+ *   memory mode first, then the check runs against the map.
+ * - forceRemove ignores the gate. It exists only for the user's explicit "Reset saved data".
+ * - Listener isolation: a listener (onExternalChange or subscribeStatus) that throws is caught and ignored; the remaining
+ *   listeners still run and the adapter's state and status are unaffected.
  */
 export interface AppStorage {
   readonly status: StorageStatus;
-  /** Never throws. Oversize (> 65_536 chars), unparsable, invalid -> fallback. Newer version -> fallback and key is write-protected. */
+  /** Never throws. Oversize (> 65_536 chars), unparsable, invalid or newer version -> fallback. */
   read<T>(key: PersistedKey<T>): T;
-  /** Never throws. On failure switches to in-memory mode and status becomes 'unavailable'. Skips write-protected keys. */
+  /**
+   * Never throws. No-op when the lazy version gate finds a newer version. If key.encode or JSON.stringify throws, the
+   * write is dropped: nothing is stored, the stored value and status are unchanged, and no switch to memory mode happens
+   * (a programming error, not a storage failure). On a backend failure switches to memory mode and stores the value there.
+   */
   write<T>(key: PersistedKey<T>, value: T): void;
-  /** Never throws. Skips write-protected keys. On failure switches to in-memory mode (as write). Generic: see PersistedKey. */
+  /** Never throws. No-op when the lazy version gate finds a newer version. On failure switches to memory mode (as write). Generic: see PersistedKey. */
   remove<T>(key: PersistedKey<T>): void;
   /**
-   * Another tab changed the key; delivers the decoded value (fallback if removed or invalid), applying the same
-   * write-protection rules as read. A storage event with a null key (another tab called clear()) delivers the fallback
-   * to every listener of every key. Listeners keep firing in memory mode.
+   * Never throws. Removes the key from the active store WITHOUT the version gate, so newer-version data is deleted too.
+   * Only for the explicit "Reset saved data" action (ErrorBoundary), which calls it for settingsKey, recentsKey and
+   * activeKey, then reloads. Does not notify this tab's onExternalChange listeners. On failure switches to memory mode
+   * and removes the key from the map.
+   */
+  forceRemove<T>(key: PersistedKey<T>): void;
+  /**
+   * Another tab changed the key; delivers the decoded value (fallback if removed, invalid or newer). A storage event with
+   * a null key (another tab called clear()) delivers the fallback to every listener of every key. Events update the
+   * last-known values and, in memory mode, the map too, so read() agrees with what listeners received. Listeners keep
+   * firing in memory mode.
    */
   onExternalChange<T>(key: PersistedKey<T>, listener: (value: T) => void): () => void;
   subscribeStatus(listener: () => void): () => void;
@@ -365,7 +423,10 @@ export interface Notifier {
   permission(): NotifyPermission;
   /** Must be called from a user gesture (settings toggle). */
   request(): Promise<NotifyPermission>;
-  /** No-op unless permission is 'granted'. Uses new Notification(); falls back to registration.showNotification(). */
+  /**
+   * No-op unless permission is 'granted'. Uses new Notification(); falls back to registration.showNotification().
+   * title and body each pass through toDisplayLabel first (stripped, at most MAX_LABEL_LENGTH code points); null -> ''.
+   */
   show(title: string, body: string): void;
   close(): void;
 }
@@ -378,11 +439,15 @@ export function createNotifier(deps: {
 export interface TitleFlasher {
   /**
    * Shows the alert title at once, then alternates it with the current base title every 1000 ms.
-   * Alert title: `Time's up: <label>`, or `Time's up` when label is null. Base defaults to `Chronograph`.
+   * Alert title: `Time's up: <toDisplayLabel(label)>`, or `Time's up` when toDisplayLabel(label) is null.
+   * Base defaults to `Chronograph`.
    */
   start(label: string | null): void;
   stop(): void; // cancels flashing and restores the current base title
-  /** Sets the base. Applied to document.title at once unless the alert title is showing; then it shows at the next flip. */
+  /**
+   * Sets the base. Applied to document.title at once unless the alert title is showing; then it shows at the next flip.
+   * Not altered here: callers that put a label in it build it with toDisplayLabel (CountdownBlock title effect, F14).
+   */
   setBase(title: string): void;
 }
 export function createTitleFlasher(deps: { doc: Pick<Document, 'title'>; scheduler: Scheduler }): TitleFlasher;
@@ -411,7 +476,10 @@ export function applyTheme(root: HTMLElement, theme: ResolvedTheme): void;
 export function useTheme(setting: ThemeSetting): ResolvedTheme;
 
 // src/theme/initTheme.ts — a function, no import side effects. main.tsx calls it before createRoot (design 3.8, F19).
-/** Reads only `theme` from chronograph.settings (missing/invalid/throwing getItem -> 'system'), resolves and applies it. */
+/**
+ * Reads only `theme` from chronograph.settings (missing/invalid/throwing getItem -> 'system'), resolves and applies it.
+ * A stored string longer than 65_536 chars (the AppStorage cap) is ignored without parsing -> 'system'.
+ */
 export function initTheme(deps: {
   getItem: (key: string) => string | null; // localStorage.getItem; may throw when storage is blocked
   prefersDark: () => boolean;
