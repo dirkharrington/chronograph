@@ -1,14 +1,18 @@
 ---
 name: timer-controller-review
-description: F9 timerController review (2026-12-10) open reliability items to re-check on re-review and at F12: chained deadline re-arm, setTimeout overflow spin, ring callback order, dispose while ringing
+description: F9 timerController review (2026-12-10). Three findings fixed at 38e2d51; still open: dispose while ringing (check at F12) and no endsAtMs-vs-segmentMs bound in the activeKey guard
 metadata:
   type: project
 ---
 
-F9 (head 359231d, 2026-12-10) got PASS WITH NOTES. Open items, owner ux-frontend, nobody has accepted them as risks yet:
-- M1: `commit()` calls `arm()` on every tick, so the display tick re-arms the deadline every second. The deadline then becomes a *chained* timer, and Chrome's intensive throttling can make the ring up to ~1 min late once a tab has been hidden for more than 5 min. ADR 0002 says "un-chained, re-armed only on state changes".
-- M2: `setTimeout(endsAtMs - now)` has no clamp. The activeKey guard allows endsAtMs up to 8.64e15 with no bound against segmentMs, so tampered storage or a clock jump back of more than 24.8 days overflows the int32 delay. The timeout fires at once, tick returns the same state, and arm runs again: a 4 ms spin loop, and the alarm never rings. ASVS 5.1.4.
-- L: ring callbacks run before persist and are not wrapped in try/catch. dispose() does not silence a ring that is in progress, so F12 must call alarm.silence when it unmounts.
+**F9 history.** The first review (head 359231d) found two Mediums and a Low. Builder D fixed all three at 38e2d51, re-reviewed 2026-12-10 as PASS WITH NOTES:
+- The deadline is now armed only on a state change, at boot or on adoption. A test checks that the display tick never touches it.
+- The delay is clamped to [0, 2^31-1], and an early fire re-arms the deadline for the remainder.
+- persist runs before the ring callbacks, and the callbacks are in try/catch.
 
-**Why:** alarm reliability is a threat-model asset (section 8). ADR 0002 is the mitigation.
-**How to apply:** on F9 re-review or at F12, check that each item was fixed or explicitly accepted, and by whom. If the clamp recurs elsewhere, propose a lint or test check rather than another note. Related: [[scanner-quirks]]
+**Still open.** No one has accepted either item as a risk:
+- **dispose() while ringing.** It does not silence the alarm, so F12 must call alarm.silence when the controller is disposed. Check this at the F12 review.
+- **activeKey guard.** A running endsAtMs is bounded only by 8.64e15, not against now + segmentMs. Since the clamp, a tampered value can no longer spin; it can only delay the ring. Low, ASVS 5.1.4, owner architect (contract rule).
+
+**Why:** alarm reliability is a threat-model asset (design section 8), and ADR 0002 is its mitigation.
+**How to apply:** at F12, verify that dispose silences the alarm. If the architect adds the guard bound, drop it from this list. Related: [[scanner-quirks]]

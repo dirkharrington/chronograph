@@ -1,3 +1,3 @@
-- [Scanner quirks](scanner_quirks.md) — team scan, semgrep CI parity (bidi rule only local), zizmor, ESLint probing, lint gaps
-- [Asset schema checker](asset_schema_checker.md) — tests/assets checker; F6f fail-closed, but not/if/oneOf still absorb errors (Low)
-- [Timer controller review](timer_controller_review.md) — F9 open items: chained deadline (ADR 0002), setTimeout overflow spin, ring/dispose order
+- [Scanner quirks](scanner_quirks.md) — team scan, semgrep CI parity (bidi rule only local), zizmor, ESLint probing, residual lint gaps after F0c
+- [Asset schema checker](asset_schema_checker.md) — tests/assets checker; F6g walk added, walk still accepts type lists/additionalProperties:true that check() absorbs (Low)
+- [Timer controller review](timer_controller_review.md) — F9 fixed at 38e2d51; open: dispose-while-ringing (F12), activeKey endsAtMs bound
