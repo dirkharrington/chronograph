@@ -1,32 +1,86 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useOnlineStatus } from './useOnlineStatus';
 import { usePwaStatus } from './usePwaStatus';
 
+type Options = { onNeedReload?: () => void };
+
 const sw = vi.hoisted(() => ({
+  options: undefined as { onNeedReload?: () => void } | undefined,
   setOfflineReady: vi.fn(),
   setNeedRefresh: vi.fn(),
   updateServiceWorker: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('virtual:pwa-register/react', () => ({
-  useRegisterSW: () => ({
-    offlineReady: [true, sw.setOfflineReady],
-    needRefresh: [false, sw.setNeedRefresh],
-    updateServiceWorker: sw.updateServiceWorker,
-  }),
+  useRegisterSW: (options?: Options) => {
+    sw.options = options;
+    return {
+      offlineReady: [true, sw.setOfflineReady],
+      needRefresh: [false, sw.setNeedRefresh],
+      updateServiceWorker: sw.updateServiceWorker,
+    };
+  },
 }));
 
+const reload = vi.fn();
+
+beforeEach(() => {
+  sw.updateServiceWorker.mockClear();
+  reload.mockClear();
+  vi.stubGlobal('location', { reload });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function fireNeedReload(): void {
+  const onNeedReload = sw.options?.onNeedReload;
+  if (onNeedReload === undefined) {
+    throw new Error('usePwaStatus did not pass onNeedReload');
+  }
+  onNeedReload();
+}
+
 describe('usePwaStatus', () => {
-  it('exposes the flags, updates with a reload, and dismisses both', async () => {
+  it('exposes the flags and dismisses both', () => {
     const { result } = renderHook(() => usePwaStatus());
     expect(result.current.offlineReady).toBe(true);
     expect(result.current.needRefresh).toBe(false);
-    await result.current.update();
-    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
     result.current.dismiss();
     expect(sw.setOfflineReady).toHaveBeenCalledWith(false);
     expect(sw.setNeedRefresh).toHaveBeenCalledWith(false);
+  });
+
+  it('does not reload on onNeedReload before update() was called (another tab asked)', () => {
+    renderHook(() => usePwaStatus());
+    fireNeedReload();
+    expect(reload).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+  });
+
+  it('update() then onNeedReload reloads once', async () => {
+    const { result } = renderHook(() => usePwaStatus());
+    await result.current.update();
+    expect(reload).not.toHaveBeenCalled();
+    fireNeedReload();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('onNeedReload first, then update() reloads directly without updateServiceWorker', async () => {
+    const { result } = renderHook(() => usePwaStatus());
+    fireNeedReload();
+    await result.current.update();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+  });
+
+  it('update() alone calls updateServiceWorker once and does not reload', async () => {
+    const { result } = renderHook(() => usePwaStatus());
+    await result.current.update();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 
