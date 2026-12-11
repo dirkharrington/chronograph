@@ -16,5 +16,9 @@ in Recents.test.tsx:76 (see [[scanner-quirks]], 4th bidi recurrence). The app co
 - Info (ux-frontend): focus is moved to the neighbour before remove(); if another tab removed that neighbour in the same
   tick, focus falls to body. wantHeadingFocus can stay armed if remove() is a no-op and fire on a later render.
 
+Re-review 912b8eb (2026-12-11): escape fixed, no bidi in branch, scan all-zero, PASS WITH NOTES. The heading-focus
+request now stores list length and fires only if the list shrank; residual Info: a no-op remove (stale render) leaves it
+armed until the next render, which focuses the heading only if that render shows a shorter list.
+
 **Why:** Re-review after the bidi fix should only need the escape check plus a diff of anything else that changed.
 **How to apply:** On re-review, confirm `'a\u202Eb'` escape, git grep clean, and diff a376672..new head for other changes.

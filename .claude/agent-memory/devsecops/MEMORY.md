@@ -1,11 +1,11 @@
 - [Scanner quirks](scanner_quirks.md) — team scan usage, semgrep parity, CI bidi step (vendored rule, --disable-nosem, git grep), lint gaps, shell guard
 - [Asset schema checker](asset_schema_checker.md) — tests/assets checker; walk residuals (Low); rule 8 guards shipped sounds; F6h loose toContain (origin vs original)
-- [Timer controller review](timer_controller_review.md) — F9/F9b/F12 closed; F9c lateRing view-only PASS WITH NOTES; F18b render note; stored-ringing age gap
+- [Timer controller review](timer_controller_review.md) — F9/F9b/F12 closed; F9c lateRing view-only; F18b render note closed 668ef50; stored-ringing age gap
 - [Open security notes](open_security_notes.md) — accepted risks from F0: eslint plugin overrides (not yet user-accepted), dev-only licences
 - [Synth bounds review](synth_bounds_review.md) — F7c envelope model assumes tone() shape; raw-node recipes and sub-ms starts are residual gaps
 - [Background CSS sink review](background_css_sink_review.md) — F13 --bg-image via setProperty is manifest-only; re-review if custom backgrounds land
-- [TimesUpAlert review](times_up_alert_review.md) — F18 PASS WITH NOTES (935ff6a onClose reopen); unmount residual to check when App mounts the alert
+- [TimesUpAlert review](times_up_alert_review.md) — F18 935ff6a + F18b 668ef50 PASS WITH NOTES; unmount residual to check when App mounts the alert
 - [Bidi CI step review](bidi_ci_step_review.md) — nosemgrep bypass fixed at 38c2fa0; vendored rule hash verified; git grep -I binary-skip residual
 - [Background photos review](background_photos_review.md) — F6c photo provenance/metadata method; F6e WebP dims test (VP8X flags, truncation residuals)
-- [Recents UI review](recents_ui_review.md) — F16 a376672 BLOCK on bidi literal only; id/index, focus, storage rendering checked clean
+- [Recents UI review](recents_ui_review.md) — F16 BLOCK at a376672 (bidi literal), PASS WITH NOTES at 912b8eb
 - [Breakpoint scanner review](breakpoint_scanner_review.md) — F10c tokens-usage rules 1-6: non-evasive gaps (numeric style, range syntax, @MEDIA case, vw/ch), probe harness
