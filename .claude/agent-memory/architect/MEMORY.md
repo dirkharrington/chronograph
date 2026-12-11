@@ -1,1 +1,2 @@
 - [devsecops memory location](reference_devsecops_memory_location.md) — read devsecops notes from the main checkout; worktree copies lag
+- [Follow-ups may not land](project_followups_may_not_land.md) — section-11 bullet follow-ups lack checks; grep main before relying on them

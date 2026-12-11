@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.6.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.7.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -71,7 +71,7 @@ Media queries for them are written only as section 7.1 says (`MEDIA` strings fro
 | RecentsSheet (phone) | `button aria-expanded aria-controls` "Recent (n)" handle + region | Pull-up sheet over the lower screen. Tap the handle or swipe up/down (swipe is an enhancement; the button always works). Closed by default |
 | PresetChips | `ul` of `button`s: 1 min, 3 min, 5 min, 10 min, 25 min (Q6) | Shown only when there are no recents. Click starts the preset |
 | SettingsDialog | Native `<dialog>` via `showModal()` (focus trap, inert background, Esc closes). `h2` "Settings". Sound: `fieldset`/`legend` + radios, each row with a "Preview <title>" button. Volume: `input type=range` 0-100 step 5, `aria-valuetext="70%"`. Notifications: `button role="switch" aria-checked`. Background: radios rendered as thumbnails with `title` as the accessible name, plus "Plain". Theme: radios Light/Dark/System. Credits: `details` listing `manifest.credits` | Changes apply and save immediately (no Save button). Enabling notifications calls `notifier.request()` inside the click handler. If denied, the switch stays off with the text "Blocked in browser settings". Focus returns to the Settings button on close |
-| TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, "Ended at 14:05" when restored), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion. **Restored** (decided 1.6.0, no `TimerView` flag) = the state is already `ringing` on TimesUpAlert's first render: `restoreTimer` runs inside `createTimerController`, before any render, so that is exactly a boot restore (including a ringing state another tab stored). The value is latched on the first render (state initializer, so StrictMode's double render doesn't change it) and cleared when the state leaves `ringing`, so a later live ring shows no "Ended at". This holds only because App mounts TimesUpAlert for the page's lifetime (F19). A ring that starts late after sleep or throttling is live, not restored (Q12) |
+| TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, then "Ended at 14:05" when the ring is late), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion. **"Ended at HH:MM"** (contract 1.7.0, Q12 answered yes): shown exactly when `useTimer().lateRing !== null`, with `HH:MM` = `formatClockTime(lateRing.endedAtMs)` (local 24-hour, leading zeros, no date). The controller sets `lateRing` when this tab starts a ring more than 60 s after the timer's end (3.3), whether the ring comes from a reload, a wake after sleep, a throttled tab or another tab's state. The component keeps no state of its own for it: the 1.6.0 first-render latch (`useState(ringing)`) is removed. A ring that starts on time (60 s late or less) shows no "Ended at". App still mounts TimesUpAlert for the page's lifetime (F19), now for the dialog's focus and sound handling, no longer for this text |
 | Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, suppressed while ringing |
 | LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min) |
 | ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.settings`, `.recents` and `.active` through `AppStorage.forceRemove`, which ignores the version gate, so newer-version data goes too (3.11), then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
@@ -84,7 +84,7 @@ Media queries for them are written only as section 7.1 says (`MEDIA` strings fro
 | **Idle with recents** | Dimmed `0:00`, label "Ready" | Same | Grid of up to 10 cards, newest first | |
 | **Running** | Label, live digits, progress filling, Pause and Reset | Ready for a new timer (starting a new one replaces the current) | Card of the running timer moved to first place | Title `4:00 · tea · Chronograph`, updated each second while visible |
 | **Paused** | Digits at reduced emphasis + "Paused" badge, Resume and Reset | Same | Same | Title `Paused · 3:12 · tea` |
-| **Ringing** | Shows `0:00`, progress full (behind the alert) | Inert (modal) | Inert | TimesUpAlert open. Sound loops. Title flashes `Time's up: tea` (or `Time's up` with no label) / the flasher's base, which stays at its default `Chronograph`. The CountdownBlock title effect (F14) writes `document.title` for idle, running and paused only and leaves it alone while ringing; `alarm.silence()` restores `Chronograph` before that effect sets the next state's title. Notification if the page is hidden and notifications are enabled and granted |
+| **Ringing** | Shows `0:00`, progress full (behind the alert) | Inert (modal) | Inert | TimesUpAlert open, with "Ended at HH:MM" under the label only when the ring started more than 60 s after the end (`lateRing`, 3.3: after a reload, a wake from sleep, heavy throttling, or adopted late from another tab). Sound loops. Title flashes `Time's up: tea` (or `Time's up` with no label) / the flasher's base, which stays at its default `Chronograph`. The CountdownBlock title effect (F14) writes `document.title` for idle, running and paused only and leaves it alone while ringing; `alarm.silence()` restores `Chronograph` before that effect sets the next state's title. Notification if the page is hidden and notifications are enabled and granted |
 | **Missed** (restored more than 60 min after end) | Idle + MissedNote "‘tea’ finished at 14:05" with Dismiss | Same | Same | No sound |
 | **Offline** | No change | No change | No change | Offline chip in TopBar. Every feature works |
 | **Storage unavailable** | No change (timer works in memory) | No change | Works for this session only | "Not saving" chip with the explanation "Recent timers and settings won't be kept after you close this tab" |
@@ -252,7 +252,7 @@ set back, or the stored value was edited (devtools, an extension, another tab). 
   value.
 - **Paused**: no clock check needed. The guard already requires `remainingMs <= segmentMs`, and `resume` sets
   `endsAt = now + remaining`. **Ringing**: unchanged; it rings at once, and a strange `endedAtMs` only affects the
-  "Ended at HH:MM" text.
+  "Ended at HH:MM" text (through `lateRingAt`, 3.3: a past value can make the ring late, a future one never does).
 - Order in `restoreTimer`: ended (ring or missed) first, then rebase, then unchanged. A rebased timer is never ended.
 
 ### 3.3 Timer controller (`src/timer/timerController.ts`)
@@ -272,6 +272,45 @@ set back, or the stored value was edited (devtools, an extension, another tab). 
 - **Display tick**: chained at `remaining % 1000 || 1000` ms while `visibility.isVisible()`. Stopped while hidden.
 - `visibility.onWake`: immediate tick (catches sleep and background).
 - On entering `ringing`: `onRingStart(timer, endedAtMs)`. On leaving it: `onRingStop()`.
+- **Late ring** (contract 1.7.0, Q12 answered yes by the user on 2026-12-11). The view carries
+  `lateRing: { endedAtMs, ringStartedAtMs } | null`; TimesUpAlert shows "Ended at HH:MM" exactly when it is non-null.
+  - **Rule** (pure, `lateRingAt(state, now)` in `timerMachine.ts`): late when the state is `ringing` and
+    `now - endedAtMs > LATE_RING_THRESHOLD_MS` (60 000 ms, strictly greater), where `now` is this tab's clock when it
+    starts the ring.
+  - **Why 60 s.** On-time rings must never qualify: the un-chained deadline in a hidden tab fires about 1 s late at most
+    (ADR 0002); Chrome's intensive throttling aligns chained timers to 1 minute, and the threshold covers it even if a
+    wake or display tick ends up doing the ringing; `CLOCK_SKEW_TOLERANCE_MS` (1 s) can delay a ring by up to 1 s. And
+    the text has minute resolution: under a minute late, "Ended at" would show the current or previous minute, which says
+    nothing. Exactly 60 000 ms is not late (boundary test).
+  - **When it is computed.** In `commit` (and in the boot path), before `refresh()`, whenever the state object changes:
+
+    | prev → next | `lateRing` |
+    |---|---|
+    | anything not ringing → `ringing` (tick: deadline, display, wake; `start`/`addMinute` never produce ringing) | `lateRingAt(next, clock.now())` |
+    | boot: `restoreTimer` result is `ringing` (a stored running state ended 60 min ago or less, or a stored ringing state) | `lateRingAt(state, clock.now())`, the same `now` passed to `restoreTimer` |
+    | adoption (`onExternalChange`): not ringing → `ringing` | `lateRingAt(next, clock.now())` |
+    | `ringing` → `ringing` with a **different** `endedAtMs` (adoption of another tab's different ring) | `lateRingAt(next, clock.now())` |
+    | `ringing` → `ringing` with the **same** `endedAtMs` (another tab wrote the ring this tab already shows) | unchanged (the same object, null or not) |
+    | → any non-ringing state (stop, start, addMinute, adoption of running/paused/idle, missed) | `null` |
+
+  - **One rule for boot and live.** A boot restore is no longer always "Ended at": a reload 30 s after the end shows the
+    alert without it, a reload 61 s or more after the end (up to the 60-min ring window) shows it, and so does a live
+    ring after a sleep or throttling of more than 60 s. A reload while a ring has been going for over a minute also shows
+    it (the stored `endedAtMs` is that old), which is true. Missed timers (more than 60 min, boot and adoption only) are
+    unchanged: idle + MissedNote.
+  - **Adopted rings.** Each tab applies the rule with its own clock at the moment it starts ringing, so tabs can differ:
+    tab A rings on time at 14:05 (no "Ended at"); tab B was frozen, wakes at 14:12 and rings late ("Ended at 14:05").
+    If B's ringing write reaches A, A keeps its null (same `endedAtMs`, same ring). Each tab tells its own user when it
+    rang. Nothing about lateness is written to storage, so there is nothing to echo.
+  - **Not persisted.** `chronograph.active` is unchanged (`RingingState` already stores `endedAtMs`); lateness depends
+    on when a tab started ringing, which is per tab, and a reload re-derives it from `endedAtMs`. No schema version bump,
+    no migration.
+  - **Bounds.** `lateRing` never feeds arming, persistence or the ring callbacks, so T2 (rebase, deadline at most
+    `segmentMs + 1 000` away) and T14 (audio fallback, flash and notification independent of audio) are untouched. A
+    tampered stored `endedAtMs` can only switch the text on (a past value) or off (a future value); `formatClockTime`
+    renders any `EpochMs` as React text.
+  - **Clock set forward** while running: the ring comes early by the wall clock (ADR 0002, unchanged) and, if the jump
+    is more than 60 s past the end, counts as late and shows the end time in the new clock. Accepted: wall-clock semantics.
 - Persists through `storage.write(activeKey)` on every running, paused or ringing state change. Idle calls
   `storage.remove(activeKey)` and **never** `write(activeKey, idle)`: `activeKey.encode` throws for idle and the write
   would be dropped, leaving the old timer stored (3.11). Follows
@@ -694,7 +733,7 @@ bundled media and dependencies.
 | # | Risk | ASVS | Mitigation | Owner |
 |---|---|---|---|---|
 | T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`setHTMLUnsafe`/`Document.parseHTMLUnsafe`, `setAttribute`/`setAttributeNS` with `'srcdoc'` or an `on*` name (also through bracket or template-literal method names and template-literal attribute names), the JSX `srcDoc` attribute, and `document.write`/`writeln` (also `document['write']` and `window.document.write`), in `.ts`, `.tsx`, `.js` and `.jsx` alike (F0b, F0c). Still not caught after F0c (Low; devsecops decides whether to accept): computed names from variables, `Reflect.set`, `Object.assign(el, {innerHTML})`. React text rendering and the CSP are the backstop. Title and notification text go through `toDisplayLabel`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
-| T2 | Tampered, oversized or old-format localStorage crashes the app, injects unexpected fields, or silences the alarm by pushing a running timer's `endsAtMs` far into the future (devtools, an extension, another tab, or a clock set back; F9 review) | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data). Running timers (1.5.0): `endsAtMs - now > segmentMs + 1 000` is rebased to `now + segmentMs` in `restoreTimer` (boot, adoption) and the reducer's `tick`, so the ring is never more than `segmentMs` (at most 24 h) away; paused is bounded by the guard's `remainingMs <= segmentMs`; the deadline delay stays clamped to 2^31 - 1 ms (no busy loop) (3.2, 3.3; F9b) | frontend |
+| T2 | Tampered, oversized or old-format localStorage crashes the app, injects unexpected fields, or silences the alarm by pushing a running timer's `endsAtMs` far into the future (devtools, an extension, another tab, or a clock set back; F9 review) | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data). Running timers (1.5.0): `endsAtMs - now > segmentMs + 1 000` is rebased to `now + segmentMs` in `restoreTimer` (boot, adoption) and the reducer's `tick`, so the ring is never more than `segmentMs` (at most 24 h) away; paused is bounded by the guard's `remainingMs <= segmentMs`; the deadline delay stays clamped to 2^31 - 1 ms (no busy loop) (3.2, 3.3; F9b). `TimerView.lateRing` (1.7.0) is derived per tab from `endedAtMs` for the "Ended at" text only, is never persisted and never feeds arming, persistence or the ring callbacks, so an edited `endedAtMs` can only show or hide that text (3.3; F9c) | frontend |
 | T3 | Hostile command bar input: ReDoS, huge strings, control characters, bidi and other invisible format characters (label spoofing, e.g. U+202E) | 5.1.3, 5.2.2 | Parser pre-check `input.length > 160` before any regex, then 80 code points; input `maxLength=160` as a typing aid only; anchored linear regexes; `normaliseLabel` strips `\p{Cc}` and `\p{Cf}` but keeps U+200D inside emoji sequences and well-formed emoji tag sequences; 40-code-point label cap; guards reject stored labels that aren't normalised; timing tests (10k characters and 80-code-point worst cases) | frontend |
 | T4 | Vulnerable or malicious dependency | 14.2.1, 10.3.2 | Committed lockfile, `npm ci`, `npm audit --audit-level=high` (blocking for prod deps), `npm audit signatures`, Dependabot, no CDN or remote code | devsecops |
 | T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json` (no sound host since 1.4.0; since 1.5.0 `SoundOrigin` makes every sound `origin: "original"` with no `sourceUrl`, so a third-party sound fails the schema); shipped sounds synth only (section 9 rule 8); re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
@@ -823,8 +862,8 @@ the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the 
 | F15 ∥ | 5 | `CommandBar` + `ParsePreview` (all preview messages, Enter ok/invalid, Esc clears, focus move) | `npx vitest run src/components/CommandBar` | `src/components/CommandBar/*` | F1, F12 |
 | F16 ∥ | 5 | `RecentsArea` + `RecentsGrid` + `RecentsSheet` + `PresetChips` (empty, list, delete focus, phone sheet) | `npx vitest run src/components/Recents` | `src/components/Recents/*` | F12 |
 | F17 ∥ | 5 | `SettingsDialog` (sound + preview, volume, notifications switch incl. denied, background picker, theme, credits; responsive panel/sheet) | `npx vitest run src/components/SettingsDialog` | `src/components/SettingsDialog/*` | F12, F6e |
-| F18 ∥ | 5 | `TimesUpAlert` (Stop, +1 min, Esc, restored "Ended at", audio-locked hint) | `npx vitest run src/components/TimesUpAlert` | `src/components/TimesUpAlert/*` | F12 |
-| F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, `initTheme` called in `main.tsx` before `createRoot`, shortcuts wired, audio unlock listeners, `Toasts`, `ErrorBoundary` with Reset saved data | `npx vitest run src/app` | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18 |
+| F18 ∥ | 5 | `TimesUpAlert` (Stop, +1 min, Esc, restored "Ended at" (replaced by `lateRing` in F18b, 1.7.0), audio-locked hint) | `npx vitest run src/components/TimesUpAlert` | `src/components/TimesUpAlert/*` | F12 |
+| F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, `initTheme` called in `main.tsx` before `createRoot`, shortcuts wired, audio unlock listeners, `Toasts`, `ErrorBoundary` with Reset saved data | `npx vitest run src/app` | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18, F9c, F18b |
 | F20 | 7 | PWA + CSP: vite-plugin-pwa config (ADR 0004), web app manifest, update/offline toasts wired, build-time CSP meta plugin (section 8), `sourcemap: false`, `assetsInlineLimit: 0` | `npm run build && grep -q "Content-Security-Policy" dist/index.html && test -f dist/sw.js && ! ls dist/assets/*.map` | `vite.config.ts`, `index.html` | F19, F6e |
 | F21 | 8 | E2E suite (section 10) on `desktop` and `phone` with axe in each state and a CSP-violation listener | `npm run build && npx playwright test` | `e2e/*.spec.ts`, `e2e/fixtures.ts`, `playwright.config.ts` | F20 |
 
@@ -902,17 +941,32 @@ Carried by existing wave-5/6 tasks (their scope and check grow as stated):
   workaround like F16's, it gets the same rework and the same `grep` check on `src/components/SettingsDialog`.
 - **F13, F17, F19**: decorative edges (header bottom rule, dialog panel edge, separators) use `--color-divider`;
   control boundaries keep `--color-border`, which F10c makes darker (no code change needed for those).
-- **F18**: unchanged. Its mount-time inference of "restored" stands (2.1; no contract flag).
+- **F18**: ~~unchanged; its mount-time inference of "restored" stands~~. Superseded by contract 1.7.0: task **F18b**
+  below replaces the inference with `TimerView.lateRing`.
 - **F19**: mounts `TimesUpAlert` for the page's lifetime: rendered unconditionally in App's first commit, inside the
-  providers, never behind `status === 'ringing'`, `React.lazy`/`Suspense` or a `key` that changes with timer state.
-  Check (App tests): boot with a stored ringing `chronograph.active` within the ring window: `times-up` open with
-  "Ended at"; boot idle, start a timer and advance the fake clock past its end: `times-up` open **without** "Ended at";
-  Stop, then a second live ring: still without. The live case fails if TimesUpAlert is mounted conditionally, because
-  its first render would already see `ringing`.
+  providers, never behind `status === 'ringing'`, `React.lazy`/`Suspense` or a `key` that changes with timer state
+  (focus return and sound handling still need it). Check (App tests, **rewritten for 1.7.0**, needs F9c and F18b
+  merged): boot with a stored running `chronograph.active` whose `endsAtMs` is 61 s before boot: `times-up` open with
+  "Ended at"; the same at 30 s before boot: open **without** "Ended at"; boot idle, start a timer, advance the scheduler
+  past its end: open without "Ended at"; Stop, start again, advance only the **clock** 5 min past the end (no timeout
+  fires, as in sleep), then fire a wake: open **with** "Ended at". The last case would fail under the 1.6.0 inference,
+  so it proves App reads the field.
+
+Late ring after sleep (contract 1.7.0, Q12 answered yes by the user on 2026-12-11). Two tasks, owner **ux-frontend**,
+in sequence (F18b needs the field F9c adds). Neither touches a file of the tasks in flight: **F16** (`src/components/Recents/*`),
+**F10c** (`src/theme/*`, `tests/theme/*`) and **F6c** (`src/assets/backgrounds/**`, `src/assets/manifest.json`,
+`ASSETS.md`), so both can run in parallel with them. F9c makes `lateRing` a required `TimerView` field, so it must
+also update every object literal typed as `TimerView` (on main 2026-12-11: only `src/timer/timerController.test.ts`);
+`npm run typecheck` on its branch is the proof.
+
+| ID | Wave | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|---|
+| F9c ∥ | 5 | **Late-ring field** (3.3 Late ring; contract 1.7.0). `timerMachine.ts`: export `LATE_RING_THRESHOLD_MS = 60_000`, `LateRing`, pure `lateRingAt(state, now)` exactly as in `modules.md`. `timerController.ts`: `TimerView.lateRing`, computed per the 3.3 table in `commit` and at boot **before** `refresh()`/the first snapshot; kept for a ringing → ringing change with the same `endedAtMs`; null when not ringing. No change to `restoreTimer`, the reducer, arming, persistence or `onRingStart`/`onRingStop`. `buildView`/`refresh` include it (it changes only together with `state`, so the once-per-second re-render rule holds) | `npx vitest run src/domain/timerMachine.test.ts src/timer/timerController.test.ts && npm run typecheck`. timerMachine: `lateRingAt` returns null for idle, running and paused; for ringing at `now - endedAtMs` = 0, 1 000, 60 000 (boundary) and -5 000 (future end); `{ endedAtMs, ringStartedAtMs: now }` at 60 001 and at 2 h; `LATE_RING_THRESHOLD_MS > CLOCK_SKEW_TOLERANCE_MS`. Controller (fake clock + manual scheduler + fake visibility): boot idle has `lateRing: null`; start 10 s, advance the scheduler 10 s (deadline fires): ringing, `lateRing` null; start 10 s, hide, advance only the clock by 10 s + 60 001 ms, wake: ringing with `lateRing = { endedAtMs: T + 10 000, ringStartedAtMs: now }` in the **first** ringing snapshot a subscriber sees; same at + 60 000: null; boot with stored running `endsAtMs = now - 61 000`: ringing, late; `now - 30 000`: ringing, null; boot with stored ringing `endedAtMs = now - 120 000`: late; with `endedAtMs = now + 5 000`: null; adoption via a storage event of a running state that ended 2 min ago: late, and `storage.write` not called; this tab ringing on time, then a storage event with ringing and the same `endedAtMs`: `lateRing` stays null (same object); a storage event with a ringing state with a different, 2-min-old `endedAtMs`: late; late ring then `stop()`, `addMinute()` (then the +1 min ring on time) and `start()`: `lateRing` null each time; `onRingStart` call count and arguments and the backend's `chronograph.active` identical to the same scenarios on 1.6.0 (no `lateRing` key ever stored). 100% coverage holds | `src/domain/timerMachine.ts`, `src/domain/timerMachine.test.ts`, `src/timer/timerController.ts`, `src/timer/timerController.test.ts` | F9b |
+| F18b | 5 | **TimesUpAlert reads `lateRing`** (2.1, 2.2; contract 1.7.0). Remove the `useState(ringing)` latch and its reset; render `Ended at {formatClockTime(view.lateRing.endedAtMs)}` inside `#times-up-details` exactly when `view.lateRing !== null`. Update the component doc comment. No other behaviour changes (Stop, +1 min, Esc, reopen on close, focus return, locked hint) | `npx vitest run src/components/TimesUpAlert`. Tests (real controller through the harness): live ring on time: no "Ended at"; start, advance only the clock 61 s past the end, fire a wake: "Ended at HH:MM" with the end time; same at exactly 60 s: none; harness booted with a stored running state that ended 61 s before boot: shown; 30 s before boot: not shown; while a late alert is open, Stop then an on-time ring: not shown; late ring then +1 min and its on-time ring: not shown; `aria-describedby` target contains the text when shown; the existing axe test runs on a late ring with the locked hint. The old "restored at load" test is replaced, not kept. `! grep -n "useState" src/components/TimesUpAlert/TimesUpAlert.tsx` (the latch is gone). 100% coverage holds | `src/components/TimesUpAlert/TimesUpAlert.tsx`, `src/components/TimesUpAlert/TimesUpAlert.test.tsx`; `src/test/fakes/services.tsx` only if the harness can't yet boot from a stored `chronograph.active` (add an optional `stored` argument; no other change) | F9c |
 
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
 (F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9, F0c, F6g, F7b in parallel, then F6e when the
-assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside F12. Wave 5 = F13-F18 (6 in parallel) plus F10c (1.6.0), which merges before F16's rework. The rest is sequential. F6c is blocked on Q4 (photo approval), but
+assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside F12. Wave 5 = F13-F18 (6 in parallel) plus F10c (1.6.0), which merges before F16's rework, plus F9c then F18b (1.7.0), both before F19. The rest is sequential. F6c is blocked on Q4 (photo approval), but
 nothing before F17 and F20 waits on it.
 
 ### Backend tasks
@@ -950,4 +1004,5 @@ None. There's no backend (`.claude/team.json` has `backend: null`).
 | Q9 | Add desktop Firefox and WebKit to Playwright (Safari is a primary target)? | Chromium `desktop` + `phone` required; WebKit and Firefox as a non-blocking CI job |
 | Q10 | Alarm loops until Stop with no limit. Add an auto-silence (for example after 10 min) while keeping the alert open? | No limit, as specified |
 | Q11 | Longest timer allowed: 24 h? | 24 h |
-| Q12 | (2026-12-11) A timer whose end passes while the device sleeps rings late on wake. Should the alert then also say "Ended at 14:05", as it does after a reload? Today only a boot restore shows it (2.1) | No: keep "Ended at" for boot restores only. If yes, the contract adds a field to `TimerView` set by the controller (mount-time inference can't see a late live ring) |
+| Q12 | (2026-12-11) A timer whose end passes while the device sleeps rings late on wake. Should the alert then also say "Ended at 14:05", as it does after a reload? | **Answered: yes (user, 2026-12-11).** Contract 1.7.0: `TimerView.lateRing`, one rule for live, boot and adopted rings: late when the ring starts more than 60 s after the end (3.3). Tasks F9c, F18b |
+| Q13 | (2026-12-11) A tab that sleeps for hours still rings on wake (the reducer has no ring window), now with "Ended at", while a reload after more than 60 min shows the missed note instead. Make a live ring more than `RESTORE_RING_WINDOW_MS` late a missed note too? | No: keep ringing on wake (unchanged behaviour; the user is back at the device, and "Ended at" now tells them it is old). Changing it would touch the reducer and T14's "alarm always sounds" assumption |

@@ -1,5 +1,23 @@
 # Contract changelog
 
+## 1.7.0 (2026-12-11)
+User decision Q12 (2026-12-11): a ring that starts late because the device slept or the tab was throttled also shows
+"Ended at HH:MM", like a boot restore. Minor: one constant, one type, one pure function and one `TimerView` field added;
+no signature removed or changed; no persisted shape changed (`storage.schema.json`: version and a `RingingState`
+description only; `assets.schema.json`: version only).
+- `timerMachine.ts`: new `LATE_RING_THRESHOLD_MS = 60_000`, `LateRing { endedAtMs, ringStartedAtMs }` and pure
+  `lateRingAt(state, now)`: late when the state is ringing and `now - endedAtMs > 60_000` (strictly). One rule for live
+  rings (deadline, display or wake tick), boot restores and rings adopted from another tab.
+- `TimerView.lateRing: LateRing | null`: set by `createTimerController` in the same commit as the ringing state; kept
+  when the state changes from ringing to ringing with the same `endedAtMs` (the same ring continuing); null when not
+  ringing. Derived per tab, not persisted, so two tabs showing one ring can differ (each tells its own user when it rang).
+- Replaces the 1.6.0 decision "no `restored` flag, TimesUpAlert infers a restore on its first render". TimesUpAlert
+  shows "Ended at" exactly when `lateRing` is non-null. Behaviour change for boot restores: a reload less than or exactly
+  60 s after the end (or less than 60 s into a ring) no longer shows "Ended at"; a live ring more than 60 s late now
+  does (design 2.1, 3.3; tasks F9c, F18b; F19's check updated).
+- Unchanged: `restoreTimer`, `RESTORE_RING_WINDOW_MS`, the rebase (T2), `onRingStart`/`onRingStop` and the audio
+  fallback (T14).
+
 ## 1.6.0 (2026-12-11)
 From the wave-5 UI builders (F13, F14, F16). Minor: one module added to the public surface, one documented decision. No
 signature removed or changed, no persisted shape changed (both schema files: version number only).
@@ -12,7 +30,8 @@ signature removed or changed, no persisted shape changed (both schema files: ver
   the scanner can't see it, review (design 7.1).
 - `modules.md` `TimerView`: no `restored` flag (decision). A state already `ringing` on TimesUpAlert's first render is a
   boot restore, because `restoreTimer` runs before the first render; this requires App to mount TimesUpAlert for the
-  page's lifetime (F19). Late rings after sleep don't count as restored (design 2.1, Q12).
+  page's lifetime (F19). Late rings after sleep don't count as restored (design 2.1, Q12). (Superseded in 1.7.0 by
+  `TimerView.lateRing`.)
 - Not a wire change, recorded for builders: design section 7 tokens. `--color-divider` (`#D5D9CF` / `#2E352B`) is added
   to `tokens.css` and `--color-border` gets its 1.1.0 values (`#7A8270` / `#6E7866`); main still had the 1.0.0 border
   values and no divider, and the contrast test didn't check border (task F10c).

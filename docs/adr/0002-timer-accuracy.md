@@ -41,7 +41,7 @@ A countdown must ring on time and show the right time left:
 - A running timer is persisted on every state change (not every tick) as `chronograph.active` (see `contracts/storage.schema.json`).
   On boot:
   - `running` with `endsAtMs > now`: resume running.
-  - `running` with `endsAtMs <= now` and ended **60 min or less** ago: go to `ringing` with `endedAtMs = endsAtMs` (UI shows "Ended at HH:MM").
+  - `running` with `endsAtMs <= now` and ended **60 min or less** ago: go to `ringing` with `endedAtMs = endsAtMs` (UI shows "Ended at HH:MM"; since contract 1.7.0 only when the ring starts more than 60 s after the end, the same rule as a live ring that starts late after sleep or throttling: `TimerView.lateRing`, design 3.3).
   - ended more than 60 min ago: go to `idle` and show a dismissable "‘tea’ finished at HH:MM" note (threshold: open question Q5).
   - `paused` and `ringing`: restored as stored.
 

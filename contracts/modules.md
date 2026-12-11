@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.6.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.7.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -138,10 +138,34 @@ export interface MissedTimer { readonly timer: TimerSpec; readonly endedAtMs: nu
  *    was set back, and a tampered value can delay the ring by at most segmentMs (<= 24 h), the same as any valid timer.
  * 3. Anything else (running within tolerance, paused, ringing, idle): the SAME object, missed null. Paused needs no
  *    clock check: activeKey.decode already requires remainingMs <= segmentMs, and resume sets endsAtMs = now + remainingMs.
- *    Ringing rings at once whatever endedAtMs says (it is only shown as "Ended at HH:MM").
+ *    Ringing rings at once whatever endedAtMs says (it only decides lateRingAt and the "Ended at HH:MM" text, 1.7.0).
  * activeKey.decode stays clock-free (no `now`); this is the only place the now-dependent bound is applied on read.
  */
 export function restoreTimer(persisted: TimerState, now: number): RestoreResult;
+
+/**
+ * Late-ring rule (1.7.0, design 3.3; user decision Q12, 2026-12-11). A ring is LATE when this tab starts it more than
+ * LATE_RING_THRESHOLD_MS after the timer's end: ringStartedAtMs - endedAtMs > LATE_RING_THRESHOLD_MS (strictly greater).
+ * One rule for every way a tab starts a ring: a live tick (deadline, display or wake), a boot restore, and a ringing state
+ * adopted from another tab. 60 s, because (a) it is far above every on-time delay: hidden-tab timer throttling (about
+ * 1 s for the un-chained deadline, ADR 0002), Chrome's 1-minute intensive-throttling alignment if it ever applies, and
+ * CLOCK_SKEW_TOLERANCE_MS (1 s); and (b) "Ended at HH:MM" has minute resolution, so a ring less than a minute late would
+ * show the current or previous minute and tell the user nothing. Invariant (tested):
+ * LATE_RING_THRESHOLD_MS > CLOCK_SKEW_TOLERANCE_MS.
+ */
+export const LATE_RING_THRESHOLD_MS = 60_000;
+
+export interface LateRing {
+  readonly endedAtMs: number;        // === state.endedAtMs of the ringing state it belongs to
+  readonly ringStartedAtMs: number;  // this tab's clock.now() when it started this ring; minus endedAtMs is > LATE_RING_THRESHOLD_MS
+}
+
+/**
+ * Pure, never throws. { endedAtMs: state.endedAtMs, ringStartedAtMs: now } when state is 'ringing' and
+ * now - state.endedAtMs > LATE_RING_THRESHOLD_MS; otherwise null (not ringing, on time, exactly 60_000 ms late, or an
+ * endedAtMs in the future, e.g. a clock set back or an edited stored value).
+ */
+export function lateRingAt(state: TimerState, now: number): LateRing | null;
 
 // ---------------------------------------------------------------------------
 // src/platform/types.ts  (injected browser capabilities)
@@ -270,15 +294,27 @@ export const activeKey: PersistedKey<TimerState>;
 // src/timer/timerController.ts + useTimer.ts
 // ---------------------------------------------------------------------------
 /**
- * No 'restored' flag (decided 1.6.0, design 2.1 TimesUpAlert): restoreTimer runs inside createTimerController, before
- * the first render, so a state that is already 'ringing' on TimesUpAlert's first render is a boot restore. That holds only
- * because App mounts TimesUpAlert for the page's lifetime (F19). A ring that starts late after sleep is not "restored".
+ * 1.7.0: `lateRing` replaces the 1.6.0 mount-time inference of a "restored" ring (TimesUpAlert no longer guesses; it shows
+ * "Ended at HH:MM" exactly when lateRing is non-null, design 2.1).
  */
 export interface TimerView {
   readonly state: TimerState;
   readonly remainingMs: number;      // updated once per displayed second while visible
   readonly progress: number;         // 0..1
   readonly missed: MissedTimer | null;
+  /**
+   * 1.7.0. Non-null only while state.status === 'ringing' AND this tab started that ring late (LATE_RING_THRESHOLD_MS);
+   * then lateRing.endedAtMs === state.endedAtMs. Null in every other state and for an on-time ring. Derived in this tab
+   * when the ring starts, never persisted (chronograph.active is unchanged). Set by the controller in the same commit as
+   * the ringing state, so no snapshot shows the ringing state with a stale lateRing. Rules (design 3.3):
+   * - The controller's state becomes a ringing state object (prev !== next, next.status === 'ringing'), from a tick, at
+   *   boot (restoreTimer result) or by adoption (onExternalChange): lateRing = lateRingAt(next, clock.now()), EXCEPT when
+   *   prev is also 'ringing' with the same endedAtMs (the same ring continuing, e.g. another tab wrote the ring this tab
+   *   already shows): the existing lateRing (null or not) is kept.
+   * - The state leaves 'ringing' (stop, start, addMinute, adoption of a non-ringing state): lateRing = null.
+   * Referentially stable: the same object until the next ring starts or the ring ends.
+   */
+  readonly lateRing: LateRing | null;
 }
 
 export interface TimerActions {
@@ -302,6 +338,8 @@ export interface TimerController extends TimerActions {
  * Never arms a deadline later than segmentMs + CLOCK_SKEW_TOLERANCE_MS from now (1.5.0): boot and adoption go through
  * restoreTimer, every tick (display, deadline, wake) through timerReducer, and both rebase. A rebased state at boot or
  * from a tick is persisted (it differs from what was stored); one adopted from another tab is not written back.
+ * Sets TimerView.lateRing as specified there (1.7.0). lateRing never affects arming, persistence or the ring callbacks:
+ * onRingStart/onRingStop fire exactly as in 1.6.0 and their signatures are unchanged.
  */
 export function createTimerController(deps: {
   clock: Clock;
