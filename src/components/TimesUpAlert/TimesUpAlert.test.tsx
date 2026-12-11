@@ -19,6 +19,7 @@ beforeAll(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const SPEC = { label: 'tea', durationSeconds: 60 };
+const LATE_STORED = { status: 'running', timer: SPEC, endsAtMs: 1_000_000 - 61_000, segmentMs: 60_000 } as const;
 
 function ring(h: Harness): void {
   act(() => {
@@ -92,14 +93,64 @@ describe('TimesUpAlert', () => {
     expect(h.services.timer.getSnapshot().state.status).toBe('idle');
   });
 
-  it('shows "Ended at" for a ring restored at load, and clears it for the next ring', () => {
+  it('shows "Ended at" for a ring that starts 61 s after its end (clock jump plus wake), not at exactly 60 s', () => {
     const h = createHarness();
-    ring(h);
     render(setup(h));
-    expect(screen.getByText(`Ended at ${formatClockTime(h.clock.now())}`)).toBeInTheDocument();
+    act(() => {
+      h.services.timer.start(SPEC);
+      h.clock.advance(121_000);
+      h.visibility.wake();
+    });
+    expect(screen.getByText(`Ended at ${formatClockTime(1_000_000 + 60_000)}`)).toBeInTheDocument();
+  });
+
+  it('shows no "Ended at" at exactly 60 s late', () => {
+    const h = createHarness();
+    render(setup(h));
+    act(() => {
+      h.services.timer.start(SPEC);
+      h.clock.advance(120_000);
+      h.visibility.wake();
+    });
+    expect(screen.queryByText(/Ended at/)).toBeNull();
+  });
+
+  it('shows "Ended at" when booted from a stored timer that ended 61 s before boot, not 30 s', () => {
+    const late = createHarness(LATE_STORED);
+    const first = render(setup(late));
+    expect(screen.getByText(`Ended at ${formatClockTime(1_000_000 - 61_000)}`)).toBeInTheDocument();
+    first.unmount();
+    const recent = createHarness({ status: 'running', timer: SPEC, endsAtMs: 1_000_000 - 30_000, segmentMs: 60_000 });
+    render(setup(recent));
+    expect(screen.getByTestId('times-up')).toHaveAttribute('open');
+    expect(screen.queryByText(/Ended at/)).toBeNull();
+  });
+
+  it('clears "Ended at" after Stop and an on-time ring', () => {
+    const h = createHarness(LATE_STORED);
+    render(setup(h));
+    expect(screen.getByText(/Ended at/)).toBeInTheDocument();
     act(() => h.services.timer.stop());
     ring(h);
+    expect(screen.getByTestId('times-up')).toHaveAttribute('open');
     expect(screen.queryByText(/Ended at/)).toBeNull();
+  });
+
+  it('clears "Ended at" after +1 min and its on-time ring', () => {
+    const h = createHarness(LATE_STORED);
+    render(setup(h));
+    fireEvent.click(screen.getByRole('button', { name: '+1 min' }));
+    act(() => h.scheduler.advance(60_000));
+    expect(screen.getByTestId('times-up')).toHaveAttribute('open');
+    expect(screen.queryByText(/Ended at/)).toBeNull();
+  });
+
+  it('puts the late time inside the aria-describedby target', () => {
+    const h = createHarness(LATE_STORED);
+    render(setup(h));
+    const dialog = screen.getByTestId('times-up');
+    const target = document.getElementById(dialog.getAttribute('aria-describedby') as string);
+    expect(target).toHaveTextContent(/Ended at \d\d:\d\d/);
   });
 
   it('formats single-digit hours and minutes with a leading zero', () => {
@@ -159,9 +210,8 @@ describe('TimesUpAlert', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
   });
 
-  it('has no axe violations while ringing with a restored time and the locked hint', async () => {
-    const h = createHarness();
-    ring(h);
+  it('has no axe violations while ringing on a late ring with the locked hint', async () => {
+    const h = createHarness(LATE_STORED);
     const { container } = render(
       <main>
         <h1>Timer</h1>
