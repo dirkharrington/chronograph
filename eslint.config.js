@@ -50,6 +50,25 @@ const ajvPattern = {
   group: ['ajv', 'ajv/*'],
   message: 'ajv compiles schemas with new Function; do not import it in production code.',
 };
+// Test-only packages must not reach the production bundle (ASVS V14.2).
+const testPackagesPattern = {
+  group: [
+    'axe-core',
+    'axe-core/**',
+    '@axe-core/**',
+    'vitest',
+    'vitest/**',
+    '@vitest/**',
+    '@testing-library/**',
+    'jsdom',
+    'jsdom/**',
+    '@playwright/test',
+    '@playwright/test/**',
+    'playwright',
+    'playwright/**',
+  ],
+  message: 'Test-only package: import it only from *.test.* files, src/test/**, tests/ or e2e/.',
+};
 
 export default tseslint.config(
   { ignores: ['dist', 'coverage', 'playwright-report', 'test-results', 'dev-dist', '.claude'] },
@@ -116,6 +135,7 @@ export default tseslint.config(
               message: 'Non-test code must not import src/test.',
             },
             ajvPattern,
+            testPackagesPattern,
           ],
         },
       ],
