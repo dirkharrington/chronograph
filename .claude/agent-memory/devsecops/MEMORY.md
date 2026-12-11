@@ -5,4 +5,4 @@
 - [Synth bounds review](synth_bounds_review.md) — F7c envelope model assumes tone() shape; raw-node recipes and sub-ms starts are residual gaps
 - [Background CSS sink review](background_css_sink_review.md) — F13 --bg-image via setProperty is manifest-only; re-review if custom backgrounds land
 - [TimesUpAlert review](times_up_alert_review.md) — F18 PASS WITH NOTES (935ff6a onClose reopen); unmount residual to check when App mounts the alert
-- [Bidi CI step review](bidi_ci_step_review.md) — 19eb34f: nosemgrep bypasses the gate (need --disable-nosem); probe results; json/md/css unscanned
+- [Bidi CI step review](bidi_ci_step_review.md) — nosemgrep bypass fixed at 38c2fa0; vendored rule hash verified; git grep -I binary-skip residual
