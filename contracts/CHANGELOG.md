@@ -1,5 +1,19 @@
 # Contract changelog
 
+## 1.3.0 (2026-12-10)
+Compatible: no signature, export or persisted shape changes. Minor rather than patch because `AudioService.startLoop`
+gains a behavioural guarantee (fallback sound). From the wave-2 builder and devsecops notes:
+- `AudioService.startLoop`: when the sound id is unknown or its file fails to fetch or decode, loops
+  `manifest.defaults.soundId` (always synth) at the same volume instead of staying silent; only if the request is still
+  current; failed loads aren't cached; never rejects. `preview` explicitly has no fallback (design 3.6, T14).
+- `recentsKey.decode` (confirms Builder A, F3b): `lastUsedAtMs` must be non-increasing (ties allowed), otherwise the whole
+  key falls back to `[]`; then items repeating an earlier `id` or merge key are dropped, keeping the first (newest; lower
+  index on a tie). `storage.schema.json` `RecentsV1` description states the same order.
+- `activeKey.encode` (confirms Builder A, F3b): throws a `TypeError` for idle; idle is persisted only by `remove`.
+  `AppStorage.write` drops encode errors (unchanged from 1.2.0), so callers must never `write(activeKey, idle)`.
+  `ActiveTimerV1` description updated.
+- `assets.schema.json` `Font`: OFL-1.1 for fonts is approved (user, 2026-12-10, Q3), no longer "pending".
+
 ## 1.2.0 (2026-12-10)
 Compatible: one constant, one function and one `AppStorage` method added; no signature removed or narrowed; no persisted
 shape changes (schema descriptions and versions only). From the wave-1 devsecops review notes:

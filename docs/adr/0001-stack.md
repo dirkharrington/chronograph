@@ -41,7 +41,7 @@ real conflict: TypeScript 7 against the lint toolchain.
 | Contract conformance (dev only) | Ajv 2020 (`ajv/dist/2020`) inside Vitest only, never shipped | 8.x (not verified) | |
 | Lint | ESLint flat config + typescript-eslint (type-aware) + eslint-plugin-react-hooks + eslint-plugin-jsx-a11y + eslint-plugin-react (`no-danger`) | ESLint **10.8.x** proposed; F0 resolved **10.16.0** (10.0 2026-02; v9 EOL 2026-08-06); typescript-eslint 8.x (8.75.0 at F0); jsx-a11y 6.10.2 and react 7.37.5 under npm `overrides` (see Consequences) | eslint.org blog; typescript-eslint issue #12518; `package.json` |
 | Format | Prettier | 3.x (not verified) | |
-| Font | `@fontsource-variable/figtree` (SIL OFL 1.1), self-hosted woff2 | latest at scaffold | see Confirm #3 |
+| Font | `@fontsource-variable/figtree` (SIL OFL 1.1), self-hosted woff2 | latest at scaffold | Confirm #3 approved 2026-12-10 |
 | Datastore | Browser `localStorage`, versioned JSON payloads | n/a | ADR 0003 |
 | Backend | none | n/a | PLAN.md |
 
@@ -78,4 +78,5 @@ Rules that come with the stack:
 2. **Node 26 LTS** for development and CI.
 3. **Figtree is SIL OFL 1.1, not CC0.** The CC0 rule in `CLAUDE.md` covers sounds and images. Proposal: allow OFL-1.1 for
    fonts only and list the font in `ASSETS.md`. Alternative: a system font stack (no licence question, loses the approved look).
+   **Approved by the user on 2026-12-10** (design Q3): OFL-1.1 for fonts only.
 4. Versions marked "not verified" are taken as latest stable at scaffold time and recorded in `.team/progress.md`.

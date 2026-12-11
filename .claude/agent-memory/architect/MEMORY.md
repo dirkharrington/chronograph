@@ -1,0 +1,1 @@
+- [devsecops memory location](reference_devsecops_memory_location.md) — read devsecops notes from the main checkout; worktree copies lag

@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.2.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.3.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -229,8 +229,20 @@ export function createAppStorage(deps: {
 
 // src/storage/keys.ts
 export const settingsKey: PersistedKey<Settings>;
+/**
+ * decode (design 3.11), after the schema-level checks (at most MAX_RECENTS items, each valid, every label equal to
+ * normaliseLabel(label)):
+ * 1. lastUsedAtMs must be non-increasing from index 0 (ties allowed); otherwise the whole key decodes to null (fallback []).
+ * 2. Walking from index 0, drop any item whose id OR recentKey(item) appeared in an earlier item, so the newest survives
+ *    and a timestamp tie keeps the lower index. Decoding doesn't write the deduped list back.
+ */
 export const recentsKey: PersistedKey<readonly RecentTimer[]>;
-export const activeKey: PersistedKey<TimerState>; // 'idle' is encoded by removing the key
+/**
+ * 'idle' is persisted by REMOVING the key (AppStorage.remove), never written: encode throws a TypeError for
+ * { status: 'idle' }, and AppStorage.write drops encode errors, so a write(activeKey, idle) would leave the previous
+ * timer stored. decode never returns idle; fallback is { status: 'idle' }.
+ */
+export const activeKey: PersistedKey<TimerState>;
 
 // ---------------------------------------------------------------------------
 // src/timer/timerController.ts + useTimer.ts
@@ -384,9 +396,19 @@ export interface AudioService {
   subscribe(listener: () => void): () => void;
   /** Call from a user gesture. Creates/resumes the context, plays a silent buffer, starts any pending loop. */
   unlock(): Promise<void>;
-  /** Plays once (no gap/loop), cancelling any earlier preview. Never interrupts a ringing loop. */
+  /**
+   * Plays once (no gap/loop), cancelling any earlier preview. Never interrupts a ringing loop.
+   * No fallback: if the sound is unknown or its file fails to fetch or decode, plays nothing and resolves.
+   */
   preview(soundId: string, volume: number): Promise<void>;
-  /** Loops sound + loopGapMs until stop(). If locked, remembered and started on unlock(). */
+  /**
+   * Loops sound + loopGapMs until stop(). If locked, remembered and started on unlock().
+   * Fallback (design 3.6): if soundId is unknown or its file fails to fetch (fetchSound rejects) or decode
+   * (decodeAudioData rejects), loops manifest.defaults.soundId (always a synth sound) at the same volume with that
+   * sound's loopGapMs instead. The fallback starts only if this request is still current (no stop() or later startLoop
+   * since). Failed loads are not cached; the next call retries the file. If the default also fails to render, nothing
+   * plays. Never rejects.
+   */
   startLoop(soundId: string, volume: number): Promise<void>;
   setVolume(volume: number): void;   // 0..100, applies to the playing loop/preview
   stop(): void;                      // stops loop, preview and any pending loop

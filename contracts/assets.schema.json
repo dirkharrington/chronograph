@@ -3,7 +3,7 @@
   "$id": "https://chronograph.local/contracts/assets.schema.json",
   "title": "Chronograph asset manifest",
   "description": "Schema for src/assets/manifest.json: every bundled sound, background photo, font and app icon, plus every code-synthesised sound. The asset test (task F6a) validates the manifest against this schema, checks that every file under src/assets/sounds, src/assets/backgrounds and public/icons has exactly one entry and vice versa, that sha256 and bytes match the file on disk, and that ASSETS.md has a row with the same id, title, author, sourceUrl and licence for every entry. Every id is unique across the whole manifest (sounds, backgrounds, fonts and icons together), which JSON Schema cannot express, so the asset test checks it. File paths are relative to the repository root.",
-  "x-contract-version": "1.2.0",
+  "x-contract-version": "1.3.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "defaults", "sounds", "backgrounds", "fonts", "icons"],
@@ -238,7 +238,7 @@
       }
     },
     "Font": {
-      "description": "Fonts come from an npm package and are bundled by Vite. Licence OFL-1.1 is allowed for fonts only, pending user confirmation (ADR 0001, Confirm #3).",
+      "description": "Fonts come from an npm package and are bundled by Vite. Licence OFL-1.1 is allowed for fonts only (approved by the user on 2026-12-10, design Q3; ADR 0001, Confirm #3).",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "family", "package", "author", "sourceUrl", "licence", "licenceUrl"],

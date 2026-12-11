@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.2.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.3.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -239,7 +239,9 @@ pause, resume and +1 min.
 - **Display tick**: chained at `remaining % 1000 || 1000` ms while `visibility.isVisible()`. Stopped while hidden.
 - `visibility.onWake`: immediate tick (catches sleep and background).
 - On entering `ringing`: `onRingStart(timer, endedAtMs)`. On leaving it: `onRingStop()`.
-- Persists through `storage.write(activeKey)` on every state change (idle removes the key). Follows
+- Persists through `storage.write(activeKey)` on every running, paused or ringing state change. Idle calls
+  `storage.remove(activeKey)` and **never** `write(activeKey, idle)`: `activeKey.encode` throws for idle and the write
+  would be dropped, leaving the old timer stored (3.11). Follows
   `storage.onExternalChange(activeKey)`: adopts the other tab's state without writing it back (no echo loop).
 - Boot: `restoreTimer(storage.read(activeKey), clock.now())`.
 
@@ -270,6 +272,20 @@ pause, resume and +1 min.
   background tabs. Stop = `source.stop()` and disconnect.
 - `startLoop` while locked remembers the request, and `unlock()` starts it. `preview` while locked unlocks first (preview is
   always a gesture).
+- **Fallback to the default sound** (contract 1.3.0). The alarm must never be silent because one file is bad. When
+  `startLoop(soundId, volume)` can't get a buffer for `soundId` (the id is unknown, `fetchSound` rejects, or
+  `decodeAudioData` rejects), it loops `manifest.defaults.soundId` instead, at the same volume and with that sound's own
+  `loopGapMs`. The default is always a synth sound (asset schema, section 9 rule 6), so it needs no fetch or decode. Rules:
+  - The fallback starts only if that loop request is still current: if `stop()` or another `startLoop` happened while
+    the file was loading, nothing starts. The same applies to a pending loop that `unlock()` starts.
+  - A failed load is **not** cached. The next `startLoop` or `preview` of that id tries the file again (for example once
+    the SW precache has finished). A successful buffer stays cached per id as before.
+  - If the default's synth render also fails, nothing more is tried. The status stays as it was and no error escapes
+    (`startLoop` resolves). Title flash and notification still run, because `alarm.ring` starts them on its own.
+  - `preview` doesn't fall back. A preview of a failing file plays nothing and resolves, so the user doesn't hear a
+    different sound under the chosen sound's name.
+  - A load that never settles isn't covered: a same-origin fetch from the precache resolves or rejects. If a hang is
+    ever seen, add a timeout then.
 - Proposed sounds (7; final list at sourcing, F6b): synth `chime` (default), `soft-bell`, `beeper`, `pulse`; Kenney files
   for 3 more (for example a glass "ding", a marimba-like "bong", a digital "confirmation").
 
@@ -322,7 +338,9 @@ or the in-memory map after a switch):
 | Read finds `version > currentVersion` | Fallback |
 | `write` or `remove` (lazy version gate) | First reads the value in the active store. If it is at most 65 536 chars, parses to an object and has an integer `version > currentVersion`: no-op, so an older app never overwrites or deletes a newer app's data, even for a key it never read. Absent, older, current, oversized, unparsable or version-less values are overwritten or removed. No flag is cached from earlier reads. A throwing `getItem` here switches to memory mode first |
 | `forceRemove` | Removes without the gate. Used only by ErrorBoundary "Reset saved data" (for all three keys, then reload), so an explicit reset really clears everything, including data a newer version wrote (ADR 0003, amended). No same-tab listener notification; other tabs get a `storage` event |
-| `key.encode` or `JSON.stringify` throws in `write` | The write is dropped: nothing stored, stored value and status unchanged, no memory-mode switch (a programming error, not a storage failure) |
+| `key.encode` or `JSON.stringify` throws in `write` | The write is dropped: nothing stored, stored value and status unchanged, no memory-mode switch (a programming error, not a storage failure). Nothing is logged (ESLint `no-console`, T7); the caller's own tests catch the bug |
+| `activeKey.encode` given `{status:'idle'}` (confirmed, 1.3.0) | Throws a `TypeError`. Idle has no v1 payload (`ActiveTimerV1.state` is running, paused or ringing only); it is persisted by **removing** the key. `write` then drops it like any encode error. The timer controller must call `remove(activeKey)` for idle (3.3); F9's tests assert that stop leaves the key absent and that `write` is never called with idle. `activeKey.decode` never returns idle; an absent or invalid key reads as the fallback `{status:'idle'}` |
+| Recents guard (`recentsKey.decode`, confirmed and made exact in 1.3.0) | After the schema-level checks (at most 10 items, each item valid, every label equal to `normaliseLabel(label)`), in this order: **1. Order.** `lastUsedAtMs` must be non-increasing from index 0 (equal neighbours are allowed). Any item newer than the one before it rejects the **whole key** (fallback `[]`). The app always writes the list sorted, so an unsorted list means tampering or a bug, and re-sorting would guess. **2. Dedupe.** Walk the list from index 0 and drop any item whose `id` **or** merge key (`recentKey`: `toLocaleLowerCase('und')` label or `''`, plus `durationSeconds`) already appeared in an earlier item. Because the list is newest first, the newest of each duplicate survives; on equal `lastUsedAtMs` the lower index wins. Dedupe rather than reject, because `toLocaleLowerCase` can change between engine versions and turn a valid list into one with merge-key duplicates. The read doesn't write the deduped list back; the next store change persists it |
 | A listener (`onExternalChange` or `subscribeStatus`) throws | Caught and ignored; the remaining listeners still run; adapter state and status unchanged |
 | `storage` event for the key | Updates the last-known value (and, in memory mode, the map), then is decoded with the read rules and delivered to that key's `onExternalChange` listeners, also in memory mode |
 | `storage` event with a null key (another tab called `localStorage.clear()`) | All three keys become absent in last-known values (and the map in memory mode); every listener of every key receives its fallback |
@@ -425,11 +443,14 @@ Read pipeline (all in `createAppStorage` and per-key `decode`): length at most 6
 an integer `version`. If the version is newer: fallback (writes to that key are then refused by the lazy gate, 3.11).
 Then migrate `v -> v+1` until current, then the allow-list guard builds a new object. Anything invalid falls back to defaults.
 
-Rules the guards enforce beyond JSON Schema: `remainingMs <= segmentMs`; recents sorted by `lastUsedAtMs`
-descending with unique ids and unique merge keys (dedupe on read, keep the newest); every label equals
+Rules the guards enforce beyond JSON Schema: `remainingMs <= segmentMs`; recents `lastUsedAtMs` non-increasing (an
+unsorted list rejects the whole key) and then deduped on `id` and on merge key, keeping the first, newest, occurrence
+(exact order in 3.11); every label equals
 `normaliseLabel(label)` (so a stored bidi or other `\p{Cf}` character makes the whole key fall back). Conformance
 fixtures for these rules sit in `invalid-guard-only/`: schema-valid, and the guards must reject (or, for duplicates,
-dedupe) them.
+dedupe) them. Each dedupe fixture has an `expected` sibling with the decoded list: a repeated id, a repeated merge key
+that differs only in label case, and a duplicate pair with equal `lastUsedAtMs` (lower index kept). One unsorted
+fixture expects the fallback `[]`.
 
 Migration procedure for a future v2:
 1. Add `SettingsV2` (for example) to the schema, bump the contract minor version and add a CHANGELOG entry.
@@ -505,7 +526,7 @@ bundled media and dependencies.
 
 | # | Risk | ASVS | Mitigation | Owner |
 |---|---|---|---|---|
-| T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`setHTMLUnsafe`/`Document.parseHTMLUnsafe` and `setAttribute` with `'srcdoc'` or an `on*` name, in `.ts`, `.tsx`, `.js` and `.jsx` alike. Title and notification text go through `toDisplayLabel`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
+| T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`setHTMLUnsafe`/`Document.parseHTMLUnsafe`, `setAttribute`/`setAttributeNS` with `'srcdoc'` or an `on*` name (also through bracket or template-literal method names and template-literal attribute names), the JSX `srcDoc` attribute, and `document.write`/`writeln` (also `document['write']` and `window.document.write`), in `.ts`, `.tsx`, `.js` and `.jsx` alike (F0b, F0c). Still not caught after F0c (Low; devsecops decides whether to accept): computed names from variables, `Reflect.set`, `Object.assign(el, {innerHTML})`. React text rendering and the CSP are the backstop. Title and notification text go through `toDisplayLabel`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
 | T2 | Tampered, oversized or old-format localStorage crashes the app or injects unexpected fields | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data) | frontend |
 | T3 | Hostile command bar input: ReDoS, huge strings, control characters, bidi and other invisible format characters (label spoofing, e.g. U+202E) | 5.1.3, 5.2.2 | Parser pre-check `input.length > 160` before any regex, then 80 code points; input `maxLength=160` as a typing aid only; anchored linear regexes; `normaliseLabel` strips `\p{Cc}` and `\p{Cf}` but keeps U+200D inside emoji sequences and well-formed emoji tag sequences; 40-code-point label cap; guards reject stored labels that aren't normalised; timing tests (10k characters and 80-code-point worst cases) | frontend |
 | T4 | Vulnerable or malicious dependency | 14.2.1, 10.3.2 | Committed lockfile, `npm ci`, `npm audit --audit-level=high` (blocking for prod deps), `npm audit signatures`, Dependabot, no CDN or remote code | devsecops |
@@ -518,6 +539,7 @@ bundled media and dependencies.
 | T11 | Privacy: data leaving the device, excessive permissions | 8.2.2 (also 10.2.1/10.2.2, L2, noted) | No telemetry, `connect-src 'self'`; notification permission requested only from the explicit toggle; nothing sensitive stored | frontend |
 | T12 | Unneeded features shipped | 14.2.2 | No dev or test code in the bundle (ESLint bans importing `src/test/**` from production files, `.ts`/`.tsx`/`.js`/`.jsx`); the PWA dev SW is disabled in prod | frontend |
 | T13 | Subdomain takeover of the host | 10.3.3 | DNS hygiene for the chosen domain | devsecops (Q2) |
+| T14 | Alarm silent because the chosen file sound fails to fetch or decode (availability of the core function; devsecops wave-2 note) | - (availability, goal 2; no ASVS L1 requirement) | `startLoop` falls back to `manifest.defaults.soundId`, always a synth sound (3.6); failed loads not cached; title flash and notification run independently of audio | frontend (F7b) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
 **Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
@@ -542,7 +564,7 @@ devsecops to trial (D2). E2E fails on any `securitypolicyviolation` event.
 - **Photos**: Wikimedia Commons files whose file page carries `{{cc-zero}}` or a public-domain template, and NASA-produced
   imagery from images.nasa.gov or nasa.gov. NASA: only items credited to NASA (not ESA, JAXA or third parties), no NASA
   insignia, no identifiable people. Unsplash and Pexels licences are **not** CC0 and aren't allowed.
-- **Font**: Figtree via `@fontsource-variable/figtree` (OFL-1.1, pending Q3).
+- **Font**: Figtree via `@fontsource-variable/figtree` (OFL-1.1, allowed for fonts only; approved by the user 2026-12-10, Q3).
 - **Icons**: original artwork drawn in this repo (SVG source plus PNG exports), CC0-1.0.
 
 **Selection** (moss-green palette): 6-8 calm, low-detail photos with room for large digits. Candidate themes: moss and forest
@@ -557,6 +579,9 @@ in each entry's `modifications`.
 **Enforcement** (`tests/assets/assets.test.ts`, part of `npm run test:ci`):
 1. `src/assets/manifest.json` validates against `contracts/assets.schema.json`. The test's own minimal 2020-12 checker
    fails closed: a schema keyword it doesn't implement is an error, not a pass. Property checks use `Object.hasOwn`.
+   Since 1.3.0 (F6g) a separate test walks the **whole** schema, not just the paths the manifest reaches: every subschema
+   under `properties`, `items`, `$defs`, `allOf`, `oneOf`, `anyOf`, `not`, `if`, `then` and `else` uses only
+   allow-listed keywords, each with a value of the right type.
 2. The files under `src/assets/sounds/`, `src/assets/backgrounds/**` and `public/icons/` are exactly the files the manifest references.
 3. sha256 and byte size of each file match the entry.
 4. `ASSETS.md` has a row for each entry with the same id, title, author, source URL (or "original") and licence, and no extra rows.
@@ -648,8 +673,24 @@ above). Later tasks carry the rest in their own scope and check:
 - **F19**: ErrorBoundary "Reset saved data" calls `storage.forceRemove` for the three keys, then reloads. Check: a
   newer-version settings payload is gone after reset.
 
+Follow-ups from wave 2 (contract 1.3.0). Three small frontend tasks, each with its own check; they touch different
+files and can run in parallel with each other and with wave 3:
+
+| ID | Wave | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|---|
+| F0c ∥ | 3 | Lint gaps W2C (T1). New `no-restricted-syntax` entries in `eslint.config.js`, each with a message: **(a)** JSX `srcDoc` on any element: `JSXAttribute[name.name=/^srcdoc$/i]`. **(b)** `setAttribute` called through a bracket name: `CallExpression[callee.property.value=/^setAttribute$/][arguments.0.value=/^(srcdoc\|on.*)$/i]`, plus a template-literal method name (`` el[`setAttribute`](…) ``). **(c)** A template-literal attribute name: `` CallExpression[callee.property.name="setAttribute"] > TemplateLiteral.arguments:first-child[quasis.0.value.raw=/^(srcdoc\|on)/i] ``. **(d)** `setAttributeNS` (name is argument 1), dot, bracket and template-literal attribute name: `CallExpression[callee.property.name="setAttributeNS"][arguments.1.value=/^(srcdoc\|on.*)$/i]` and its bracket/template variants. **(e)** `document['write']`/`['writeln']` (callee object `document`, computed literal property) and `window.document.write`/`writeln` (callee object is a member expression whose property is `document`, e.g. `window.document`, `globalThis.document`, `self.document`, `window['document']`), dot or bracket. Selectors (a)-(d) are verified by devsecops (`.claude/agent-memory/devsecops/scanner_quirks.md`); (e) and the template-literal method names are new: the test is the proof | `npx vitest run tests/lint` (ESLint `lintText` on `.tsx` and `.js` snippets: `<iframe srcDoc={x} />`, `<iframe srcdoc="…" />`, `el['setAttribute']('onclick', x)`, `` el[`setAttribute`]('srcdoc', x) ``, `` el.setAttribute(`on${e}`, x) ``, `el.setAttributeNS(null, 'onload', x)`, `el['setAttributeNS'](null, 'srcdoc', x)`, `document['write'](x)`, `window.document.write(x)`, `window.document['writeln'](x)`, `globalThis.document.write(x)` each report the expected message. Clean snippets report nothing: `<iframe title="t" src="/a" />`, `el.setAttribute('class', x)`, `el.setAttributeNS(null, 'class', x)`, `stream.write(x)`, `writer['write'](x)`, `res.document.title`) | `eslint.config.js`, `tests/lint/security-rules.test.ts` | F0b |
+| F6g ∥ | 3 | Asset checker whole-schema walk (T5, follow-up to F6f). Move the hand-written checker out of `tests/assets/assets.test.ts` into `tests/assets/schemaChecker.ts` (if F6f hasn't already) and export its implemented-keyword allow-list. A new test walks **every** subschema of `contracts/assets.schema.json`, reached or not: root, `properties/*`, `$defs/*`, `items`, `allOf`/`oneOf`/`anyOf` entries, `not`, `if`, `then`, `else`. It fails on any key that is neither an implemented keyword nor an annotation (`$schema`, `$id`, `title`, `description`, `examples`, `x-contract-version`, `x-data-class`), and on a wrong value type: `type` one of the implemented type names or a non-empty array of them; `properties`/`$defs` objects of schemas; `required` an array of unique strings; `enum` a non-empty array; `pattern` a string that compiles with `new RegExp(p, 'u')`; `minLength`/`maxLength`/`minItems`/`maxItems` non-negative integers; `minimum`/`maximum` finite numbers; `additionalProperties`/`unevaluatedProperties` a boolean or a schema; `items`/`not`/`if`/`then`/`else` a schema object; `allOf`/`oneOf`/`anyOf` non-empty arrays of schemas; `$ref` a `#/$defs/<name>` that resolves; `x-data-class` one of `.claude/team.json` `data_classes`; `x-contract-version` a semver string. The walk itself guards against prototype keys (`Object.hasOwn`, `Object.keys`) | `npx vitest run tests/assets` (the real schema passes; bad fixture schemas each fail with the JSON pointer of the offender: an unknown keyword inside a `not`, inside a `oneOf` branch, inside an `if`, and inside a `$defs` entry no manifest path reaches; `minLength: "1"`; `type: "number"` if the checker doesn't implement it; `required: "id"`; a dangling `$ref`; a `__proto__` key) | `tests/assets/schemaChecker.ts`, `tests/assets/assets.test.ts`, `tests/assets/schemaWalk.test.ts`, `tests/assets/fixtures/schemas/**` | F6f |
+| F7b ∥ | 3 | Audio fallback (T14, 3.6): `startLoop` loops `manifest.defaults.soundId` when the requested sound is unknown or its file fails to fetch or decode | `npx vitest run src/audio` (fake `fetchSound` rejects: the default synth buffer loops at the same volume with its own `loopGapMs`; `decodeAudioData` rejects: same; unknown id: same; `stop()` before the rejection settles: nothing starts; a second `startLoop` before it settles: only the second plays; locked then `unlock()`: the fallback starts; the next `startLoop` of the failing id fetches again (not cached); default render also fails: `startLoop` resolves, nothing plays, no unhandled rejection; `preview` of a failing file plays nothing and resolves). 100% coverage holds | `src/audio/audioService.ts`, `src/audio/audioService.test.ts` | F7 |
+
+Confirmed from Builder A's F3b choices (no extra task; F3b and F9 carry them in their existing checks):
+- **F3b**: an unsorted recents list rejects the whole key; a repeated `id` or merge key is deduped keeping the first
+  (newest) occurrence, the lower index on a timestamp tie (3.11). `activeKey.encode(idle)` throws and `write` drops it.
+  The conformance fixtures add the `expected` siblings from section 5.
+- **F9**: idle uses `storage.remove(activeKey)`. Check adds: after `stop()` the backend has no `chronograph.active`, and
+  a spy on `storage.write` never receives an idle state.
+
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
-(F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9 in parallel, then F6e when the
+(F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9, F0c, F6g, F7b in parallel, then F6e when the
 assets are in. Wave 5 = F13-F18 (6 in parallel). The rest is sequential. F6c is blocked on Q4 (photo approval), but
 nothing before F17 and F20 waits on it.
 

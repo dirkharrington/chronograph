@@ -3,7 +3,7 @@
   "$id": "https://chronograph.local/contracts/storage.schema.json",
   "title": "Chronograph localStorage",
   "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions (checked against the stored value at each write; only the user's explicit 'Reset saved data' removes them), and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
-  "x-contract-version": "1.2.0",
+  "x-contract-version": "1.3.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -143,7 +143,7 @@
     },
     "RecentsV1": {
       "title": "chronograph.recents v1",
-      "description": "Newest first (sorted by lastUsedAtMs descending). No two items share the merge key (label lower-cased with toLocaleLowerCase('und'), or '' for null, plus durationSeconds). At most 10 items.",
+      "description": "Newest first: lastUsedAtMs non-increasing (equal neighbours allowed). No two items share an id or the merge key (label lower-cased with toLocaleLowerCase('und'), or '' for null, plus durationSeconds). At most 10 items. Guard-only rules (JSON Schema cannot express them), applied in this order: an unsorted list makes the whole key fall back to []; then, walking from index 0, any item whose id or merge key appeared in an earlier item is dropped (the newest survives; on a timestamp tie the lower index wins).",
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "items"],
@@ -178,7 +178,7 @@
     },
     "ActiveTimerV1": {
       "title": "chronograph.active v1",
-      "description": "The timer that is running, paused or ringing. The key is removed when the timer goes idle.",
+      "description": "The timer that is running, paused or ringing. Idle has no payload: the key is removed when the timer goes idle, and the encoder refuses (throws for) an idle state, so it is never written.",
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "timer", "state"],
