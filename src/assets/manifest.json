@@ -48,6 +48,39 @@
       "author": "Chronograph contributors",
       "licence": "CC0-1.0",
       "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "arpeggio",
+      "title": "Rising arpeggio",
+      "kind": "synth",
+      "recipe": "arpeggio",
+      "loopGapMs": 700,
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "wood-block",
+      "title": "Wood block",
+      "kind": "synth",
+      "recipe": "wood-block",
+      "loopGapMs": 600,
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "marimba",
+      "title": "Marimba",
+      "kind": "synth",
+      "recipe": "marimba",
+      "loopGapMs": 1000,
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
     }
   ],
   "backgrounds": [],

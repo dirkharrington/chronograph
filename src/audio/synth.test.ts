@@ -88,8 +88,39 @@ describe('renderSynth', () => {
 });
 
 describe('synthRecipes', () => {
-  it('has the four recipes the manifest names', () => {
-    expect(Object.keys(synthRecipes).sort()).toEqual(['beeper', 'chime', 'pulse', 'soft-bell']);
+  it('has exactly the seven recipes of the design', () => {
+    expect(Object.keys(synthRecipes).sort()).toEqual([
+      'arpeggio',
+      'beeper',
+      'chime',
+      'marimba',
+      'pulse',
+      'soft-bell',
+      'wood-block',
+    ]);
+  });
+
+  it('plays the notes the design specifies for the three added recipes', () => {
+    const notes = (id: string) => {
+      const { ctx, oscillators } = makeOffline();
+      synthRecipes[id]?.render(ctx);
+      return oscillators.map((o) => [o.type, o.frequency.value, o.start]);
+    };
+    expect(notes('arpeggio')).toEqual([
+      ['triangle', 523.25, 0],
+      ['triangle', 659.25, 0.12],
+      ['triangle', 783.99, 0.24],
+      ['triangle', 1046.5, 0.36],
+    ]);
+    expect(notes('wood-block')).toEqual([
+      ['sine', 1250, 0],
+      ['sine', 3400, 0],
+      ['sine', 830, 0.45],
+      ['sine', 2250, 0.45],
+    ]);
+    expect(notes('marimba').map((n) => n[1])).toEqual([
+      392, 1568, 493.88, 1975.52, 587.33, 2349.32,
+    ]);
   });
 
   it.each(Object.entries(synthRecipes))(

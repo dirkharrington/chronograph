@@ -194,6 +194,16 @@ function uniqueIdErrors(doc: Doc): string[] {
   return errors;
 }
 
+/** Rule 8 (shipped manifest only): every sound is synth with origin original. */
+function shippedSoundErrors(doc: {
+  sounds: { id: string; kind?: string; origin?: string }[];
+}): string[] {
+  return doc.sounds.flatMap((s) => [
+    ...(s.kind === 'synth' ? [] : [`sound ${s.id} must be kind synth`]),
+    ...(s.origin === 'original' ? [] : [`sound ${s.id} must have origin original`]),
+  ]);
+}
+
 function allErrors(
   manifest: unknown,
   root: string,
@@ -239,6 +249,7 @@ describe('enforcement against fixtures', () => {
     ['rule 1: source host not approved', 'manifest-source-host.json', 'sourceUrl'],
     ['rule 1: extra property', 'manifest-extra-property.json', 'volume'],
     ['rule 1: synth sound that is not original', 'manifest-synth-third-party.json', 'origin'],
+    ['rule 1: sound host removed', 'manifest-sound-host-removed.json', 'sourceUrl'],
     ['rule 1: too few sounds', 'manifest-too-few-sounds.json', 'minItems'],
     ['rule 1: photo over the byte budget', 'manifest-bytes-too-big.json', 'bytes'],
     [
@@ -329,12 +340,21 @@ describe('enforcement against fixtures', () => {
     [
       'rule 4: source differs',
       'ASSETS-wrong-source.md',
-      'source is "https://kenney.nl/assets/other"',
+      'source is "https://commons.wikimedia.org/wiki/File:other.ogg"',
     ],
     ['rule 4: title differs', 'ASSETS-wrong-title.md', 'title is "Chimes"'],
     ['rule 4: author differs', 'ASSETS-wrong-author.md', 'author is "Someone else"'],
   ])('%s', (_name, mdFile, expected) => {
     expect(run('../good/manifest.json', mdFile).join('\n')).toContain(expected);
+  });
+
+  it('rule 8 reports every file sound in the good fixture', () => {
+    const errors = shippedSoundErrors(goodManifest as Doc);
+    expect(errors).toContain('sound glass must be kind synth');
+    expect(errors).toContain('sound bong must be kind synth');
+    expect(errors).toContain('sound glass must have origin original');
+    expect(errors).toContain('sound bong must have origin original');
+    expect(errors).toHaveLength(4);
   });
 
   it('flags duplicate rows and backticked ids parse', () => {
@@ -350,6 +370,21 @@ describe('shipped assets', () => {
 
   it('passes rules 1-4, 6 and 7 (counts are completed in F6e)', () => {
     expect(allErrors(manifest, REPO, md, true)).toEqual([]);
+  });
+
+  it('rule 8: ships seven synth sounds, all original, with the designed loop gaps', () => {
+    const sounds = (manifest as { sounds: (Entry & { origin: string; loopGapMs: number })[] })
+      .sounds;
+    expect(shippedSoundErrors(manifest as Doc)).toEqual([]);
+    expect(sounds.map((s) => [s.id, s.loopGapMs])).toEqual([
+      ['chime', 800],
+      ['soft-bell', 900],
+      ['beeper', 500],
+      ['pulse', 600],
+      ['arpeggio', 700],
+      ['wood-block', 600],
+      ['marimba', 1000],
+    ]);
   });
 
   it('only ships files that sit under the three asset directories', () => {

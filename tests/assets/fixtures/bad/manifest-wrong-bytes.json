@@ -58,8 +58,8 @@
       "bytes": 47,
       "loopGapMs": 700,
       "origin": "third-party",
-      "author": "Kenney",
-      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+      "author": "Example Recordist",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:glass.ogg",
       "licence": "CC0-1.0",
       "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
       "modifications": "transcoded OGG to MP3 128 kbps, trimmed to 1.1 s"
@@ -73,8 +73,8 @@
       "bytes": 45,
       "loopGapMs": 700,
       "origin": "third-party",
-      "author": "Kenney",
-      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+      "author": "Example Recordist",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:bong.ogg",
       "licence": "CC0-1.0",
       "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
       "modifications": "transcoded OGG to MP3 128 kbps, trimmed to 1.1 s"
