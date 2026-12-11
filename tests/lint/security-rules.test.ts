@@ -138,6 +138,67 @@ describe('security lint rules', () => {
     },
   );
 
+  const testPackages = [
+    'axe-core',
+    'axe-core/locales/de.json',
+    '@axe-core/playwright',
+    'vitest',
+    'vitest/config',
+    '@vitest/coverage-v8',
+    '@testing-library/react',
+    '@testing-library/user-event',
+    'jsdom',
+    '@playwright/test',
+    'playwright',
+  ];
+
+  // Typed lint loads real typings for these snippets; the full parallel run can exceed 5 s.
+  const LINT_TIMEOUT_MS = 30_000;
+
+  /** One statement per package, so one lint pass per file checks every package. */
+  const importAll = (form: 'import' | 'reexport' | 'type'): string =>
+    testPackages
+      .map((spec, i) =>
+        form === 'import'
+          ? `import P${i} from '${spec}';\nvoid P${i};\n`
+          : form === 'type'
+            ? `import type * as T${i} from '${spec}';\nexport type X${i} = T${i}.default;\n`
+            : `export * from '${spec}';\n`,
+      )
+      .join('');
+
+  /** Distinct lines flagged: one import can match several patterns (e.g. **\/test) and report twice. */
+  const bannedLines = async (code: string, filePath: string): Promise<number> => {
+    const [result] = await eslint.lintText(code, { filePath });
+    const lines = (result?.messages ?? [])
+      .filter((m) => m.ruleId === 'no-restricted-imports')
+      .map((m) => m.line);
+    return new Set(lines).size;
+  };
+
+  it.each(['src/theme/theme.ts', 'src/main.tsx', 'src/__probe__.js', 'src/__probe__.jsx'])(
+    'bans every test-only package, by import and re-export, in production file %s',
+    async (filePath) => {
+      expect(await bannedLines(importAll('import'), filePath)).toBe(testPackages.length);
+      expect(await bannedLines(importAll('reexport'), filePath)).toBe(testPackages.length);
+    },
+    LINT_TIMEOUT_MS,
+  );
+
+  it('bans a type-only vitest import in production code', async () => {
+    const code = "import type { Mock } from 'vitest';\nexport type M = Mock;\n";
+    expect(await ruleIds(code, 'src/theme/theme.ts')).toContain('no-restricted-imports');
+    expect(await bannedLines(importAll('type'), 'src/theme/theme.ts')).toBe(testPackages.length);
+  }, LINT_TIMEOUT_MS);
+
+  it.each(['src/theme/a.test.ts', 'src/theme/a.test.js', 'src/test/helper.ts', 'tests/x.test.ts'])(
+    'allows test-only packages in test file %s',
+    async (filePath) => {
+      expect(await bannedLines(importAll('import'), filePath)).toBe(0);
+    },
+    LINT_TIMEOUT_MS,
+  );
+
   it('allows the src/test import in a .js test file', async () => {
     const code = "import { x } from './test/setup';\nvoid x;\n";
     expect(await ruleIds(code, 'src/theme/a.test.js')).not.toContain('no-restricted-imports');
