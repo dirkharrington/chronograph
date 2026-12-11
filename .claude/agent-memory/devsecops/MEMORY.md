@@ -14,3 +14,4 @@
 - [F20 PWA + CSP review](f20_pwa_csp_review.md) — d238378 + 3ab1840 (Pages) PASS WITH NOTES; base probe, scope probe, base `/` hijacks siblings
 - [App assembly review](app_assembly_review.md) — F19 319eab5 + 37914d3 PASS WITH NOTES; unlock retry and idle-only toast fixed; F20 needRefresh checks
 - [Timing test de-flake review](timing_test_deflake_review.md) — f457169 ratio-based ReDoS checks: probe results, measured ratios, macOS sleep stall cause
+- [Frame guard review](frame_guard_review.md) — F20b abd0947 PASS WITH NOTES; base-URL href correct, sandbox/ACAO probe, LNA flag, F21 asks
