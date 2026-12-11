@@ -2,6 +2,7 @@ import { manifest } from '../assets/assets';
 import { MAX_LABEL_LENGTH, normaliseLabel } from '../domain/duration';
 import { MAX_RECENTS, recentKey, type RecentTimer } from '../domain/recents';
 import type { TimerSpec, TimerState } from '../domain/timerMachine';
+import type { Settings, ThemeSetting } from '../settings/settingsStore';
 import type { PersistedKey } from './appStorage';
 
 /**
@@ -9,15 +10,6 @@ import type { PersistedKey } from './appStorage';
  * rejects unknown properties (so `__proto__` and `constructor` payloads fail) and returns a NEW object.
  */
 
-/** Structurally identical copies of the owners' types (contracts/modules.md): `Settings` in settingsStore.ts (F5). */
-export type ThemeSetting = 'light' | 'dark' | 'system';
-export interface Settings {
-  readonly soundId: string;
-  readonly volume: number;
-  readonly backgroundId: string;
-  readonly theme: ThemeSetting;
-  readonly notificationsEnabled: boolean;
-}
 const MAX_EPOCH_MS = 8_640_000_000_000_000;
 const MAX_SEGMENT_MS = 86_400_000;
 const ASSET_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

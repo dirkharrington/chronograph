@@ -1,6 +1,13 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: {
+    // vite-plugin-pwa (F20) provides this virtual module at build time; tests resolve it to an inert stub and mock it.
+    alias: {
+      'virtual:pwa-register/react': resolve(import.meta.dirname, 'src/test/fakes/pwaRegister.ts'),
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

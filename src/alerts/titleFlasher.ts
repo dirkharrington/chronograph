@@ -1,10 +1,5 @@
 import { toDisplayLabel } from '../domain/duration';
-
-/** Structurally identical to `Scheduler` in src/platform/types.ts (contracts/modules.md). */
-interface Scheduler {
-  setTimeout(callback: () => void, ms: number): number;
-  clearTimeout(handle: number): void;
-}
+import type { Scheduler } from '../platform/types';
 
 export interface TitleFlasher {
   /** Alternates document.title between `Time's up: <label>` and the base title every 1000 ms. */

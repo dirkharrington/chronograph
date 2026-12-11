@@ -1,0 +1,12 @@
+/* Visually hidden, still in the accessibility tree. */
+.region {
+  position: absolute;
+  width: var(--border-thin);
+  height: var(--border-thin);
+  margin: calc(-1 * var(--border-thin));
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

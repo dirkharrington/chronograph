@@ -1,0 +1,195 @@
+import { act, render, renderHook, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { useRecents } from '../recents/useRecents';
+import { useSettings } from '../settings/useSettings';
+import { createHarness } from '../test/fakes/services';
+import { useTimer, useTimerActions } from '../timer/useTimer';
+import { AppServicesProvider, useServices } from './services';
+
+describe('useServices', () => {
+  it('throws outside the provider', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => renderHook(() => useServices())).toThrow('inside AppServicesProvider');
+  });
+
+  it('returns the services inside the provider', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useServices(), { wrapper: h.Wrapper });
+    expect(result.current.timer).toBe(h.services.timer);
+  });
+});
+
+describe('live region', () => {
+  it('is a polite, atomic region that starts empty', () => {
+    const h = createHarness();
+    render(<h.Wrapper>content</h.Wrapper>);
+    const region = screen.getByTestId('live-announcer');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it('announces through useServices().announce, and again for the same text', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useServices(), { wrapper: h.Wrapper });
+    act(() => result.current.announce('Paused'));
+    const region = screen.getByTestId('live-announcer');
+    const first = region.firstElementChild;
+    expect(region).toHaveTextContent('Paused');
+    act(() => result.current.announce('Paused'));
+    expect(region.firstElementChild).not.toBe(first);
+  });
+
+  it('renders announcements as text, never markup', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useServices(), { wrapper: h.Wrapper });
+    act(() => result.current.announce('<img src=x onerror=alert(1)>'));
+    expect(screen.getByTestId('live-announcer').querySelector('img')).toBeNull();
+  });
+});
+
+describe('timer hooks', () => {
+  it('useTimer follows the controller', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useTimer(), { wrapper: h.Wrapper });
+    expect(result.current.state.status).toBe('idle');
+    act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
+    expect(result.current.state.status).toBe('running');
+  });
+
+  it('actions drive the timer, record recents on start, and announce', () => {
+    const h = createHarness();
+    const { result } = renderHook(
+      () => ({ actions: useTimerActions(), timer: useTimer(), region: undefined }),
+      { wrapper: h.Wrapper },
+    );
+    const text = () => screen.getByTestId('live-announcer').textContent;
+
+    act(() => result.current.actions.start({ label: 'tea', durationSeconds: 240 }));
+    expect(text()).toBe('tea, 4 min, started');
+    expect(h.services.recents.getSnapshot()).toHaveLength(1);
+
+    act(() => result.current.actions.pause());
+    expect(text()).toBe('Paused');
+    expect(result.current.timer.state.status).toBe('paused');
+    act(() => result.current.actions.resume());
+    expect(text()).toBe('Resumed');
+    act(() => result.current.actions.togglePause());
+    expect(text()).toBe('Paused');
+    act(() => result.current.actions.togglePause());
+    expect(text()).toBe('Resumed');
+    act(() => result.current.actions.reset());
+    expect(text()).toBe('Reset');
+    act(() => result.current.actions.stop());
+    expect(text()).toBe('Stopped');
+    expect(result.current.timer.state.status).toBe('idle');
+
+    act(() => result.current.actions.start({ label: null, durationSeconds: 90 }));
+    expect(text()).toBe('1 min 30 s, started');
+  });
+
+  it('addMinute and dismissMissed pass through without announcing', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    const addMinute = vi.spyOn(h.services.timer, 'addMinute');
+    const dismissMissed = vi.spyOn(h.services.timer, 'dismissMissed');
+    act(() => {
+      result.current.addMinute();
+      result.current.dismissMissed();
+    });
+    expect(addMinute).toHaveBeenCalled();
+    expect(dismissMissed).toHaveBeenCalled();
+  });
+});
+
+describe('minute-left announcement', () => {
+  it('announces once for a timer longer than 2 minutes and again after a reset', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    const text = () => screen.getByTestId('live-announcer').textContent;
+    act(() => result.current.start({ label: null, durationSeconds: 180 }));
+    act(() => h.scheduler.advance(110_000)); // 70 s left
+    expect(text()).toBe('3 min, started');
+    act(() => h.scheduler.advance(10_000)); // 60 s left
+    expect(text()).toBe('1 minute left');
+    act(() => result.current.pause());
+    act(() => result.current.reset()); // full length again
+    act(() => result.current.resume());
+    act(() => h.scheduler.advance(125_000));
+    expect(text()).toBe('1 minute left');
+  });
+
+  it('stays quiet for a 2 minute timer, while paused, and after the alarm', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    const text = () => screen.getByTestId('live-announcer').textContent;
+    act(() => result.current.start({ label: null, durationSeconds: 120 }));
+    act(() => h.scheduler.advance(70_000));
+    expect(text()).toBe('2 min, started');
+    act(() => result.current.stop());
+
+    act(() => result.current.start({ label: null, durationSeconds: 180 }));
+    act(() => h.scheduler.advance(125_000));
+    act(() => result.current.pause());
+    expect(text()).toBe('Paused'); // the minute-left message was replaced by Paused
+    act(() => h.scheduler.advance(180_000));
+    act(() => result.current.resume());
+    act(() => h.scheduler.advance(60_000)); // ringing
+    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    act(() => result.current.addMinute());
+    act(() => h.scheduler.advance(10_000));
+    expect(text()).toBe('Resumed'); // no minute-left message after resume or +1 min
+  });
+});
+
+describe('useRecents', () => {
+  it('lists, restarts by index (no-op out of range) and removes', () => {
+    const h = createHarness();
+    h.services.recents.add({ label: 'tea', durationSeconds: 240 });
+    const { result } = renderHook(() => ({ recents: useRecents(), timer: useTimer() }), {
+      wrapper: h.Wrapper,
+    });
+    expect(result.current.recents.items).toHaveLength(1);
+    act(() => result.current.recents.restart(3));
+    expect(result.current.timer.state.status).toBe('idle');
+    act(() => result.current.recents.restart(0));
+    expect(result.current.timer.state).toMatchObject({
+      status: 'running',
+      timer: { label: 'tea', durationSeconds: 240 },
+    });
+    const id = result.current.recents.items[0]?.id ?? '';
+    act(() => result.current.recents.remove(id));
+    expect(result.current.recents.items).toHaveLength(0);
+  });
+});
+
+describe('useSettings', () => {
+  it('returns and updates settings', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useSettings(), { wrapper: h.Wrapper });
+    expect(result.current.settings.volume).toBe(70);
+    act(() => result.current.update({ volume: 20 }));
+    expect(result.current.settings.volume).toBe(20);
+  });
+});
+
+describe('AppServicesProvider', () => {
+  it('keeps one value while services stay the same', () => {
+    const h = createHarness();
+    const seen: unknown[] = [];
+    function Probe() {
+      seen.push(useServices());
+      return null;
+    }
+    const { rerender } = render(
+      <AppServicesProvider services={h.services}>
+        <Probe />
+      </AppServicesProvider>,
+    );
+    rerender(
+      <AppServicesProvider services={h.services}>
+        <Probe />
+      </AppServicesProvider>,
+    );
+    expect(new Set(seen).size).toBe(1);
+  });
+});

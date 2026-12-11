@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { applyTheme, resolveTheme, type ResolvedTheme, type ThemeSetting } from './theme';
+import type { ThemeSetting } from '../settings/settingsStore';
+import { applyTheme, resolveTheme, type ResolvedTheme } from './theme';
 
 const QUERY = '(prefers-color-scheme: dark)';
 
