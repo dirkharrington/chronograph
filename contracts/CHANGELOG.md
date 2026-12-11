@@ -1,5 +1,18 @@
 # Contract changelog
 
+## 1.9.1 (2026-12-11)
+From the F20b devsecops review (two Lows). Patch, non-breaking, documentation only: no signature, type, testid or
+persisted shape changed; no app code changes (the merged `src/main.tsx` already does what the text now says). Both
+schema files: version number only.
+- `src/main.tsx` composition: the `FramedNotice` href is `new URL(import.meta.env.BASE_URL, window.location.origin).href`
+  (was documented as `window.location.href`, which in a frame is the framer's URL and would carry its query and fragment
+  into the new tab). The origin comes from `location.origin`, never `window.origin` or `self.origin`, which are `"null"`
+  in a sandboxed frame with an opaque origin. Design 3.12.
+- Not contract changes, recorded for context: build base `/` (`CHRONOGRAPH_BASE=/`) is allowed only on a dedicated
+  origin (a custom domain on Chronograph's own repository), never on the account's user site, where a root-scope SW
+  would serve Chronograph's `index.html` for sibling project-site paths (design 6.1, T16; ADR 0005 amended). Enforced by
+  a new `.github/scripts/check-base.sh` step in D7; D2 is unchanged apart from a note that it can't check this.
+
 ## 1.9.0 (2026-12-11)
 User decision Q2 (2026-12-11): hosting on GitHub Pages (ADR 0005). Pages can't send `frame-ancestors` or
 `X-Frame-Options`, so the app guards against framing itself (T8, ASVS 14.4.7). Minor and non-breaking: one pure
