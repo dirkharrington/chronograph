@@ -3,7 +3,8 @@
   --color-bg: #f4f5f0;
   --color-surface: #ffffff;
   --color-surface-glass: rgb(255 255 255 / 0.72);
-  --color-border: #d5d9cf;
+  --color-border: #7a8270;
+  --color-divider: #d5d9cf;
   --color-text: #1b1f17;
   --color-text-muted: #545b4e;
   --color-text-on-photo: #ffffff;
@@ -26,6 +27,8 @@
   --space-7: 48px;
   --space-8: 64px;
 
+  /* Breakpoints live in src/theme/breakpoints.ts (MEDIA), not here: custom properties don't work inside @media. CSS
+     copies a MEDIA string verbatim (design 7.1). */
   --target-min: 44px;
   --bar-height: 56px;
   --card-min: 160px;
@@ -66,7 +69,8 @@
     --color-bg: #111410;
     --color-surface: #1a1e18;
     --color-surface-glass: rgb(22 26 20 / 0.72);
-    --color-border: #2e352b;
+    --color-border: #6e7866;
+    --color-divider: #2e352b;
     --color-text: #eef1ea;
     --color-text-muted: #a9b1a2;
     --color-text-on-photo: #ffffff;
@@ -84,7 +88,8 @@
   --color-bg: #111410;
   --color-surface: #1a1e18;
   --color-surface-glass: rgb(22 26 20 / 0.72);
-  --color-border: #2e352b;
+  --color-border: #6e7866;
+  --color-divider: #2e352b;
   --color-text: #eef1ea;
   --color-text-muted: #a9b1a2;
   --color-text-on-photo: #ffffff;
