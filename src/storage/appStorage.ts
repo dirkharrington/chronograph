@@ -2,6 +2,10 @@ import type { KeyValueBackend, StorageEventSource } from '../platform/types';
 
 export type StorageStatus = 'ok' | 'unavailable';
 
+/**
+ * Invariant in T (`encode` is function-typed), so every AppStorage method that takes a key is generic in T; never widen a
+ * parameter to PersistedKey<unknown>.
+ */
 export interface PersistedKey<T> {
   readonly key: 'chronograph.settings' | 'chronograph.recents' | 'chronograph.active';
   readonly currentVersion: number;
@@ -13,39 +17,85 @@ export interface PersistedKey<T> {
   readonly fallback: T;
 }
 
+/**
+ * Behaviour table: design doc 3.11. In short: any backend failure switches to in-memory mode for the session (the map keeps
+ * the last-known raw value of each key); write and remove are gated lazily on the value currently stored; forceRemove is
+ * not; encode errors drop the write; throwing listeners are isolated.
+ */
 export interface AppStorage {
   readonly status: StorageStatus;
-  /** Never throws. Oversize (> 65_536 chars), unparsable, invalid -> fallback. Newer version -> fallback and key is write-protected. */
+  /** Never throws. Oversize (> 65_536 chars), unparsable, invalid or newer version -> fallback. */
   read<T>(key: PersistedKey<T>): T;
-  /** Never throws. On failure switches to in-memory mode and status becomes 'unavailable'. Skips write-protected keys. */
+  /** Never throws. No-op when the lazy version gate finds a newer version. Encode/stringify errors drop the write. */
   write<T>(key: PersistedKey<T>, value: T): void;
-  remove(key: PersistedKey<unknown>): void;
-  /** Another tab changed the key; delivers the decoded value (fallback if removed or invalid). */
+  /** Never throws. No-op when the lazy version gate finds a newer version. Generic: PersistedKey<T> is invariant in T. */
+  remove<T>(key: PersistedKey<T>): void;
+  /** Never throws. Removes without the version gate. Only for the explicit "Reset saved data" action. */
+  forceRemove<T>(key: PersistedKey<T>): void;
+  /** Another tab changed the key; delivers the decoded value (fallback if removed, invalid or newer). */
   onExternalChange<T>(key: PersistedKey<T>, listener: (value: T) => void): () => void;
   subscribeStatus(listener: () => void): () => void;
 }
 
 const MAX_STORED_LENGTH = 65_536;
 const PROBE_KEY = 'chronograph.probe';
+const KEY_NAMES: ReadonlySet<string> = new Set([
+  'chronograph.settings',
+  'chronograph.recents',
+  'chronograph.active',
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The parsed payload and its integer version, or null for oversize, unparsable or version-less text. */
+function parseEnvelope(raw: string): { payload: Record<string, unknown>; version: number } | null {
+  if (raw.length > MAX_STORED_LENGTH) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const version = parsed['version'];
+  return typeof version === 'number' && Number.isInteger(version)
+    ? { payload: parsed, version }
+    : null;
+}
+
+interface ExternalListener {
+  readonly name: string;
+  readonly deliver: (raw: string | null) => void;
 }
 
 export function createAppStorage(deps: {
   getBackend: () => KeyValueBackend | null; // may throw SecurityError; caught
   events: StorageEventSource;
 }): AppStorage {
-  const memory = new Map<string, string>();
-  const protectedKeys = new Set<string>();
+  /** Last-known raw value of each key; in memory mode this map is the store. Absent = removed, cleared, oversize or never seen. */
+  const known = new Map<string, string>();
   const statusListeners = new Set<() => void>();
+  const externalListeners = new Set<ExternalListener>();
   let backend: KeyValueBackend | null = null;
   let status: StorageStatus = 'ok';
+
+  function remember(name: string, raw: string | null): void {
+    if (raw === null || raw.length > MAX_STORED_LENGTH) known.delete(name);
+    else known.set(name, raw);
+  }
 
   function fallToMemory(): void {
     backend = null;
     status = 'unavailable';
-    for (const listener of [...statusListeners]) listener();
+    for (const listener of [...statusListeners]) {
+      try {
+        listener();
+      } catch {
+        // a throwing listener must not affect the others or the adapter
+      }
+    }
   }
 
   try {
@@ -62,46 +112,71 @@ export function createAppStorage(deps: {
   }
 
   function getRaw(name: string): string | null {
-    if (backend === null) return memory.get(name) ?? null;
-    try {
-      return backend.getItem(name);
-    } catch {
-      fallToMemory();
-      return null;
+    if (backend !== null) {
+      try {
+        const raw = backend.getItem(name);
+        remember(name, raw);
+        return raw;
+      } catch {
+        fallToMemory();
+      }
     }
+    return known.get(name) ?? null;
   }
 
   function decodeRaw<T>(key: PersistedKey<T>, raw: string | null): T {
-    if (raw === null) {
-      protectedKeys.delete(key.key);
-      return key.fallback;
-    }
-    if (raw.length > MAX_STORED_LENGTH) return key.fallback;
-    let parsed: unknown;
+    if (raw === null) return key.fallback;
+    const envelope = parseEnvelope(raw);
+    if (envelope === null || envelope.version > key.currentVersion) return key.fallback;
+    let value: unknown = envelope.payload;
     try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return key.fallback;
-    }
-    if (!isRecord(parsed) || !Number.isInteger(parsed['version'])) return key.fallback;
-    let version = parsed['version'] as number;
-    if (version > key.currentVersion) {
-      protectedKeys.add(key.key);
-      return key.fallback;
-    }
-    protectedKeys.delete(key.key);
-    let value: unknown = parsed;
-    try {
-      while (version < key.currentVersion) {
+      for (let version = envelope.version; version < key.currentVersion; version += 1) {
         const migrate = key.migrations[version];
         if (migrate === undefined) return key.fallback;
         value = migrate(value);
-        version += 1;
       }
+      return key.decode(value) ?? key.fallback;
     } catch {
       return key.fallback;
     }
-    return key.decode(value) ?? key.fallback;
+  }
+
+  /** Lazy gate: a newer app version owns the key if the value stored right now says so. */
+  function ownedByNewerVersion<T>(key: PersistedKey<T>): boolean {
+    const raw = getRaw(key.key);
+    const envelope = raw === null ? null : parseEnvelope(raw);
+    return envelope !== null && envelope.version > key.currentVersion;
+  }
+
+  function removeFromStore(name: string): void {
+    if (backend !== null) {
+      try {
+        backend.removeItem(name);
+      } catch {
+        fallToMemory();
+      }
+    }
+    known.delete(name);
+  }
+
+  deps.events.onStorage((changedKey, newValue) => {
+    if (changedKey === null) {
+      known.clear();
+      for (const entry of [...externalListeners]) notify(entry, null);
+    } else if (KEY_NAMES.has(changedKey)) {
+      remember(changedKey, newValue);
+      for (const entry of [...externalListeners]) {
+        if (entry.name === changedKey) notify(entry, newValue);
+      }
+    }
+  });
+
+  function notify(entry: ExternalListener, raw: string | null): void {
+    try {
+      entry.deliver(raw);
+    } catch {
+      // a throwing listener must not affect the others or the adapter
+    }
   }
 
   return {
@@ -112,36 +187,40 @@ export function createAppStorage(deps: {
       return decodeRaw(key, getRaw(key.key));
     },
     write(key, value) {
-      if (protectedKeys.has(key.key)) return;
-      const text = JSON.stringify(key.encode(value));
+      let text: string | undefined;
+      try {
+        text = JSON.stringify(key.encode(value));
+      } catch {
+        return; // a programming error, not a storage failure: nothing stored, status unchanged
+      }
+      if (typeof text !== 'string' || ownedByNewerVersion(key)) return;
       if (backend !== null) {
         try {
           backend.setItem(key.key, text);
-          return;
         } catch {
           fallToMemory();
         }
       }
-      memory.set(key.key, text);
+      remember(key.key, text);
     },
     remove(key) {
-      if (protectedKeys.has(key.key)) return;
-      memory.delete(key.key);
-      if (backend === null) return;
-      try {
-        backend.removeItem(key.key);
-      } catch {
-        fallToMemory();
-      }
+      if (ownedByNewerVersion(key)) return;
+      removeFromStore(key.key);
+    },
+    forceRemove(key) {
+      removeFromStore(key.key);
     },
     onExternalChange(key, listener) {
-      return deps.events.onStorage((changedKey, newValue) => {
-        if (changedKey === null) {
-          listener(decodeRaw(key, null));
-        } else if (changedKey === key.key) {
-          listener(decodeRaw(key, newValue));
-        }
-      });
+      const entry: ExternalListener = {
+        name: key.key,
+        deliver: (raw) => {
+          listener(decodeRaw(key, raw));
+        },
+      };
+      externalListeners.add(entry);
+      return () => {
+        externalListeners.delete(entry);
+      };
     },
     subscribeStatus(listener) {
       statusListeners.add(listener);

@@ -1,3 +1,5 @@
+import { toDisplayLabel } from '../domain/duration';
+
 /** Structurally identical to `Scheduler` in src/platform/types.ts (contracts/modules.md). */
 interface Scheduler {
   setTimeout(callback: () => void, ms: number): number;
@@ -39,7 +41,8 @@ export function createTitleFlasher(deps: {
   return {
     start(label) {
       cancel();
-      alertTitle = label === null ? "Time's up" : `Time's up: ${label}`;
+      const safe = toDisplayLabel(label);
+      alertTitle = safe === null ? "Time's up" : `Time's up: ${safe}`;
       showingAlert = true;
       doc.title = alertTitle;
       handle = scheduler.setTimeout(tick, FLASH_INTERVAL_MS);
