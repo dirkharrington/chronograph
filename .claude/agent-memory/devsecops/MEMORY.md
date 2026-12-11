@@ -11,4 +11,5 @@
 - [Recents UI review](recents_ui_review.md) — F16 BLOCK at a376672 (bidi literal), PASS WITH NOTES at 912b8eb
 - [Settings dialog review](settings_dialog_review.md) — F17 PASS WITH NOTES; safeHref probe results, store validation, hostile-scheme test gap
 - [Breakpoint scanner review](breakpoint_scanner_review.md) — F10c tokens-usage rules 1-6: non-evasive gaps (numeric style, range syntax, @MEDIA case, vw/ch), probe harness
+- [F20 PWA + CSP review](f20_pwa_csp_review.md) — d238378 PASS WITH NOTES; lockfile/audit evidence, two-tab probe, Pages carry-overs
 - [App assembly review](app_assembly_review.md) — F19 319eab5 + 37914d3 PASS WITH NOTES; unlock retry and idle-only toast fixed; F20 needRefresh checks
