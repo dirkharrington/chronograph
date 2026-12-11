@@ -354,33 +354,35 @@ describe('index scan cannot be dodged locally', () => {
     });
   });
 
-  it('ignores inherited GIT_* variables: the real index is untouched', () => {
-    const realDir = git(ROOT, ['rev-parse', '--absolute-git-dir']).toString().trim();
-    const realIndex = git(ROOT, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
-      .toString()
-      .trim();
-    const digest = () => createHash('sha256').update(readFileSync(realIndex)).digest('hex');
-    const before = digest();
-    const saved = { dir: process.env.GIT_DIR, index: process.env.GIT_INDEX_FILE };
-    process.env.GIT_DIR = realDir;
-    process.env.GIT_INDEX_FILE = realIndex;
-    try {
-      withTempRepo({ 'a.ts': dirty }, (root) => {
-        expect(scanIndex(root)).toEqual(['a.ts (index):1']);
-        expect(gitEnv().GIT_DIR).toBeUndefined();
-        expect(gitEnv().GIT_INDEX_FILE).toBeUndefined();
-        expect(gitEnv().GIT_CONFIG_NOSYSTEM).toBe('1');
-      });
-    } finally {
-      for (const [k, v] of [
-        ['GIT_DIR', saved.dir],
-        ['GIT_INDEX_FILE', saved.index],
-      ] as const) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
+  it('ignores inherited GIT_* variables: a decoy repo index is untouched', () => {
+    // GIT_DIR and GIT_INDEX_FILE point at a second throwaway repo, never the real one, so a regressed
+    // filter cannot damage the real index.
+    withTempRepo({ 'decoy.txt': Buffer.from('decoy\n') }, (decoy) => {
+      const decoyDir = join(decoy, '.git');
+      const decoyIndex = join(decoyDir, 'index');
+      const digest = () => createHash('sha256').update(readFileSync(decoyIndex)).digest('hex');
+      const before = digest();
+      const saved = { dir: process.env.GIT_DIR, index: process.env.GIT_INDEX_FILE };
+      process.env.GIT_DIR = decoyDir;
+      process.env.GIT_INDEX_FILE = decoyIndex;
+      try {
+        withTempRepo({ 'a.ts': dirty }, (root) => {
+          expect(scanIndex(root)).toEqual(['a.ts (index):1']);
+          expect(gitEnv().GIT_DIR).toBeUndefined();
+          expect(gitEnv().GIT_INDEX_FILE).toBeUndefined();
+          expect(gitEnv().GIT_CONFIG_NOSYSTEM).toBe('1');
+        });
+      } finally {
+        for (const [k, v] of [
+          ['GIT_DIR', saved.dir],
+          ['GIT_INDEX_FILE', saved.index],
+        ] as const) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
       }
-    }
-    expect(digest()).toBe(before);
+      expect(digest()).toBe(before);
+    });
   });
 
   it('reads identical blobs once and skips non-blob entries cleanly', () => {
