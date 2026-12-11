@@ -1,4 +1,4 @@
-import { findSound, type AssetManifest } from '../assets/assets';
+import { findSound, type AssetManifest, type SoundAsset } from '../assets/assets';
 import { renderSynth, type CreateOfflineContext, type SynthRecipe } from './synth';
 
 export type { OfflineAudioContextLike, SynthRecipe } from './synth';
@@ -23,9 +23,12 @@ export interface AudioService {
   subscribe(listener: () => void): () => void;
   /** Call from a user gesture. Creates/resumes the context, plays a silent buffer, starts any pending loop. */
   unlock(): Promise<void>;
-  /** Plays once (no gap/loop), cancelling any earlier preview. Never interrupts a ringing loop. */
+  /** Plays once (no gap/loop), cancelling any earlier preview. Never interrupts a ringing loop. No fallback. */
   preview(soundId: string, volume: number): Promise<void>;
-  /** Loops sound + loopGapMs until stop(). If locked, remembered and started on unlock(). */
+  /**
+   * Loops sound + loopGapMs until stop(). If locked, remembered and started on unlock(). If the sound is unknown or its
+   * file fails to fetch or decode, loops manifest.defaults.soundId instead (same volume, its own loopGapMs). Never rejects.
+   */
   startLoop(soundId: string, volume: number): Promise<void>;
   setVolume(volume: number): void; // 0..100, applies to the playing loop/preview
   stop(): void; // stops loop, preview and any pending loop
@@ -84,11 +87,11 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     if (source.kind === 'file') {
       work = deps.fetchSound(source.url).then((data) => context.decodeAudioData(data));
     } else if (Object.hasOwn(recipes, source.recipe)) {
-      work = renderSynth(
-        recipes[source.recipe] as SynthRecipe,
-        deps.createOfflineContext,
-        context.sampleRate,
-      );
+      const recipe = recipes[source.recipe] as SynthRecipe;
+      // createOfflineContext or recipe.render can throw synchronously; that must become a failed load.
+      work = new Promise<AudioBuffer>((resolve) => {
+        resolve(renderSynth(recipe, deps.createOfflineContext, context.sampleRate));
+      });
     } else {
       return Promise.resolve(null);
     }
@@ -160,11 +163,19 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     const token = loopToken;
     halt(loop);
     loop = null;
-    const sound = findSound(manifest, soundId);
-    if (sound === undefined) return;
-    const buffer = await getBuffer(soundId, context);
-    if (buffer === null || token !== loopToken) return;
-    const looped = getLoopBuffer(soundId, sound.loopGapMs, buffer, context);
+    // The alarm must not be silent because one sound is bad: fall back to the default (a synth sound).
+    let playId = soundId;
+    let buffer = await getBuffer(soundId, context);
+    if (token !== loopToken) return;
+    if (buffer === null && soundId !== manifest.defaults.soundId) {
+      playId = manifest.defaults.soundId;
+      buffer = await getBuffer(playId, context);
+      if (token !== loopToken) return;
+    }
+    if (buffer === null) return;
+    // A buffer exists only for a sound the manifest lists.
+    const { loopGapMs } = findSound(manifest, playId) as SoundAsset;
+    const looped = getLoopBuffer(playId, loopGapMs, buffer, context);
     loop = play(context, looped, volumeToGain(vol), true);
   }
 

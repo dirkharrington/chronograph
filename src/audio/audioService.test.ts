@@ -262,26 +262,120 @@ describe('startLoop', () => {
     expect(second?.stopped).toBe(false);
   });
 
-  it('does nothing for an unknown sound or a recipe that does not exist', async () => {
-    const { service, ctx } = setup();
+  it('falls back to the default sound for an unknown id or a missing recipe', async () => {
+    const { service, ctx, fetchSound } = setup();
     await service.unlock();
     await service.startLoop('nope', 70);
     await service.startLoop('ghost', 70);
-    expect(playing(ctx)).toHaveLength(0);
+    const [a, b] = playing(ctx);
+    expect(a?.loop).toBe(true);
+    expect(a?.buffer?.length).toBe(500 + 800); // chime with its own gap, not ghost's 0
+    expect(b?.buffer?.length).toBe(500 + 800);
+    expect(a?.stopped).toBe(true);
+    expect(fetchSound).not.toHaveBeenCalled();
     expect(service.getStatus()).toBe('ready');
   });
 
-  it('does nothing when the file fails to load, and retries next time', async () => {
+  it('falls back at the same volume when fetchSound rejects, and retries the file next time', async () => {
     let calls = 0;
-    const { service, ctx } = setup({
+    const { service, ctx, fetchSound } = setup({
       fetchSound: () =>
         ++calls === 1 ? Promise.reject(new Error('offline')) : Promise.resolve(new ArrayBuffer(10)),
     });
     await service.unlock();
-    await service.startLoop('glass', 70);
-    expect(playing(ctx)).toHaveLength(0);
-    await service.startLoop('glass', 70);
+    await service.startLoop('glass', 100);
+    const [fallback] = playing(ctx);
+    expect(fallback?.loop).toBe(true);
+    expect(fallback?.buffer?.length).toBe(1300);
+    expect(ctx.gains[1]?.gain.value).toBe(1);
+    await service.startLoop('glass', 100);
+    expect(fetchSound).toHaveBeenCalledTimes(2);
+    expect(playing(ctx)[1]?.buffer?.length).toBe(10 + 700);
+  });
+
+  it('falls back when decodeAudioData rejects', async () => {
+    const { service, ctx } = setup();
+    ctx.decodeAudioData = () => Promise.reject(new Error('bad data'));
+    await service.unlock();
+    await service.startLoop('glass', 50);
     expect(playing(ctx)).toHaveLength(1);
+    expect(playing(ctx)[0]?.buffer?.length).toBe(1300);
+    expect(ctx.gains[1]?.gain.value).toBe(0.25);
+  });
+
+  it('starts the fallback when unlock() runs a remembered loop of a failing file', async () => {
+    const { service, ctx } = setup({ fetchSound: () => Promise.reject(new Error('offline')) });
+    await service.startLoop('glass', 70);
+    expect(ctx.sources).toHaveLength(0);
+    await service.unlock();
+    expect(playing(ctx)).toHaveLength(1);
+    expect(playing(ctx)[0]?.buffer?.length).toBe(1300);
+  });
+
+  it('plays nothing and does not reject when the default also fails to render', async () => {
+    const { service, ctx, offline } = setup({
+      fetchSound: () => Promise.reject(new Error('offline')),
+    });
+    offline.mockImplementation(() => {
+      throw new Error('render failed');
+    });
+    await service.unlock();
+    await expect(service.startLoop('glass', 70)).resolves.toBeUndefined();
+    await expect(service.startLoop('chime', 70)).resolves.toBeUndefined();
+    expect(playing(ctx)).toHaveLength(0);
+    expect(service.getStatus()).toBe('ready');
+  });
+
+  it('starts nothing when stop() comes before the file rejects', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const { service, ctx } = setup({
+      fetchSound: () => new Promise<ArrayBuffer>((_, r) => (fail = r)),
+    });
+    await service.unlock();
+    const started = service.startLoop('glass', 70);
+    service.stop();
+    fail(new Error('offline'));
+    await started;
+    expect(playing(ctx)).toHaveLength(0);
+  });
+
+  it('starts nothing when stop() comes while the default is still rendering', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    let finish: (b: AudioBuffer) => void = () => undefined;
+    const { service, ctx, offline } = setup({
+      fetchSound: () => new Promise<ArrayBuffer>((_, r) => (fail = r)),
+    });
+    offline.mockImplementationOnce((_frames: number, rate: number) => ({
+      sampleRate: rate,
+      destination: {} as AudioNode,
+      createOscillator: vi.fn(),
+      createGain: vi.fn(),
+      startRendering: () => new Promise<AudioBuffer>((r) => (finish = r)),
+    }));
+    await service.unlock();
+    const started = service.startLoop('glass', 70);
+    fail(new Error('offline'));
+    await vi.waitFor(() => {
+      expect(offline).toHaveBeenCalled();
+    });
+    service.stop();
+    finish(new FakeBuffer(1, 500, 1000) as unknown as AudioBuffer);
+    await started;
+    expect(playing(ctx)).toHaveLength(0);
+  });
+
+  it('plays only the second of two starts when the first rejects late', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const { service, ctx } = setup({
+      fetchSound: () => new Promise<ArrayBuffer>((_, r) => (fail = r)),
+    });
+    await service.unlock();
+    const first = service.startLoop('glass', 70);
+    await service.startLoop('chime', 70);
+    fail(new Error('offline'));
+    await first;
+    expect(playing(ctx)).toHaveLength(1);
+    expect(playing(ctx)[0]?.stopped).toBe(false);
   });
 
   it('drops a loop whose sound finished loading after stop()', async () => {
@@ -350,10 +444,11 @@ describe('preview', () => {
     expect(second?.stopped).toBe(false);
   });
 
-  it('does nothing for an unknown sound', async () => {
-    const { service, ctx } = setup();
+  it('does nothing for an unknown sound or a failing file (no fallback)', async () => {
+    const { service, ctx } = setup({ fetchSound: () => Promise.reject(new Error('offline')) });
     await service.unlock();
     await service.preview('nope', 70);
+    await expect(service.preview('glass', 70)).resolves.toBeUndefined();
     expect(playing(ctx)).toHaveLength(0);
   });
 
