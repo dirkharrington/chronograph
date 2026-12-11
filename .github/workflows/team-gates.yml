@@ -6,6 +6,7 @@
 #   .github/team/contract_lint.py is not installed either.
 # - Semgrep uses explicit registry rulesets with metrics off instead of `--config auto`, which
 #   refuses to run unless metrics (repo metadata) are sent to Semgrep.
+# - A second semgrep step runs the Trojan Source (bidi) rule over every tracked file, tests/ included.
 #
 # Pins (verified 2026-12-10):
 # - actions/checkout: commit SHA for tag v7.0.1 (git ls-remote + gh api).
@@ -44,6 +45,38 @@ jobs:
           pipx run semgrep==1.189.0 scan --metrics=off --error
           --config p/javascript --config p/typescript --config p/react
           --config p/secrets --config p/github-actions
+
+      # Trojan Source (CWE-94, ASVS V10.2 / V14.2). The rulesets above do not include the bidi rule,
+      # and semgrep's built-in ignore list skips tests/ directories, where literal bidi characters
+      # have twice reached review (F3b, F12). Every tracked file is passed as an explicit target,
+      # which that ignore list never filters. A canary under tests/, written through a printf
+      # escape at run time (the repo never holds a literal bidi character), proves the rule still
+      # fires on a tests/ path; the step fails unless the canary is the only finding.
+      - name: SAST, Trojan Source (bidi characters in every tracked file, tests/ included)
+        shell: bash
+        env:
+          BIDI_RULE: r/generic.unicode.security.bidi.contains-bidirectional-characters
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/bidi.json"
+          canary=tests/__bidi_canary__.ts
+          if [ -e "$canary" ]; then echo "::error::$canary already exists"; exit 1; fi
+          printf 'export const canary = "a\xe2\x80\xaeb";\n' > "$canary"
+          trap 'rm -f "$canary"' EXIT
+          files=()
+          while IFS= read -r -d '' f; do files+=("$f"); done \
+            < <(git ls-files -z --cached --others --exclude-standard)
+          status=0
+          pipx run semgrep==1.189.0 scan --metrics=off --error --config "$BIDI_RULE" \
+            --json-output="$report" -- "${files[@]}" || status=$?
+          found="$(jq -r '.results[] | "\(.path):\(.start.line)"' "$report")"
+          scanned="$(jq '.paths.scanned | length' "$report")"
+          echo "bidi scan: semgrep exit $status, $scanned files scanned, findings: ${found:-none}"
+          if [ "$status" -ne 1 ] || [ "$found" != "$canary:1" ]; then
+            echo "::error::The bidi scan must report only the canary ($canary:1). Replace any literal bidi character with an escape such as \\u202E."
+            exit 1
+          fi
+          echo "bidi scan: canary detected; no bidi characters in tracked files."
 
       - name: Secrets, dependency and misconfiguration scan (fails on High/Critical)
         run: |
