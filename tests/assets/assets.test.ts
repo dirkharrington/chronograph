@@ -249,7 +249,12 @@ describe('enforcement against fixtures', () => {
     ['rule 1: source host not approved', 'manifest-source-host.json', 'sourceUrl'],
     ['rule 1: extra property', 'manifest-extra-property.json', 'volume'],
     ['rule 1: synth sound that is not original', 'manifest-synth-third-party.json', 'origin'],
-    ['rule 1: sound host removed', 'manifest-sound-host-removed.json', 'sourceUrl'],
+    ['rule 1: third-party file sound', 'manifest-sound-third-party.json', 'origin'],
+    [
+      'rule 1: file sound with a sourceUrl',
+      'manifest-sound-source-url.json',
+      'matches a forbidden schema',
+    ],
     ['rule 1: too few sounds', 'manifest-too-few-sounds.json', 'minItems'],
     ['rule 1: photo over the byte budget', 'manifest-bytes-too-big.json', 'bytes'],
     [
@@ -350,11 +355,31 @@ describe('enforcement against fixtures', () => {
 
   it('rule 8 reports every file sound in the good fixture', () => {
     const errors = shippedSoundErrors(goodManifest as Doc);
-    expect(errors).toContain('sound glass must be kind synth');
-    expect(errors).toContain('sound bong must be kind synth');
-    expect(errors).toContain('sound glass must have origin original');
-    expect(errors).toContain('sound bong must have origin original');
-    expect(errors).toHaveLength(4);
+    expect(errors).toEqual(['sound glass must be kind synth', 'sound bong must be kind synth']);
+  });
+
+  it('rule 8 reports a sound whose origin is not original', () => {
+    const errors = shippedSoundErrors({
+      sounds: [{ id: 'x', kind: 'synth', origin: 'third-party' }],
+    });
+    expect(errors).toEqual(['sound x must have origin original']);
+  });
+
+  it('only the two third-party sound fixtures carry a third-party sound or a sound sourceUrl', () => {
+    const allowed = [
+      'manifest-sound-third-party.json',
+      'manifest-synth-third-party.json',
+      'manifest-sound-source-url.json',
+    ];
+    const offending = (m: unknown): boolean =>
+      (m as { sounds: { origin?: string; sourceUrl?: string }[] }).sounds.some(
+        (s) => s.origin === 'third-party' || s.sourceUrl !== undefined,
+      );
+    expect(offending(goodManifest)).toBe(false);
+    const bad = readdirSync(join(FIXTURES, 'bad')).filter((f) => /^manifest-.*\.json$/.test(f));
+    expect(bad.filter((f) => offending(readJson(join(FIXTURES, 'bad', f)))).sort()).toEqual(
+      allowed.sort(),
+    );
   });
 
   it('flags duplicate rows and backticked ids parse', () => {
