@@ -1,4 +1,5 @@
-import { applyTheme, resolveTheme, type ResolvedTheme, type ThemeSetting } from './theme';
+import type { ThemeSetting } from '../settings/settingsStore';
+import { applyTheme, resolveTheme, type ResolvedTheme } from './theme';
 
 const SETTINGS_KEY = 'chronograph.settings';
 const MAX_STORED_LENGTH = 65_536;

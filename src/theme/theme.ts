@@ -1,5 +1,5 @@
-/** Mirrors `ThemeSetting` in src/settings/settingsStore.ts (contracts/modules.md); the types are structurally identical. */
-export type ThemeSetting = 'light' | 'dark' | 'system';
+import type { ThemeSetting } from '../settings/settingsStore';
+
 export type ResolvedTheme = 'light' | 'dark';
 
 export function resolveTheme(setting: ThemeSetting, prefersDark: boolean): ResolvedTheme {

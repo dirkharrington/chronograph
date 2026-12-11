@@ -1,0 +1,63 @@
+/* eslint-disable @typescript-eslint/unbound-method -- store and controller methods are closures that never use `this`; useSyncExternalStore needs the stable references */
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import type { AssetManifest } from '../assets/assets';
+import type { AudioService } from '../audio/audioService';
+import type { Notifier } from '../alerts/notifier';
+import {
+  createAnnouncer,
+  useMinuteLeftAnnouncement,
+} from '../components/LiveAnnouncer/announcer';
+import { LiveAnnouncer } from '../components/LiveAnnouncer/LiveAnnouncer';
+import type { Clock, Scheduler, VisibilitySource } from '../platform/types';
+import type { RecentsStore } from '../recents/recentsStore';
+import type { SettingsStore } from '../settings/settingsStore';
+import type { AppStorage } from '../storage/appStorage';
+import type { TimerController } from '../timer/timerController';
+
+export interface AppServices {
+  readonly clock: Clock;
+  readonly scheduler: Scheduler;
+  readonly visibility: VisibilitySource;
+  readonly storage: AppStorage;
+  readonly manifest: AssetManifest;
+  readonly settings: SettingsStore;
+  readonly recents: RecentsStore;
+  readonly timer: TimerController;
+  readonly audio: AudioService;
+  readonly notifier: Notifier;
+  readonly announce: (message: string) => void; // writes to the polite live region
+}
+
+const ServicesContext = createContext<AppServices | null>(null);
+
+/**
+ * Provides the services and owns the live region: `announce` seen through `useServices()` writes to the
+ * `LiveAnnouncer` rendered here, whatever `services.announce` was.
+ */
+export function AppServicesProvider(props: {
+  services: AppServices;
+  children: ReactNode;
+}): React.JSX.Element {
+  const { services, children } = props;
+  const [announcer] = useState(createAnnouncer);
+  const value = useMemo<AppServices>(
+    () => ({ ...services, announce: announcer.announce }),
+    [services, announcer],
+  );
+  useMinuteLeftAnnouncement(services.timer, announcer.announce);
+  return (
+    <ServicesContext value={value}>
+      {children}
+      <LiveAnnouncer announcer={announcer} />
+    </ServicesContext>
+  );
+}
+
+/** Throws outside the provider: that is a programming error. */
+export function useServices(): AppServices {
+  const services = useContext(ServicesContext);
+  if (services === null) throw new Error('useServices must be used inside AppServicesProvider');
+  return services;
+}
+
+export { createBrowserServices } from './createBrowserServices';
