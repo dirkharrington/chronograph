@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLayout } from '../../theme/breakpoints';
 import { useRecents } from '../../recents/useRecents';
 import { PresetChips } from './PresetChips';
 import { RecentsGrid } from './RecentsGrid';
 import { RecentsSheet } from './RecentsSheet';
-import { usePhoneLayout } from './usePhoneLayout';
 import styles from './Recents.module.css';
 
 /** Heading `Recent`, then: empty -> PresetChips + hint; phone -> RecentsSheet around the grid; otherwise the grid. */
 export function RecentsArea() {
   const { items } = useRecents();
-  const phone = usePhoneLayout();
+  const phone = useLayout() === 'phone';
   const [open, setOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // The heading element can be replaced by the re-render that follows a delete (sheet -> empty), so focus it afterwards.

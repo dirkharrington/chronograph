@@ -1,18 +1,16 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createHarness, type Harness } from '../../test/fakes/services';
 import { RecentsArea } from './RecentsArea';
 
+// The layout hook is stubbed; its own tests (src/theme/breakpoints.test.tsx) cover the media-query plumbing.
+const layout = vi.hoisted(() => ({ value: 'desktop' }));
+vi.mock('../../theme/breakpoints', () => ({ useLayout: () => layout.value }));
+
 function setup(phone = false) {
-  const listeners = new Set<() => void>();
-  const mql = {
-    matches: phone,
-    addEventListener: (_: string, l: () => void) => listeners.add(l),
-    removeEventListener: (_: string, l: () => void) => listeners.delete(l),
-  };
-  vi.stubGlobal('matchMedia', () => mql);
+  layout.value = phone ? 'phone' : 'desktop';
   const h = createHarness();
   const view = render(
     <h.Wrapper>
@@ -24,7 +22,7 @@ function setup(phone = false) {
       </main>
     </h.Wrapper>,
   );
-  return { h, mql, listeners, ...view };
+  return { h, ...view };
 }
 
 function seed(h: Harness, specs: [string | null, number][]) {
@@ -33,8 +31,6 @@ function seed(h: Harness, specs: [string | null, number][]) {
       h.services.recents.add({ label, durationSeconds });
   });
 }
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('RecentsArea empty', () => {
   it('shows preset chips and the hint, and a chip starts a timer and moves focus to the timer', async () => {
@@ -59,7 +55,7 @@ describe('RecentsArea empty', () => {
   });
 
   it('tolerates a missing timer section when a chip is used', async () => {
-    vi.stubGlobal('matchMedia', undefined);
+    layout.value = 'desktop';
     const h = createHarness();
     render(
       <h.Wrapper>
@@ -151,29 +147,6 @@ describe('RecentsArea phone sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Recent (1)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete tea, 4 min' }));
     expect(screen.getByRole('heading', { name: 'Recent' })).toHaveFocus();
-  });
-
-  it('follows the breakpoint when it changes and unsubscribes on unmount', () => {
-    const { h, mql, listeners, unmount } = setup(false);
-    seed(h, [['tea', 240]]);
-    expect(screen.queryByRole('button', { name: 'Recent (1)' })).toBeNull();
-    mql.matches = true;
-    act(() => listeners.forEach((l) => l()));
-    expect(screen.getByRole('button', { name: 'Recent (1)' })).toBeInTheDocument();
-    unmount();
-    expect(listeners.size).toBe(0);
-  });
-
-  it('falls back to the list layout without matchMedia', () => {
-    vi.stubGlobal('matchMedia', undefined);
-    const h = createHarness();
-    render(
-      <h.Wrapper>
-        <RecentsArea />
-      </h.Wrapper>,
-    );
-    seed(h, [['tea', 240]]);
-    expect(screen.getByRole('button', { name: 'Restart tea, 4 min' })).toBeInTheDocument();
   });
 });
 

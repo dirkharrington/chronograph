@@ -54,11 +54,17 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr));
+  grid-template-columns: repeat(5, 1fr);
   gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+@media (max-width: 1023.98px) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr));
+  }
 }
 
 .card {
@@ -137,11 +143,13 @@
 
 .sheet {
   padding: var(--space-3);
-  border: var(--border-thin) solid var(--color-border);
+  border: var(--border-thin) solid var(--color-divider);
   border-radius: var(--radius-m);
   background: var(--color-surface);
 }
 
-.sheet .grid {
-  grid-template-columns: repeat(2, 1fr);
+@media (max-width: 639.98px) {
+  .sheet .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
