@@ -1,6 +1,7 @@
 import { applyTheme, resolveTheme, type ResolvedTheme, type ThemeSetting } from './theme';
 
 const SETTINGS_KEY = 'chronograph.settings';
+const MAX_STORED_LENGTH = 65_536;
 
 function isThemeSetting(value: unknown): value is ThemeSetting {
   return value === 'light' || value === 'dark' || value === 'system';
@@ -10,7 +11,7 @@ function isThemeSetting(value: unknown): value is ThemeSetting {
 function readThemeSetting(getItem: (key: string) => string | null): ThemeSetting {
   try {
     const raw = getItem(SETTINGS_KEY);
-    if (raw === null) return 'system';
+    if (raw === null || raw.length > MAX_STORED_LENGTH) return 'system';
     const parsed: unknown = JSON.parse(raw);
     const theme =
       typeof parsed === 'object' && parsed !== null ? (parsed as { theme?: unknown }).theme : null;

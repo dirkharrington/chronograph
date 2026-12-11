@@ -53,6 +53,7 @@ const pairs: readonly (readonly [fg: string, bg: string, min: number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
   ['--color-on-accent', '--color-accent-hover', TEXT],
   ['--color-on-danger', '--color-danger', TEXT],
+  ['--color-danger', '--color-bg', TEXT],
   ['--color-danger', '--color-surface', TEXT],
   ['--color-accent', '--color-bg', NON_TEXT],
   ['--color-focus', '--color-bg', NON_TEXT],

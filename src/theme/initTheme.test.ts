@@ -24,6 +24,13 @@ describe('initTheme', () => {
     expect(keys).toEqual(['chronograph.settings']);
   });
 
+  it('ignores a stored string over 65 536 chars, but reads one at the limit', () => {
+    const json = '{"theme":"dark"}';
+    const padded = (length: number) => json + ' '.repeat(length - json.length);
+    expect(run(() => padded(65_537), false).theme).toBe('light');
+    expect(run(() => padded(65_536), false).theme).toBe('dark');
+  });
+
   it('follows the system when the setting is system', () => {
     expect(run(stored({ theme: 'system' }), true).theme).toBe('dark');
     expect(run(stored({ theme: 'system' }), false).theme).toBe('light');
