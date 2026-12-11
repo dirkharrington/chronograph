@@ -1,7 +1,11 @@
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { resolveBase } from './config/base.ts';
 
-// Design section 8. No 'unsafe-inline', no 'unsafe-eval'. frame-ancestors can't be set from a meta tag; hosting headers carry it.
+const base = resolveBase(process.env);
+
+// Design section 8. No 'unsafe-inline', no 'unsafe-eval'. frame-ancestors can't be set from a meta tag and GitHub Pages
+// can't send headers; the F20b frame guard covers framing (design 8.1).
 const CSP = [
   "default-src 'none'",
   "script-src 'self'",
@@ -36,6 +40,7 @@ function cspMeta(): Plugin {
 }
 
 export default defineConfig({
+  base,
   build: { sourcemap: false, assetsInlineLimit: 0 },
   server: { port: 5173 },
   preview: { port: 4173 },
@@ -45,23 +50,27 @@ export default defineConfig({
       strategies: 'generateSW',
       registerType: 'prompt',
       injectRegister: false,
+      scope: base,
+      includeManifestIcons: false, // the glob already precaches the icons once
       manifest: {
         name: 'Chronograph',
         short_name: 'Chronograph',
         description: 'A timer for the desktop and the phone that keeps working offline.',
         display: 'standalone',
-        start_url: '/',
-        scope: '/',
+        id: base,
+        start_url: base,
+        scope: base,
         theme_color: '#f4f5f0',
         background_color: '#f4f5f0',
         icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/icons/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
         globPatterns: ['**/*.{html,js,css,webp,mp3,woff2,svg,png,ico,webmanifest}'],
+        globIgnores: ['manifest.webmanifest'], // the plugin adds the manifest itself; precache each URL once
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 600_000,
