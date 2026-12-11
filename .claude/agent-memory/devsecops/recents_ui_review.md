@@ -17,4 +17,4 @@ in Recents.test.tsx:76 (see [[scanner-quirks]], 4th bidi recurrence). The app co
   tick, focus falls to body. wantHeadingFocus can stay armed if remove() is a no-op and fire on a later render.
 
 **Why:** Re-review after the bidi fix should only need the escape check plus a diff of anything else that changed.
-**How to apply:** On re-review, confirm `'a‮b'` escape, git grep clean, and diff a376672..new head for other changes.
+**How to apply:** On re-review, confirm `'a\u202Eb'` escape, git grep clean, and diff a376672..new head for other changes.
