@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "timer": {
+    "label": "tea",
+    "durationSeconds": 240
+  },
+  "state": {
+    "status": "exploding"
+  }
+}

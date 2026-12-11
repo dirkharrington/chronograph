@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "timer": {
+    "label": "tea",
+    "durationSeconds": 240
+  },
+  "state": {
+    "status": "ringing",
+    "endedAtMs": 1,
+    "remainingMs": 1
+  }
+}

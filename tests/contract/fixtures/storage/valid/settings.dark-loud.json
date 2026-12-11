@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "soundId": "soft-bell",
+  "volume": 100,
+  "backgroundId": "mountain-lake",
+  "theme": "dark",
+  "notificationsEnabled": true
+}

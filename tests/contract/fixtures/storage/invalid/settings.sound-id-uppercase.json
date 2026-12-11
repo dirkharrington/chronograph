@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "soundId": "Chime",
+  "volume": 70,
+  "backgroundId": "plain",
+  "theme": "system",
+  "notificationsEnabled": false
+}
