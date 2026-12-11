@@ -252,6 +252,17 @@ describe('CountdownBlock', () => {
   });
 });
 
+describe('CountdownBlock focus target', () => {
+  it('is section[aria-labelledby="timer-label"] with tabindex -1 for the CommandBar', () => {
+    render(ui());
+    const section = document.querySelector('section[aria-labelledby="timer-label"]');
+    expect(section).not.toBeNull();
+    expect(section).toHaveAttribute('tabindex', '-1');
+    (section as HTMLElement).focus();
+    expect(section).toHaveFocus();
+  });
+});
+
 describe('ProgressBar', () => {
   it.each([
     [0.5, '50'],
