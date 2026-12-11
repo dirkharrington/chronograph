@@ -18,6 +18,8 @@ metadata:
 - **Local tools (macOS, 2026-12-10):** gitleaks, osv-scanner, trivy via Homebrew; semgrep and zizmor via pipx. No actionlint or shellcheck; Docker daemon usually down.
 - **Trivy image** pin: same index digest on Docker Hub `aquasec/trivy` and `ghcr.io/aquasecurity/trivy`; cross-check both before bumping (March 2026 trivy release compromise).
 - Lint gaps after F0b (b39dac0, 2026-12-10; Low, not yet accepted): F0b bans setHTMLUnsafe/parseHTMLUnsafe (bracket, template-literal and destructured access are caught) and `setAttribute('srcdoc'|'on*')` with a plain string literal only. Still missed: JSX `<iframe srcDoc={x}>` (the idiomatic React path), `el['setAttribute'](...)`, a template-literal name, `setAttributeNS`, dynamic names, `Reflect.set`/`Object.assign(el,{innerHTML})`, `document['write']`, `window.document.write`. Selectors that close the first four, verified with `--rule`: `JSXAttribute[name.name=/^srcdoc$/i]`; `CallExpression[callee.property.value=/^setAttribute$/][arguments.0.value=/^(srcdoc|on.*)$/i]`; `CallExpression[callee.property.name="setAttribute"] > TemplateLiteral.arguments:first-child[quasis.0.value.raw=/^(srcdoc|on)/i]`; `CallExpression[callee.property.name="setAttributeNS"][arguments.1.value=/^(srcdoc|on.*)$/i]`. If this recurs, add them to eslint.config.js plus rows in tests/lint/security-rules.test.ts rather than another note.
+- zsh shell gotcha: `git show $B:src/x.ts` applies the `:s` history modifier to `$B`; write `"${B}:src/x.ts"`.
+- Bidi semgrep hits in src/storage/keys.test.ts:162,292 are pre-existing (F3b), not a recurrence; triage as known unless a diff touches them.
 - The src/test import ban covers .ts/.tsx/.js/.jsx since F0b.
 
 Related: [[lint-canary]]
