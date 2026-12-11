@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   formatClock,
   formatDuration,
+  MAX_INPUT_CODE_UNITS,
   normaliseLabel,
   parseDuration,
+  toDisplayLabel,
   type ParseError,
 } from './duration';
 
@@ -120,6 +122,124 @@ describe('parseDuration: ReDoS guard', () => {
   });
 });
 
+describe('parseDuration: emoji, format characters and length boundaries', () => {
+  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
+  const scotland = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+  it('keeps emoji labels', () => {
+    expect(parseDuration('\u{1F375} tea 4m')).toEqual(ok(240, '\u{1F375} tea'));
+    expect(parseDuration(`${family} 5m`)).toEqual(ok(300, family));
+    expect(parseDuration(`${scotland} 5m`)).toEqual(ok(300, scotland));
+    expect(parseDuration('\u{1F44D}\u{1F3FD} 5m')).toEqual(ok(300, '\u{1F44D}\u{1F3FD}'));
+    expect(parseDuration('1\uFE0F\u20E3 5m')).toEqual(ok(300, '1\uFE0F\u20E3'));
+  });
+  it.each([
+    ['te\u202Ea 5m', 'tea'],
+    ['te\u2066a\u2069 5m', 'tea'],
+    ['t\u200Bea 5m', 'tea'],
+    ['a\u200D 5m', 'a'],
+    ['a\u200D\u200Db 5m', 'ab'],
+    ['a\u{E0041} 5m', 'a'],
+  ])('%j -> label %j', (input, label) => {
+    expect(parseDuration(input)).toEqual(ok(300, label));
+  });
+  it.each(['\u200B 5m', '\u200D 5m', '\u202E 5m'])('%j gives a null label', (input) => {
+    expect(parseDuration(input)).toEqual(ok(300, null));
+  });
+  it('counts a ZWJ sequence by code points in the 40-point label limit', () => {
+    const label = `${family}${'a'.repeat(33)}`; // 7 + 33 = 40 code points
+    expect(parseDuration(`${label} 5m`)).toEqual(ok(300, label));
+    expect(parseDuration(`${label}a 5m`)).toEqual(bad('label-too-long'));
+  });
+  it('treats 80 code points as acceptable and 81 as too long', () => {
+    expect(parseDuration(`${'a'.repeat(77)} 5m`)).toEqual(bad('label-too-long'));
+    expect(parseDuration(`${' '.repeat(79)}5`)).toEqual(ok(300));
+    expect(parseDuration('a'.repeat(81))).toEqual(bad('input-too-long'));
+  });
+  it('applies the 160 code unit pre-check', () => {
+    expect(MAX_INPUT_CODE_UNITS).toBe(160);
+    expect(parseDuration('\u{1F600}'.repeat(80))).toEqual(bad('no-duration'));
+    expect(parseDuration('\u{1F600}'.repeat(81))).toEqual(bad('input-too-long'));
+    expect(parseDuration(`${'\u{1F600}'.repeat(80)}a`)).toEqual(bad('input-too-long'));
+    expect(parseDuration(' '.repeat(161))).toEqual(bad('input-too-long'));
+  });
+  it.each([['5 '.repeat(40)], ['1.'.repeat(40)], ['1a'.repeat(40)], ['\u{1F600}'.repeat(80)]])(
+    'stays fast on worst-case 80 code point input %#',
+    (input) => {
+      const start = performance.now();
+      parseDuration(input);
+      expect(performance.now() - start).toBeLessThan(50);
+    },
+  );
+});
+
+describe('normaliseLabel: format characters', () => {
+  it('runs in linear time on a 100 000 character mix', () => {
+    const mix = '\u200D \u{E0020}'.repeat(25_000);
+    const start = performance.now();
+    expect(normaliseLabel(mix)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(50);
+  });
+  it('removes bidi, zero-width and soft hyphen characters', () => {
+    expect(normaliseLabel('a\u200E\u200F\u061C\u2060\u00AD\u200C\u202Ab')).toBe('ab');
+  });
+  it('removes a malformed tag sequence tail but keeps the flag base', () => {
+    expect(normaliseLabel('\u{1F3F4}\u{E0067}\u{E0062}')).toBe('\u{1F3F4}');
+    expect(normaliseLabel('\u{1F3F4}\u{E0020}\u{E007F}')).toBe('\u{1F3F4}');
+  });
+  it('drops a joiner next to a space, at the edges or doubled, and collapses the gap', () => {
+    expect(normaliseLabel('a \u200D b')).toBe('a b');
+    expect(normaliseLabel('\u200Da')).toBe('a');
+    expect(normaliseLabel('a\u200D \u200Db')).toBe('a b');
+  });
+  it('is idempotent', () => {
+    const samples = [
+      'a\u200D\u200Db',
+      ' \u200D x \u200D ',
+      `\u{1F468}\u200D\u{1F469}\u200D\u{1F467}`,
+      '\u{1F3F4}\u{E0067}\u{E007F}',
+      'x\u200B\u200D\u200By',
+      'a\u200D\u2060\u200Db',
+    ];
+    for (const sample of samples) {
+      const once = normaliseLabel(sample);
+      expect(normaliseLabel(once ?? '')).toBe(once);
+    }
+  });
+});
+
+describe('toDisplayLabel', () => {
+  it('passes null and empty results through as null', () => {
+    expect(toDisplayLabel(null)).toBeNull();
+    expect(toDisplayLabel('\u202E \u200B')).toBeNull();
+  });
+  it('strips format characters', () => {
+    expect(toDisplayLabel('te\u202Ea')).toBe('tea');
+  });
+  it('keeps a label of at most 40 code points', () => {
+    expect(toDisplayLabel('a'.repeat(40))).toBe('a'.repeat(40));
+  });
+  it('caps a long label at 39 code points plus an ellipsis', () => {
+    const out = toDisplayLabel('a'.repeat(200));
+    expect(out).toBe(`${'a'.repeat(39)}\u2026`);
+    expect(Array.from(out ?? '')).toHaveLength(40);
+  });
+  it('drops a surrogate pair split by the 160 unit bound', () => {
+    const out = toDisplayLabel(`${'a'.repeat(159)}\u{1F600}`);
+    expect(out).toBe(`${'a'.repeat(39)}\u2026`);
+    expect(toDisplayLabel(`${'\u{1F600}'.repeat(100)}`)).toBe(`${'\u{1F600}'.repeat(39)}\u2026`);
+  });
+  it('removes stray tag characters a cut leaves behind', () => {
+    const flag = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+    expect(toDisplayLabel(`${'a'.repeat(35)}${flag}`)).toBe(`${'a'.repeat(35)}\u{1F3F4}\u2026`);
+  });
+  it('handles a hostile huge string quickly', () => {
+    const start = performance.now();
+    const out = toDisplayLabel('\u202E'.repeat(1_000_000) + 'x'.repeat(1_000_000));
+    expect(out).toBeNull();
+    expect(performance.now() - start).toBeLessThan(50);
+  });
+});
+
 describe('normaliseLabel', () => {
   it('trims and collapses whitespace', () => {
     expect(normaliseLabel('  a \t\n b  ')).toBe('a b');
@@ -144,7 +264,12 @@ describe('formatDuration', () => {
     [3601, '1 h 1 s'],
     [86_400, '24 h'],
     [0, '0 s'],
-  ])('%i -> %s', (seconds, text) => {
+    [90.9, '1 min 30 s'],
+    [Number.NaN, '0 s'],
+    [Number.POSITIVE_INFINITY, '0 s'],
+    [Number.NEGATIVE_INFINITY, '0 s'],
+    [-5, '0 s'],
+  ])('%f -> %s', (seconds, text) => {
     expect(formatDuration(seconds)).toBe(text);
   });
 });
@@ -160,7 +285,10 @@ describe('formatClock', () => {
     [3_599_000, '59:59'],
     [3_600_000, '1:00:00'],
     [3_661_000, '1:01:01'],
-  ])('%i ms -> %s', (ms, text) => {
+    [Number.NaN, '0:00'],
+    [Number.POSITIVE_INFINITY, '0:00'],
+    [Number.NEGATIVE_INFINITY, '0:00'],
+  ])('%f ms -> %s', (ms, text) => {
     expect(formatClock(ms)).toBe(text);
   });
 });

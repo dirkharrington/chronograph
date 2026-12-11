@@ -1,4 +1,9 @@
 export const MAX_INPUT_LENGTH = 80;
+/**
+ * 2 * MAX_INPUT_LENGTH UTF-16 code units: no string over 160 code units can be 80 code points or fewer, so
+ * `parseDuration` rejects longer input in O(1), before any regex or code-point scan.
+ */
+export const MAX_INPUT_CODE_UNITS = 160;
 export const MAX_LABEL_LENGTH = 40;
 export const MIN_SECONDS = 1;
 export const MAX_SECONDS = 86_400;
@@ -62,13 +67,38 @@ function durationSeconds(tokens: readonly string[]): number | null {
   return total;
 }
 
+// Well-formed emoji tag sequence (subdivision flag) | any control or format character. Bounded repetition, linear.
+const STRIP = /(\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,7}\u{E007F})|[\p{Cc}\p{Cf}]/gu;
+const ZWJ = '\u200D';
+
+/** Keeps a ZWJ only with a character that is neither a space nor another ZWJ on both sides (single pass). */
+function dropLooseJoiners(text: string): string {
+  const chars = Array.from(text);
+  const joins = (c: string | undefined): boolean => c !== undefined && c !== ' ' && c !== ZWJ;
+  return chars.filter((c, i) => c !== ZWJ || (joins(chars[i - 1]) && joins(chars[i + 1]))).join('');
+}
+
 export function normaliseLabel(raw: string): string | null {
-  const cleaned = raw
+  const stripped = raw
     .replace(/\s+/gu, ' ')
-    .replace(/\p{Cc}/gu, '')
-    .replace(/\s+/gu, ' ')
-    .trim();
+    .replace(STRIP, (match, tagSequence: string | undefined) =>
+      tagSequence !== undefined || match === ZWJ ? match : '',
+    );
+  const cleaned = dropLooseJoiners(stripped).replace(/\s+/gu, ' ').trim();
   return cleaned === '' ? null : cleaned;
+}
+
+/** Label made safe for display outside React text (document.title, system notifications). */
+export function toDisplayLabel(raw: string | null): string | null {
+  if (raw === null) return null;
+  let bounded = raw.slice(0, MAX_INPUT_CODE_UNITS);
+  const last = bounded.charCodeAt(bounded.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) bounded = bounded.slice(0, -1);
+  const label = normaliseLabel(bounded);
+  if (label === null) return null;
+  const points = Array.from(label);
+  if (points.length <= MAX_LABEL_LENGTH) return label;
+  return normaliseLabel(`${points.slice(0, MAX_LABEL_LENGTH - 1).join('')}\u2026`);
 }
 
 function codePointLength(s: string): number {
@@ -84,6 +114,7 @@ function labelIsDuration(label: readonly string[]): boolean {
 }
 
 export function parseDuration(input: string): ParseResult {
+  if (input.length > MAX_INPUT_CODE_UNITS) return { ok: false, error: 'input-too-long' };
   if (codePointLength(input) > MAX_INPUT_LENGTH) return { ok: false, error: 'input-too-long' };
   const trimmed = input.trim();
   if (trimmed === '') return { ok: false, error: 'empty' };
@@ -120,6 +151,7 @@ export function parseDuration(input: string): ParseResult {
 }
 
 export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0 s';
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = Math.floor(seconds % 60);
@@ -131,7 +163,8 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatClock(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
+  if (!Number.isFinite(ms) || ms < 0) return '0:00';
+  const total = Math.ceil(ms / 1000);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const ss = String(total % 60).padStart(2, '0');
