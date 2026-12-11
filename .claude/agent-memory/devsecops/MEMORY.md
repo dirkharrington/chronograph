@@ -5,7 +5,7 @@
 - [Synth bounds review](synth_bounds_review.md) — F7c envelope model assumes tone() shape; raw-node recipes and sub-ms starts are residual gaps
 - [Background CSS sink review](background_css_sink_review.md) — F13 --bg-image via setProperty is manifest-only; re-review if custom backgrounds land
 - [TimesUpAlert review](times_up_alert_review.md) — F18 935ff6a + F18b 668ef50 PASS WITH NOTES; unmount residual closed by F19 root mount
-- [Bidi local test review](bidi_local_test_review.md) — 6710035 PASS WITH NOTES: blob scan closes rm/skip-worktree; open: GIT_* env leak, index-vs-HEAD, header+text
+- [Bidi local test review](bidi_local_test_review.md) — 793e6ca PASS WITH NOTES: env/HEAD/NUL fixes verified; Low: env self-test targets the real index
 - [Bidi CI step review](bidi_ci_step_review.md) — nosemgrep bypass fixed at 38c2fa0; vendored rule hash verified; git grep -I binary-skip residual
 - [Background photos review](background_photos_review.md) — F6c photo provenance/metadata method; F6e WebP dims test (VP8X flags, truncation residuals)
 - [Recents UI review](recents_ui_review.md) — F16 BLOCK at a376672 (bidi literal), PASS WITH NOTES at 912b8eb

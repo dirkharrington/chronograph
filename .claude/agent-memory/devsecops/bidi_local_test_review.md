@@ -1,21 +1,28 @@
 ---
 name: bidi-local-test-review
-description: Review of tests/lint/bidi.test.ts (local Trojan Source guard in test:ci); 7556da6 and the 6710035 blob-scan re-review, the probe harness, the open gaps (index vs HEAD, media header plus text, GIT_* env leak)
+description: Review history of tests/lint/bidi.test.ts (local Trojan Source guard in test:ci) through 793e6ca; probe harness, the destructive env self-test, open residuals
 metadata:
   type: project
 ---
 
-**Re-review 2026-12-11, branch worktree-agent-a8604ff6d39d6ed8a @ 6710035: PASS WITH NOTES.**
-The fix scans index blobs (`git ls-files -s -z` + one `git cat-file --batch`), skips media only on a magic-byte match, and adds U+200E/U+200F/U+061C plus a UTF-16 BOM check. The earlier 7556da6 gaps are closed: rm, skip-worktree, assume-unchanged+rm, unstaged local revert and a text file named .png all fail now. A missing object fails closed ("not a readable blob"). A newline in a path parses correctly. No temp dirs are left behind. Runtime is about 0.7 s.
-Open (none blocking):
-- **Medium, GIT_* env leak:** withTempRepo/readBlobs inherit process.env. With GIT_DIR set, temp `git add -A` stages the real repo as all-deleted. With GIT_INDEX_FILE set (pre-commit hooks do this), the real index points at objects in the temp repo. Both reproduced. No hooks exist today. Fix: strip GIT_* (and set GIT_CONFIG_GLOBAL=/dev/null) for temp-repo calls. If this recurs, propose a semgrep rule for `execFileSync('git'` in tests/ without `env`.
-- **Low, index vs HEAD:** a commit with bidi followed by `git rm --cached` or a staged clean revert passes, because HEAD is not scanned. Fix: also scan `git ls-tree -r -z HEAD`.
-- **Low, header plus text:** a media signature followed by text is skipped, e.g. PNG magic, a `true` .ttf, or `FF F0` .mp3. CI's `git grep -I` catches these because the files have no NUL. Fix for CI parity: skip only when the signature matches AND a NUL appears in the first 8000 bytes. All 17 real tracked media have a NUL there; the 17 no-NUL files are the text fixtures.
-- Info: UTF-16 without a BOM, and bidi only in a filename, both pass (CI misses them too).
+**Re-review 2026-12-11, branch worktree-agent-a8604ff6d39d6ed8a @ 793e6ca: PASS WITH NOTES.** Earlier rounds: 7556da6 and 6710035, both PASS WITH NOTES.
 
-**Probe harness:** run `git clone --branch <b>` into the scratchpad, then put `node_modules` in `.git/info/exclude` BEFORE symlinking it. Otherwise `git add -A` stages the symlink and scanDisk throws EISDIR. Script: scratchpad tools/probe.sh (cases A-N), reset with `git reset --hard <head>` + `git clean -fd -e node_modules`.
+What 793e6ca does:
+- Every git call goes through `git()`/`gitEnv()`, which strips GIT_* and sets GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1.
+- HEAD blobs come from `ls-tree -r -z HEAD` in the same cat-file batch.
+- A media file is skipped only when its signature matches AND a NUL appears in the first 8000 bytes, the same rule as CI's `git grep -I`.
 
-First review (7556da6, PASS WITH NOTES): that version read the working tree only and skipped media by extension.
+Probe results at 793e6ca:
+- All caught: A-N, including G/H (`git rm --cached`, staged clean revert) and E/F/F2 (media header followed by text).
+- The GIT_INDEX_FILE, GIT_DIR, and GIT_DIR+GIT_WORK_TREE runs leave the real index byte-identical.
+- No temp dirs are left behind. 51 tests run in about 1 s.
+- A PNG signature followed by NUL and then bidi is skipped. CI skips it too, so this is parity (Info).
+
+Open residuals:
+- **Low, destructive self-test:** the "ignores inherited GIT_*" test points GIT_DIR/GIT_INDEX_FILE at the REAL repo. I reverted the filter in gitEnv to check: the test failed as it should, but the real index was overwritten (everything staged as deleted, a.ts added). A developer's partial staging is lost. It can also flake if an IDE's `git status` refresh rewrites the index during the test. Fix: aim the vars at a second throwaway decoy repo and assert on its index. Owner ux-frontend.
+- **Info:** stripping GIT_INDEX_FILE for ROOT means a future pre-commit hook would scan .git/index instead of the commit's temporary index. The disk scan mostly covers this. Also open: UTF-16 without a BOM, and bidi only in a filename.
+
+**Probe harness:** `git clone --branch <b>` into the scratchpad. Add `node_modules` to `.git/info/exclude` BEFORE symlinking it, or `git add -A` stages the symlink and scanDisk throws EISDIR. Script: scratchpad tools/probe.sh (cases A-N; reset = `git reset --hard <head>` + `git clean -fd -e node_modules`). Env check: `env GIT_DIR=$PWD/.git npx vitest run tests/lint/bidi.test.ts`, then compare `shasum .git/index` and `git status`.
 
 **Why:** this test is the only automated bidi check builders see (no remote, CI never runs), so its gaps versus the CI step matter.
-**How to apply:** when the test changes again, re-run probes G/H (index vs HEAD), E/F (header + text), and the GIT_DIR/GIT_INDEX_FILE env runs. See [[bidi-ci-step-review]], [[scanner-quirks]].
+**How to apply:** if the test changes again, re-run A-N and the env runs, and confirm the self-test never targets the real repo. See [[bidi-ci-step-review]], [[scanner-quirks]].
