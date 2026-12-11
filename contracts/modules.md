@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.5.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.6.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -269,6 +269,11 @@ export const activeKey: PersistedKey<TimerState>;
 // ---------------------------------------------------------------------------
 // src/timer/timerController.ts + useTimer.ts
 // ---------------------------------------------------------------------------
+/**
+ * No 'restored' flag (decided 1.6.0, design 2.1 TimesUpAlert): restoreTimer runs inside createTimerController, before
+ * the first render, so a state that is already 'ringing' on TimesUpAlert's first render is a boot restore. That holds only
+ * because App mounts TimesUpAlert for the page's lifetime (F19). A ring that starts late after sleep is not "restored".
+ */
 export interface TimerView {
   readonly state: TimerState;
   readonly remainingMs: number;      // updated once per displayed second while visible
@@ -545,6 +550,29 @@ export function initTheme(deps: {
   prefersDark: () => boolean;
   root: HTMLElement;
 }): ResolvedTheme;
+
+// src/theme/breakpoints.ts (1.6.0) — the ONLY source of layout breakpoints (design 7.1). CSS custom properties can't be
+// used in @media conditions, so CSS copies a MEDIA string verbatim and tests/theme/tokens-usage.test.ts accepts an
+// @media prelude with a length in it only when it equals one of these values. No other module may build a media query.
+/** Viewport widths in CSS px where a layout starts. Phone is 360..639, tablet 640..1023, desktop 1024 and up. */
+export const BREAKPOINTS_PX: { readonly tablet: 640; readonly desktop: 1024 };
+/** The sanctioned media queries, exact strings. Desktop is the base layout; override downwards. */
+export const MEDIA: {
+  readonly phone: '(max-width: 639.98px)';
+  readonly tablet: '(min-width: 640px) and (max-width: 1023.98px)';
+  readonly desktop: '(min-width: 1024px)';
+  readonly tabletUp: '(min-width: 640px)';
+  readonly belowDesktop: '(max-width: 1023.98px)';
+};
+export type Layout = 'phone' | 'tablet' | 'desktop';
+/**
+ * Current layout for components whose STRUCTURE differs by layout (e.g. RecentsSheet on phone). Pure styling belongs in
+ * CSS with a MEDIA string. 'phone' if matchMedia(MEDIA.phone) matches, else 'desktop' if matchMedia(MEDIA.desktop)
+ * matches, else 'tablet'. 'desktop' when window.matchMedia is not a function (jsdom without a stub). Subscribes to
+ * 'change' on both lists through useSyncExternalStore; the snapshot is the Layout string, so it re-renders only when the
+ * layout changes. Unsubscribes on unmount.
+ */
+export function useLayout(): Layout;
 
 // ---------------------------------------------------------------------------
 // src/input/shortcuts.ts (pure) + useGlobalShortcuts.ts
