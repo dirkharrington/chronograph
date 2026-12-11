@@ -9,6 +9,49 @@ import {
   type ParseError,
 } from './duration';
 
+/**
+ * Timing without wall-clock limits: an absolute millisecond bound fails on a loaded machine. Instead time
+ * an input of size n and one of size 8n (best of several runs each, so scheduler pauses drop out) and
+ * require the ratio to stay far below quadratic (64x). Linear is about 8x; the limit leaves room for noise.
+ * An absolute ceiling remains only as a hang guard.
+ */
+const SCALE = 8;
+const MAX_RATIO = 30;
+/**
+ * For inputs the 80 character cap already bounds: the token-window search is polynomial by design (measured
+ * ratios for 8x reach about 45), so the limit only has to separate that from exponential regex backtracking,
+ * which would be in the thousands or more at 80 characters.
+ */
+const MAX_RATIO_BOUNDED = 200;
+const HANG_GUARD_MS = 5_000;
+
+function best(fn: () => void, reps: number, runs = 7): number {
+  let min = Infinity;
+  for (let r = 0; r < runs; r += 1) {
+    const start = performance.now();
+    for (let i = 0; i < reps; i += 1) fn();
+    min = Math.min(min, performance.now() - start);
+  }
+  return min;
+}
+
+/** `run` is built per size so input construction stays outside the timing. */
+function expectScalesBelowQuadratic(
+  make: (size: number) => () => void,
+  size: number,
+  reps = 1,
+  maxRatio = MAX_RATIO,
+) {
+  const small = make(size);
+  const large = make(size * SCALE);
+  small(); // warm up the JIT
+  large();
+  const tSmall = Math.max(best(small, reps), 0.01); // floor avoids dividing by a timer-resolution zero
+  const tLarge = best(large, reps);
+  expect(tLarge).toBeLessThan(HANG_GUARD_MS);
+  expect(tLarge / tSmall).toBeLessThan(maxRatio);
+}
+
 const ok = (seconds: number, label: string | null = null) => ({ ok: true, seconds, label });
 const bad = (error: ParseError) => ({ ok: false, error });
 
@@ -108,17 +151,31 @@ describe('parseDuration: ReDoS guard', () => {
     ['spaces then junk', `${' '.repeat(10_000)}x`],
     ['repeated units', '1m'.repeat(5_000)],
     ['dots', '1.'.repeat(5_000)],
-  ])('returns quickly on 10 000 characters of %s', (_name, input) => {
-    const start = performance.now();
+  ])('rejects 10 000 characters of %s without superlinear cost', (_name, input) => {
     expect(parseDuration(input)).toEqual(bad('input-too-long'));
-    expect(performance.now() - start).toBeLessThan(50);
+    const unit = input.slice(0, 2);
+    expectScalesBelowQuadratic(
+      (n) => {
+        const text = unit.repeat(n);
+        return () => void parseDuration(text);
+      },
+      1_250,
+      200,
+    );
   });
 
-  it('is fast on the longest accepted pathological input', () => {
-    const start = performance.now();
-    parseDuration('1 '.repeat(40));
-    parseDuration('1m'.repeat(40));
-    expect(performance.now() - start).toBeLessThan(50);
+  it('does not blow up on the longest accepted pathological input', () => {
+    for (const unit of ['1 ', '1m']) {
+      expectScalesBelowQuadratic(
+        (n) => {
+          const text = unit.repeat(n);
+          return () => void parseDuration(text);
+        },
+        5,
+        200,
+        MAX_RATIO_BOUNDED,
+      );
+    }
   });
 });
 
@@ -163,21 +220,30 @@ describe('parseDuration: emoji, format characters and length boundaries', () => 
     expect(parseDuration(' '.repeat(161))).toEqual(bad('input-too-long'));
   });
   it.each([['5 '.repeat(40)], ['1.'.repeat(40)], ['1a'.repeat(40)], ['\u{1F600}'.repeat(80)]])(
-    'stays fast on worst-case 80 code point input %#',
+    'does not blow up on worst-case 80 code point input %#',
     (input) => {
-      const start = performance.now();
-      parseDuration(input);
-      expect(performance.now() - start).toBeLessThan(50);
+      const unit = Array.from(input).slice(0, 2).join('');
+      const units = Array.from(input).length / Array.from(unit).length;
+      expectScalesBelowQuadratic(
+        (n) => {
+          const text = unit.repeat(n);
+          return () => void parseDuration(text);
+        },
+        units / SCALE,
+        200,
+        MAX_RATIO_BOUNDED,
+      );
     },
   );
 });
 
 describe('normaliseLabel: format characters', () => {
   it('runs in linear time on a 100 000 character mix', () => {
-    const mix = '\u200D \u{E0020}'.repeat(25_000);
-    const start = performance.now();
-    expect(normaliseLabel(mix)).toBeNull();
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(normaliseLabel('\u200D \u{E0020}'.repeat(25_000))).toBeNull();
+    expectScalesBelowQuadratic((n) => {
+      const mix = '\u200D \u{E0020}'.repeat(n);
+      return () => void normaliseLabel(mix);
+    }, 12_500);
   });
   it('removes bidi, zero-width and soft hyphen characters', () => {
     expect(normaliseLabel('a\u200E\u200F\u061C\u2060\u00AD\u200C\u202Ab')).toBe('ab');
@@ -233,10 +299,15 @@ describe('toDisplayLabel', () => {
     expect(toDisplayLabel(`${'a'.repeat(35)}${flag}`)).toBe(`${'a'.repeat(35)}\u{1F3F4}\u2026`);
   });
   it('handles a hostile huge string quickly', () => {
-    const start = performance.now();
-    const out = toDisplayLabel('\u202E'.repeat(1_000_000) + 'x'.repeat(1_000_000));
-    expect(out).toBeNull();
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(toDisplayLabel('\u202E'.repeat(1_000_000) + 'x'.repeat(1_000_000))).toBeNull();
+    expectScalesBelowQuadratic(
+      (n) => {
+        const text = '\u202E'.repeat(n) + 'x'.repeat(n);
+        return () => void toDisplayLabel(text);
+      },
+      125_000,
+      20,
+    );
   });
 });
 

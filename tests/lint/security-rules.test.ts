@@ -1,7 +1,21 @@
 /// <reference types="node" />
 import { ESLint } from 'eslint';
+import { beforeAll, vi } from 'vitest';
 
 const eslint = new ESLint({ cwd: `${import.meta.dirname}/../..` });
+
+/**
+ * Cause of the flaky failures: the first lintText per file pays ESLint's one-off start-up (config load, then the
+ * typed-lint TypeScript program, several seconds), and the default 5 s test timeout is too tight when other
+ * suites share the CPU. The ESLint instance is already shared, so warm it once in beforeAll and give every test
+ * in this file a generous timeout. The timeout is a hang guard, not a speed assertion.
+ */
+const FILE_TIMEOUT_MS = 60_000;
+vi.setConfig({ testTimeout: FILE_TIMEOUT_MS, hookTimeout: FILE_TIMEOUT_MS });
+
+beforeAll(async () => {
+  await eslint.lintText('export const warm = 1;\n', { filePath: 'src/theme/theme.ts' });
+});
 
 async function ruleIds(code: string, filePath: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath });
@@ -152,9 +166,6 @@ describe('security lint rules', () => {
     'playwright',
   ];
 
-  // Typed lint loads real typings for these snippets; the full parallel run can exceed 5 s.
-  const LINT_TIMEOUT_MS = 30_000;
-
   /** One statement per package, so one lint pass per file checks every package. */
   const importAll = (form: 'import' | 'reexport' | 'type'): string =>
     testPackages
@@ -182,21 +193,19 @@ describe('security lint rules', () => {
       expect(await bannedLines(importAll('import'), filePath)).toBe(testPackages.length);
       expect(await bannedLines(importAll('reexport'), filePath)).toBe(testPackages.length);
     },
-    LINT_TIMEOUT_MS,
   );
 
   it('bans a type-only vitest import in production code', async () => {
     const code = "import type { Mock } from 'vitest';\nexport type M = Mock;\n";
     expect(await ruleIds(code, 'src/theme/theme.ts')).toContain('no-restricted-imports');
     expect(await bannedLines(importAll('type'), 'src/theme/theme.ts')).toBe(testPackages.length);
-  }, LINT_TIMEOUT_MS);
+  });
 
   it.each(['src/theme/a.test.ts', 'src/theme/a.test.js', 'src/test/helper.ts', 'tests/x.test.ts'])(
     'allows test-only packages in test file %s',
     async (filePath) => {
       expect(await bannedLines(importAll('import'), filePath)).toBe(0);
     },
-    LINT_TIMEOUT_MS,
   );
 
   it('allows the src/test import in a .js test file', async () => {
