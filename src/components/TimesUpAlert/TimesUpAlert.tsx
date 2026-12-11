@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/unbound-method -- service methods are closures that never use `this`; useSyncExternalStore needs the stable references */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useServices } from '../../app/services';
 import { toDisplayLabel } from '../../domain/duration';
 import { useTimer, useTimerActions } from '../../timer/useTimer';
@@ -17,17 +17,16 @@ export function formatClockTime(ms: number): string {
 
 /**
  * Modal alert shown while the timer is ringing. Esc (the dialog's cancel event) means Stop, never a bare close.
- * "Ended at" appears only when the ring was already on at page load (a restored timer), not for a live ring.
+ * "Ended at" appears exactly when the controller reports a late ring (view.lateRing, contract 1.7.0): a ring that
+ * started more than 60 s after its end (reload, device sleep, adopted from another tab). Never inferred here.
  */
 export function TimesUpAlert() {
-  const { state } = useTimer();
+  const { state, lateRing } = useTimer();
   const { stop, addMinute } = useTimerActions();
   const { audio, timer } = useServices();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
 
   const ringing = state.status === 'ringing';
-  const [restored, setRestored] = useState(ringing);
-  if (!ringing && restored) setRestored(false);
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const stopRef = useRef<HTMLButtonElement>(null);
@@ -48,7 +47,6 @@ export function TimesUpAlert() {
   }, [ringing]);
 
   const label = state.status === 'ringing' ? toDisplayLabel(state.timer.label) : null;
-  const endedAtMs = state.status === 'ringing' ? state.endedAtMs : 0;
 
   return (
     <dialog
@@ -78,7 +76,7 @@ export function TimesUpAlert() {
           </h2>
           <div id="times-up-details" className={styles['details']}>
             {label === null ? null : <p className={styles['label']}>{label}</p>}
-            {restored ? <p className={styles['ended']}>Ended at {formatClockTime(endedAtMs)}</p> : null}
+            {lateRing === null ? null : <p className={styles['ended']}>Ended at {formatClockTime(lateRing.endedAtMs)}</p>}
           </div>
           {audioStatus === 'locked' ? (
             <p className={styles['hint']} data-testid="audio-locked-hint">

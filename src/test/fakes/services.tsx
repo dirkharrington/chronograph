@@ -7,6 +7,8 @@ import { AppServicesProvider, type AppServices } from '../../app/services';
 import { createRecentsStore } from '../../recents/recentsStore';
 import { createSettingsStore } from '../../settings/settingsStore';
 import { createAppStorage } from '../../storage/appStorage';
+import type { TimerState } from '../../domain/timerMachine';
+import { activeKey } from '../../storage/keys';
 import { createTimerController } from '../../timer/timerController';
 import { FakeClock } from './fakeClock';
 import { createFakeIds } from './fakeIds';
@@ -26,12 +28,13 @@ export interface Harness {
 }
 
 /** Real stores and controller over fake clock, scheduler and storage; recording audio and notifier. */
-export function createHarness(): Harness {
+export function createHarness(stored?: TimerState): Harness {
   const clock = new FakeClock(1_000_000);
   const scheduler = new ManualScheduler(clock);
   const visibility = new FakeVisibility();
   const backend = new FakeBackend();
   const storage = createAppStorage({ getBackend: () => backend, events: new FakeStorageEvents() });
+  if (stored !== undefined) storage.write(activeKey, stored);
   const settings = createSettingsStore({ storage, manifest });
   const recents = createRecentsStore({ storage, clock, newId: createFakeIds() });
   const audioCalls: string[] = [];
