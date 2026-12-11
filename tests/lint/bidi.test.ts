@@ -274,7 +274,7 @@ describe('media skip requires a real signature', () => {
     expect(flagged('a.png', png)).toEqual(['f:3']); // the signature itself holds two LFs
     expect(flagged('a.ttf', Buffer.from('true'))).toEqual(['f:1']);
     expect(flagged('a.mp3', Buffer.from([0xff, 0xf0]))).toEqual(['f:1']);
-    const late = Buffer.concat([png, Buffer.alloc(8000), Buffer.from([0]), text]);
+    const late = Buffer.concat([png, Buffer.alloc(8000, 0x61), Buffer.from([0]), text]);
     expect(isRealMedia('a.png', late)).toBe(false);
     expect(isRealMedia('a.png', Buffer.concat([png, Buffer.from([0])]))).toBe(true);
   });
