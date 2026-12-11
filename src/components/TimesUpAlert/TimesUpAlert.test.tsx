@@ -12,6 +12,7 @@ beforeAll(() => {
   };
   HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
     this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
   };
 });
 
@@ -132,17 +133,30 @@ describe('TimesUpAlert', () => {
 
   it('does not refocus a removed element on close', () => {
     const h = createHarness();
-    const { rerender } = render(
-      <>
-        <button type="button">Temp</button>
-        {setup(h)}
-      </>,
+    const tree = (showTemp: boolean) => (
+      <AppServicesProvider services={h.services}>
+        {showTemp ? <button type="button">Temp</button> : null}
+        <TimesUpAlert />
+      </AppServicesProvider>
     );
-    screen.getByRole('button', { name: 'Temp' }).focus();
+    const { rerender } = render(tree(true));
+    const temp = screen.getByRole('button', { name: 'Temp' });
+    temp.focus();
     ring(h);
-    rerender(setup(h));
+    rerender(tree(false));
     act(() => h.services.timer.stop());
     expect(screen.getByTestId('times-up')).not.toHaveAttribute('open');
+    expect(document.activeElement).not.toBe(temp);
+  });
+
+  it('reopens and refocuses Stop if the dialog is closed while still ringing', () => {
+    const h = createHarness();
+    render(setup(h));
+    ring(h);
+    const dialog = screen.getByTestId<HTMLDialogElement>('times-up');
+    act(() => dialog.close());
+    expect(dialog).toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
   });
 
   it('has no axe violations while ringing with a restored time and the locked hint', async () => {

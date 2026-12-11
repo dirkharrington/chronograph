@@ -22,7 +22,7 @@ export function formatClockTime(ms: number): string {
 export function TimesUpAlert() {
   const { state } = useTimer();
   const { stop, addMinute } = useTimerActions();
-  const { audio } = useServices();
+  const { audio, timer } = useServices();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
 
   const ringing = state.status === 'ringing';
@@ -58,6 +58,13 @@ export function TimesUpAlert() {
       aria-labelledby="times-up-title"
       aria-describedby="times-up-details"
       data-testid="times-up"
+      onClose={() => {
+        // Closed by something other than Stop/+1 min while still ringing: reopen so Stop stays reachable.
+        if (timer.getSnapshot().state.status === 'ringing') {
+          dialogRef.current?.showModal();
+          stopRef.current?.focus();
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
         stop();
