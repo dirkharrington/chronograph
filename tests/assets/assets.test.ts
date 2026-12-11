@@ -23,9 +23,72 @@ interface Outcome {
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Keywords that annotate or organise but never constrain data. */
+const ANNOTATION_KEYWORDS = new Set([
+  '$schema',
+  '$id',
+  '$comment',
+  '$defs',
+  'title',
+  'description',
+  'examples',
+  'default',
+]);
+/** Keywords this checker enforces. Anything else (not `x-*`) makes the check fail, never pass. */
+const IMPLEMENTED_KEYWORDS = new Set([
+  '$ref',
+  'type',
+  'const',
+  'enum',
+  'pattern',
+  'minLength',
+  'maxLength',
+  'minimum',
+  'maximum',
+  'minItems',
+  'maxItems',
+  'items',
+  'properties',
+  'required',
+  'additionalProperties',
+  'unevaluatedProperties',
+  'allOf',
+  'oneOf',
+  'not',
+  'if',
+  'then',
+  'else',
+]);
+const IMPLEMENTED_TYPES = new Set(['string', 'integer', 'object', 'array']);
+
+/** Fail closed: a keyword we don't implement is an error, not a silent pass. */
+function unsupportedErrors(schema: Obj, path: string): string[] {
+  const errors: string[] = [];
+  for (const key of Object.keys(schema)) {
+    if (ANNOTATION_KEYWORDS.has(key) || key.startsWith('x-') || IMPLEMENTED_KEYWORDS.has(key)) {
+      continue;
+    }
+    errors.push(`${path}: unsupported schema keyword ${key}`);
+  }
+  if (typeof schema.type === 'string' && !IMPLEMENTED_TYPES.has(schema.type)) {
+    errors.push(`${path}: unsupported schema type ${schema.type}`);
+  }
+  if (Array.isArray(schema.type)) errors.push(`${path}: unsupported schema type list`);
+  if ('additionalProperties' in schema && schema.additionalProperties !== false) {
+    errors.push(`${path}: unsupported additionalProperties value`);
+  }
+  if ('unevaluatedProperties' in schema && schema.unevaluatedProperties !== false) {
+    errors.push(`${path}: unsupported unevaluatedProperties value`);
+  }
+  return errors;
+}
+
 function resolveRef(root: Obj, ref: string): Obj {
   let node: unknown = root;
-  for (const key of ref.slice(2).split('/')) node = (node as Obj)[key];
+  for (const key of ref.slice(2).split('/')) {
+    if (!isObj(node) || !Object.hasOwn(node, key)) throw new Error(`Unresolvable $ref ${ref}`);
+    node = node[key];
+  }
   return node as Obj;
 }
 
@@ -37,9 +100,10 @@ function check(schema: Obj, data: unknown, root: Obj, path: string): Outcome {
     o.evaluated.forEach((k) => evaluated.add(k));
   };
 
+  errors.push(...unsupportedErrors(schema, path));
   if (typeof schema.$ref === 'string')
     absorb(check(resolveRef(root, schema.$ref), data, root, path));
-  if ('const' in schema && JSON.stringify(schema.const) !== JSON.stringify(data)) {
+  if (Object.hasOwn(schema, 'const') && JSON.stringify(schema.const) !== JSON.stringify(data)) {
     errors.push(`${path}: must equal ${JSON.stringify(schema.const)}`);
   }
   if (Array.isArray(schema.enum) && !schema.enum.includes(data)) {
@@ -87,18 +151,18 @@ function check(schema: Obj, data: unknown, root: Obj, path: string): Outcome {
     const props = isObj(schema.properties) ? schema.properties : {};
     if (Array.isArray(schema.required)) {
       for (const key of schema.required as string[]) {
-        if (!(key in data)) errors.push(`${path}: missing required property ${key}`);
+        if (!Object.hasOwn(data, key)) errors.push(`${path}: missing required property ${key}`);
       }
     }
     for (const [key, sub] of Object.entries(props)) {
-      if (key in data) {
+      if (Object.hasOwn(data, key)) {
         evaluated.add(key);
         errors.push(...check(sub as Obj, data[key], root, `${path}.${key}`).errors);
       }
     }
     if (schema.additionalProperties === false) {
       for (const key of Object.keys(data)) {
-        if (!(key in props)) errors.push(`${path}: unexpected property ${key}`);
+        if (!Object.hasOwn(props, key)) errors.push(`${path}: unexpected property ${key}`);
       }
     }
   }
@@ -141,8 +205,8 @@ function check(schema: Obj, data: unknown, root: Obj, path: string): Outcome {
 const schema = JSON.parse(readFileSync(join(REPO, 'contracts/assets.schema.json'), 'utf8')) as Obj;
 
 /** Rule 1. `relaxCounts` drops the array minItems (the real manifest is filled in over F6b-F6d). */
-function schemaErrors(manifest: unknown, relaxCounts: boolean): string[] {
-  const root = structuredClone(schema);
+function schemaErrors(manifest: unknown, relaxCounts: boolean, schemaDoc: Obj = schema): string[] {
+  const root = structuredClone(schemaDoc);
   if (relaxCounts) {
     for (const sub of Object.values(root.properties as Record<string, Obj>)) delete sub.minItems;
   }
@@ -308,6 +372,17 @@ function defaultsErrors(doc: Doc): string[] {
   return errors;
 }
 
+/** Rule 7: every id is unique across sounds, backgrounds, fonts and icons. */
+function uniqueIdErrors(doc: Doc): string[] {
+  const seen = new Set<string>();
+  const errors: string[] = [];
+  for (const e of [...doc.sounds, ...doc.backgrounds, ...doc.fonts, ...doc.icons]) {
+    if (seen.has(e.id)) errors.push(`duplicate id: ${e.id}`);
+    seen.add(e.id);
+  }
+  return errors;
+}
+
 function allErrors(
   manifest: unknown,
   root: string,
@@ -322,6 +397,7 @@ function allErrors(
     ...integrityErrors(doc, root),
     ...assetsMdErrors(doc, assetsMd),
     ...defaultsErrors(doc),
+    ...uniqueIdErrors(doc),
   ];
 }
 
@@ -389,8 +465,50 @@ describe('enforcement against fixtures', () => {
       'manifest-default-bg-unknown.json',
       'neither plain nor a background',
     ],
+    ['rule 7: duplicate id', 'manifest-duplicate-id.json', 'duplicate id: chime'],
+    [
+      'rule 1: inherited-looking key is an unexpected own property',
+      'manifest-inherited-property.json',
+      'unexpected property constructor',
+    ],
   ])('%s', (_name, file, expected) => {
     expect(run(file).join('\n')).toContain(expected);
+  });
+
+  it('fails closed on a schema keyword it does not implement', () => {
+    const unknown = readJson(join(FIXTURES, 'bad', 'schema-unknown-keyword.json')) as Obj;
+    expect(schemaErrors({}, false, unknown).join('\n')).toContain(
+      'unsupported schema keyword propertyNames',
+    );
+  });
+
+  it.each([
+    ['a type it does not implement', { type: 'number' }, 'unsupported schema type number'],
+    ['a type list', { type: ['string', 'null'] }, 'unsupported schema type list'],
+    [
+      'additionalProperties as a schema',
+      { additionalProperties: { type: 'string' } },
+      'unsupported additionalProperties value',
+    ],
+    [
+      'unevaluatedProperties as a schema',
+      { unevaluatedProperties: {} },
+      'unsupported unevaluatedProperties value',
+    ],
+  ])('fails closed on %s', (_name, sub, expected) => {
+    expect(schemaErrors({}, false, sub as Obj).join('\n')).toContain(expected);
+  });
+
+  it('does not treat inherited properties as present', () => {
+    expect(schemaErrors({}, false, { required: ['toString'] }).join('\n')).toContain(
+      'missing required property toString',
+    );
+    const inherited = Object.create({ id: 'x' }) as Obj;
+    expect(schemaErrors(inherited, false, { required: ['id'] }).join('\n')).toContain(
+      'missing required property id',
+    );
+    expect(() => schemaErrors({}, false, { $ref: '#/toString' })).toThrow('Unresolvable $ref');
+    expect(() => schemaErrors({}, false, { $ref: '#/a/b' })).toThrow('Unresolvable $ref');
   });
 
   it.each([
@@ -419,7 +537,7 @@ describe('shipped assets', () => {
   const manifest = readJson(join(REPO, 'src/assets/manifest.json'));
   const md = readText(join(REPO, 'ASSETS.md'));
 
-  it('passes rules 1-4 and 6 (counts are completed in F6e)', () => {
+  it('passes rules 1-4, 6 and 7 (counts are completed in F6e)', () => {
     expect(allErrors(manifest, REPO, md, true)).toEqual([]);
   });
 

@@ -1,6 +1,9 @@
 {
   "version": 1,
-  "defaults": { "soundId": "chime", "backgroundId": "plain" },
+  "defaults": {
+    "soundId": "chime",
+    "backgroundId": "plain"
+  },
   "sounds": [
     {
       "id": "chime",
@@ -48,6 +51,82 @@
     }
   ],
   "backgrounds": [],
-  "fonts": [],
-  "icons": []
+  "fonts": [
+    {
+      "id": "figtree",
+      "family": "Figtree",
+      "package": "@fontsource-variable/figtree",
+      "author": "Erik Kennedy",
+      "sourceUrl": "https://github.com/erikdkennedy/figtree",
+      "licence": "OFL-1.1",
+      "licenceUrl": "https://openfontlicense.org/open-font-license-official-text/"
+    }
+  ],
+  "icons": [
+    {
+      "id": "icon-source",
+      "title": "App icon (SVG source)",
+      "file": "public/icons/icon.svg",
+      "sha256": "15c175ad759a484279f5b9180fc6a5dbd0398bda646871603b9997ddfd202e51",
+      "bytes": 538,
+      "purpose": "any",
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "modifications": "Drawn by hand as SVG for this repo"
+    },
+    {
+      "id": "icon-192",
+      "title": "App icon 192 px",
+      "file": "public/icons/icon-192.png",
+      "sha256": "0eac57051352fd256f1c3bda2a2185be1b718b3af84675596686f6532256f9f7",
+      "bytes": 12442,
+      "purpose": "any",
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "modifications": "Rendered from icon.svg at 512 px (macOS qlmanage), resized to 192 px (sips)"
+    },
+    {
+      "id": "icon-512",
+      "title": "App icon 512 px",
+      "file": "public/icons/icon-512.png",
+      "sha256": "d4c2b0e5eb9396c9a080ca39c7bff92de034f5d055d6783d4f79c66446980ffb",
+      "bytes": 26889,
+      "purpose": "any",
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "modifications": "Rendered from icon.svg at 512 px (macOS qlmanage)"
+    },
+    {
+      "id": "icon-maskable",
+      "title": "Maskable app icon 512 px",
+      "file": "public/icons/icon-maskable.png",
+      "sha256": "e8d0eab79ed9c98da1075febbc2d5e11e27cf8d199bc2bf90b0c9990472cc77a",
+      "bytes": 22230,
+      "purpose": "maskable",
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "modifications": "Same artwork as icon.svg without rounded corners, full-bleed background, artwork inside the central 80 percent; rendered with macOS qlmanage"
+    },
+    {
+      "id": "favicon",
+      "title": "Favicon",
+      "file": "public/icons/favicon.svg",
+      "sha256": "28f570f10c48dc8f79fec88c2ec2195205a0f556670b4722d36534b020b7d942",
+      "bytes": 382,
+      "purpose": "favicon",
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "modifications": "Simplified version of icon.svg for small sizes, drawn by hand as SVG"
+    }
+  ]
 }
