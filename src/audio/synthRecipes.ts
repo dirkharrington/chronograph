@@ -39,4 +39,46 @@ export const synthRecipes: Readonly<Record<string, SynthRecipe>> = {
       }
     },
   },
+  // Four quick triangle notes climbing a C major chord; brighter and more insistent than chime.
+  arpeggio: {
+    durationMs: 900,
+    render(ctx) {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((frequencyHz, i) => {
+        tone(ctx, { type: 'triangle', frequencyHz, startS: i * 0.12, durationS: 0.4, peak: 0.35 });
+      });
+    },
+  },
+  // Dry tick-tock knock: a short sine body plus a quieter, higher click, no sustain.
+  'wood-block': {
+    durationMs: 600,
+    render(ctx) {
+      const knocks = [
+        { startS: 0, body: 1250, click: 3400, bodyS: 0.05 },
+        { startS: 0.45, body: 830, click: 2250, bodyS: 0.06 },
+      ];
+      for (const { startS, body, click, bodyS } of knocks) {
+        tone(ctx, { type: 'sine', frequencyHz: body, startS, durationS: bodyS, peak: 0.5 });
+        tone(ctx, { type: 'sine', frequencyHz: click, startS, durationS: 0.02, peak: 0.12 });
+      }
+    },
+  },
+  // Gentle three-note roll: each bar is a sine fundamental plus its 4x overtone.
+  marimba: {
+    durationMs: 1100,
+    render(ctx) {
+      const notes = [392, 493.88, 587.33];
+      notes.forEach((frequencyHz, i) => {
+        const startS = i * 0.18;
+        tone(ctx, { type: 'sine', frequencyHz, startS, durationS: 0.7, peak: 0.45 });
+        tone(ctx, {
+          type: 'sine',
+          frequencyHz: frequencyHz * 4,
+          startS,
+          durationS: 0.15,
+          peak: 0.08,
+        });
+      });
+    },
+  },
 };

@@ -11,6 +11,9 @@ disagree on id, title, author, source or licence. Approved sources and processin
 | soft-bell | Soft bell | Chronograph contributors | original | CC0-1.0 | Synthesised in code (src/audio/synthRecipes.ts) |
 | beeper | Beeper | Chronograph contributors | original | CC0-1.0 | Synthesised in code (src/audio/synthRecipes.ts) |
 | pulse | Pulse | Chronograph contributors | original | CC0-1.0 | Synthesised in code (src/audio/synthRecipes.ts) |
+| arpeggio | Rising arpeggio | Chronograph contributors | original | CC0-1.0 | Synthesised in code (src/audio/synthRecipes.ts) |
+| wood-block | Wood block | Chronograph contributors | original | CC0-1.0 | Synthesised in code (src/audio/synthRecipes.ts) |
+| marimba | Marimba | Chronograph contributors | original | CC0-1.0 | Synthesised in code (src/audio/synthRecipes.ts) |
 | icon-source | App icon (SVG source) | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo |
 | icon-192 | App icon 192 px | Chronograph contributors | original | CC0-1.0 | Rendered from icon.svg at 512 px (macOS qlmanage), resized to 192 px (sips) |
 | icon-512 | App icon 512 px | Chronograph contributors | original | CC0-1.0 | Rendered from icon.svg at 512 px (macOS qlmanage) |

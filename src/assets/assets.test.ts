@@ -11,7 +11,7 @@ const raw: RawManifest = {
       kind: 'file',
       file: 'src/assets/sounds/glass.mp3',
       loopGapMs: 700,
-      sourceUrl: 'https://kenney.nl/assets/interface-sounds',
+      sourceUrl: 'https://commons.wikimedia.org/wiki/File:glass.ogg',
       ...author,
     },
   ],
@@ -83,7 +83,7 @@ describe('buildManifest', () => {
       'App icon',
     ]);
     expect(m.credits[0]?.sourceUrl).toBeNull();
-    expect(m.credits[1]?.sourceUrl).toBe('https://kenney.nl/assets/interface-sounds');
+    expect(m.credits[1]?.sourceUrl).toBe('https://commons.wikimedia.org/wiki/File:glass.ogg');
   });
 
   it('keeps the defaults', () => {
