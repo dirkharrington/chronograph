@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.7.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.8.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -72,7 +72,7 @@ Media queries for them are written only as section 7.1 says (`MEDIA` strings fro
 | PresetChips | `ul` of `button`s: 1 min, 3 min, 5 min, 10 min, 25 min (Q6) | Shown only when there are no recents. Click starts the preset |
 | SettingsDialog | Native `<dialog>` via `showModal()` (focus trap, inert background, Esc closes). `h2` "Settings". Sound: `fieldset`/`legend` + radios, each row with a "Preview <title>" button. Volume: `input type=range` 0-100 step 5, `aria-valuetext="70%"`. Notifications: `button role="switch" aria-checked`. Background: radios rendered as thumbnails with `title` as the accessible name, plus "Plain". Theme: radios Light/Dark/System. Credits: `details` listing `manifest.credits` | Changes apply and save immediately (no Save button). Enabling notifications calls `notifier.request()` inside the click handler. If denied, the switch stays off with the text "Blocked in browser settings". Focus returns to the Settings button on close |
 | TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, then "Ended at 14:05" when the ring is late), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion. **"Ended at HH:MM"** (contract 1.7.0, Q12 answered yes): shown exactly when `useTimer().lateRing !== null`, with `HH:MM` = `formatClockTime(lateRing.endedAtMs)` (local 24-hour, leading zeros, no date). The controller sets `lateRing` when this tab starts a ring more than 60 s after the timer's end (3.3), whether the ring comes from a reload, a wake after sleep, a throttled tab or another tab's state. The component keeps no state of its own for it: the 1.6.0 first-render latch (`useState(ringing)`) is removed. A ring that starts on time (60 s late or less) shows no "Ended at". App still mounts TimesUpAlert for the page's lifetime (F19), now for the dialog's focus and sound handling, no longer for this text |
-| Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, suppressed while ringing |
+| Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, **shown only while `useTimer().state.status === 'idle'`** (contract 1.8.0; was "suppressed while ringing"). Held back while running, paused or ringing, because a reload loads a fresh document whose audio is locked again until the next gesture, so the next ring could be silent (T15). `needRefresh` stays true while held back, so the toast appears as soon as the timer is idle again (after Stop or Esc; Reset leaves the timer paused, so the toast stays held back). A missed note is idle, so the toast may show with it. Reload calls `pwa.update()`, which reloads **this tab only** (3.10) |
 | LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min) |
 | ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.settings`, `.recents` and `.active` through `AppStorage.forceRemove`, which ignores the version gate, so newer-version data goes too (3.11), then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
 
@@ -334,8 +334,25 @@ set back, or the stored value was edited (devtools, an extension, another tab). 
 
 ### 3.6 Audio service (`src/audio/audioService.ts`, `synth.ts`, `synthRecipes.ts`)
 
-- The `AudioContext` is created lazily inside `unlock()`. `App` calls `unlock()` from one-time capture listeners for
-  `pointerdown` and `keydown` (autoplay policy). Until then the status is `locked`.
+- The `AudioContext` is created lazily inside `unlock()`. Until an unlock succeeds the status is `locked`.
+- **Unlock listeners in `App`** (contract 1.8.0; replaces "one-time `pointerdown`/`keydown` listeners", which left phones
+  silent: per the HTML spec only some events grant user activation (`keydown` except Esc, `mousedown`, `pointerdown`
+  **only for mouse**, `pointerup` for non-mouse pointers, `touchend`), and `click` runs while the activation from its
+  `pointerup`/`mousedown` is still live. On touch the old first `pointerdown` removed the listeners before `resume()`
+  was allowed, so "Click anywhere to turn on sound" did nothing). The rule:
+  1. On mount, if `audio.getStatus() !== 'locked'`, add nothing. Otherwise add listeners on `document`, **capture
+     phase**, for exactly `pointerup`, `click` and `keydown` (one shared handler). Not `pointerdown`, not `touchend`:
+     `pointerup` covers touch and pen, `click` covers mouse and synthetic activation, `keydown` covers keyboards.
+  2. Each event calls `audio.unlock()` and swallows a rejection (`.catch(() => undefined)`). No in-flight guard and no
+     debounce: a call made without activation (Esc, or a `keydown` that the browser treats as a reserved shortcut) may
+     leave `resume()` pending in Chromium until a later activated call, so the next gesture must always call again.
+     The handler never calls `preventDefault` or `stopPropagation`.
+  3. Subscribe to `audio.subscribe`. When `getStatus()` becomes `ready` or `unsupported` (both terminal, contract),
+     remove the three listeners and unsubscribe. Listeners are **not** removed by the gesture itself.
+  4. On unmount, remove the listeners and unsubscribe (whichever are still attached). StrictMode's double effect must
+     leave exactly one set attached.
+  The TimesUpAlert hint keeps its text; with this rule a tap or click on the alert unlocks audio, and the pending loop
+  (`startLoop` while locked) starts from `unlock()`.
 - Every sound becomes an `AudioBuffer`:
   - **synth** (every shipped sound since 1.4.0): `recipe.render(offlineCtx)` with oscillators and gain envelopes, then
     `startRendering()`. Cached per id.
@@ -424,6 +441,22 @@ set back, or the stored value was edited (devtools, an extension, another tab). 
 ### 3.10 PWA and connectivity (`src/pwa/`)
 
 - `usePwaStatus` wraps `useRegisterSW` from `virtual:pwa-register/react` (mocked in unit tests).
+- **Reload only the calling tab** (contract 1.8.0, F20). vite-plugin-pwa stays in `registerType: 'prompt'` (ADR 0004;
+  never `autoUpdate`). In prompt mode the plugin's `registerSW` adds a `controlling` listener in **every** open tab that
+  saw the waiting worker, and that listener calls `onNeedReload` if given, else `window.location.reload()`. So by
+  default one tab's Reload reloads every tab, including one whose timer is running (a tab in memory mode doesn't share
+  the timer, and another tab can start one in between). `usePwaStatus` therefore:
+  1. Passes `onNeedReload` to `useRegisterSW`. It reloads (`window.location.reload()`, injected for tests) only if
+     this tab's `update()` was called; otherwise it records that the new worker already controls this tab and does
+     nothing else. `needRefresh` stays true there, so that tab keeps (or later shows) its own toast.
+  2. `update()`: if the new worker already controls this tab, reload directly (there is no waiting worker left to
+     message); otherwise mark the request and call `updateServiceWorker()`, whose skip-waiting leads to `controlling`
+     and the reload in step 1.
+  3. Never reloads from any other path (no `controllerchange` listener of its own, no `onRegisteredSW` polling that
+     reloads).
+- `App` takes the hook as a prop, `usePwa: () => PwaStatus` (F19), so the PWA registration stays at the composition
+  root: `main.tsx` passes an inert hook (`offlineReady` and `needRefresh` false, `update` resolves, `dismiss` no-op)
+  until F20 swaps in `usePwaStatus`. The prop must be a stable function (it is called as a hook).
 - `useOnlineStatus` uses `navigator.onLine` and the `online`/`offline` events. It only drives the chip.
 
 ### 3.11 Storage adapter (`src/storage/appStorage.ts`)
@@ -571,7 +604,8 @@ agree. The schema examples are also checked to validate.
 
 See ADR 0004. Summary: `generateSW`, precache everything (HTML, JS, CSS, WebP, woff2, icons, manifest; the ADR's glob
 also lists `mp3`, which matches nothing while sounds are synth only, and is harmless), no runtime
-caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB, update toast never shown while ringing.
+caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB, update toast shown only while the
+timer is idle (2.1, contract 1.8.0), and Reload reloads only the tab where it was clicked (3.10).
 
 ---
 
@@ -741,11 +775,12 @@ bundled media and dependencies.
 | T7 | Debug info or source exposure | 14.3.2, 14.3.3 | `build.sourcemap: false`; ESLint `no-console` (except `console.error` in ErrorBoundary); no test-only hooks in prod code (testids are inert attributes) | frontend; devsecops (dist check: no `.map` files) |
 | T8 | Clickjacking | 14.4.7 | `frame-ancestors 'none'` + `X-Frame-Options: DENY` as **HTTP headers** (meta CSP can't set these) | devsecops (hosting, Q2) |
 | T9 | Transport and header hardening | 9.1.1, 14.4.1, 14.4.4, 14.4.5, 14.4.6 | HTTPS-only hosting, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, correct `Content-Type` for `.webmanifest`, `.webp`, `.woff2`, `.svg`, `.png` (no audio files ship) | devsecops (Q2) |
-| T10 | Malicious or stale SW update | 10.3.1 | SW and precache served same-origin over HTTPS; revision hashes; no `importScripts` from other origins; prompt-to-update | frontend (config); devsecops (review) |
+| T10 | Malicious or stale SW update | 10.3.1 | SW and precache served same-origin over HTTPS; revision hashes; no `importScripts` from other origins; prompt-to-update (`registerType: 'prompt'`, never `autoUpdate`; reload of the calling tab only, 3.10) | frontend (config); devsecops (review) |
 | T11 | Privacy: data leaving the device, excessive permissions | 8.2.2 (also 10.2.1/10.2.2, L2, noted) | No telemetry, `connect-src 'self'`; notification permission requested only from the explicit toggle; nothing sensitive stored | frontend |
 | T12 | Unneeded features shipped | 14.2.2 | No dev or test code in the bundle (ESLint bans importing `src/test/**` from production files, `.ts`/`.tsx`/`.js`/`.jsx`); the PWA dev SW is disabled in prod | frontend |
 | T13 | Subdomain takeover of the host | 10.3.3 | DNS hygiene for the chosen domain | devsecops (Q2) |
 | T14 | Alarm silent because the chosen sound can't be built: unknown id or missing recipe today, or a file that fails to fetch or decode if file sounds return (availability of the core function; devsecops wave-2 note) | - (availability, goal 2; no ASVS L1 requirement) | `startLoop` falls back to `manifest.defaults.soundId`, always a synth sound (3.6); failed loads not cached; title flash and notification run independently of audio | frontend (F7b) |
+| T15 | Alarm silent because audio stays locked: the unlock listeners go before a gesture that grants activation (touch `pointerdown`, Esc), or an update reload relocks audio while a timer is running or paused, or another tab's Reload reloads this one (F19 review, Medium and Low) | - (availability, goal 2; no ASVS L1 requirement) | Unlock listeners on `pointerup`, `click`, `keydown` (capture, `document`), kept until status is `ready` or `unsupported`, removed on unmount (3.6); update toast only while idle (2.1); `onNeedReload` reloads only the tab whose `update()` was called (3.10); title flash and notification still run while locked | frontend (F19, F20) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
 **Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
@@ -863,8 +898,8 @@ the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the 
 | F16 ∥ | 5 | `RecentsArea` + `RecentsGrid` + `RecentsSheet` + `PresetChips` (empty, list, delete focus, phone sheet) | `npx vitest run src/components/Recents` | `src/components/Recents/*` | F12 |
 | F17 ∥ | 5 | `SettingsDialog` (sound + preview, volume, notifications switch incl. denied, background picker, theme, credits; responsive panel/sheet) | `npx vitest run src/components/SettingsDialog` | `src/components/SettingsDialog/*` | F12, F6e |
 | F18 ∥ | 5 | `TimesUpAlert` (Stop, +1 min, Esc, restored "Ended at" (replaced by `lateRing` in F18b, 1.7.0), audio-locked hint) | `npx vitest run src/components/TimesUpAlert` | `src/components/TimesUpAlert/*` | F12 |
-| F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, `initTheme` called in `main.tsx` before `createRoot`, shortcuts wired, audio unlock listeners, `Toasts`, `ErrorBoundary` with Reset saved data | `npx vitest run src/app` | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18, F9c, F18b |
-| F20 | 7 | PWA + CSP: vite-plugin-pwa config (ADR 0004), web app manifest, update/offline toasts wired, build-time CSP meta plugin (section 8), `sourcemap: false`, `assetsInlineLimit: 0` | `npm run build && grep -q "Content-Security-Policy" dist/index.html && test -f dist/sw.js && ! ls dist/assets/*.map` | `vite.config.ts`, `index.html` | F19, F6e |
+| F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, `initTheme` called in `main.tsx` before `createRoot`, shortcuts wired, audio unlock listeners **per 3.6 (1.8.0)**, `Toasts` (update toast **only while idle**, 2.1, 1.8.0), `ErrorBoundary` with Reset saved data; `App`, `Toasts`, `ErrorBoundary` props as in `modules.md` 1.8.0 | `npx vitest run src/app src/components/Toasts src/components/ErrorBoundary` (including the 1.8.0 cases listed under "Follow-ups from the F19 review") | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18, F9c, F18b |
+| F20 | 7 | PWA + CSP: vite-plugin-pwa config (ADR 0004: `strategies: 'generateSW'`, **`registerType: 'prompt'`**, `injectRegister: false`), web app manifest, update/offline toasts wired: **`main.tsx` replaces F19's inert `usePwa` with `usePwaStatus`** (App takes `usePwa: () => PwaStatus`, contract 1.8.0), **`usePwaStatus` reloads only the calling tab** (3.10: `onNeedReload` + `update()` rule), build-time CSP meta plugin (section 8), `sourcemap: false`, `assetsInlineLimit: 0` | `npx vitest run src/pwa && npm run build && grep -q "Content-Security-Policy" dist/index.html && test -f dist/sw.js && ! ls dist/assets/*.map && grep -q "registerType: 'prompt'" vite.config.ts && ! grep -q "autoUpdate" vite.config.ts && ! grep -q "NO_PWA" src/main.tsx`. `src/pwa` tests (mocked `useRegisterSW` that records its options): `onNeedReload` before `update()` does not reload; `update()` then `onNeedReload` reloads once; `onNeedReload` first, then `update()` reloads directly without calling `updateServiceWorker`; `update()` alone calls `updateServiceWorker` once and does not reload | `vite.config.ts`, `index.html`, `src/main.tsx`, `src/pwa/usePwaStatus.ts`, `src/pwa/pwa.test.ts` | F19, F6e |
 | F21 | 8 | E2E suite (section 10) on `desktop` and `phone` with axe in each state and a CSP-violation listener | `npm run build && npx playwright test` | `e2e/*.spec.ts`, `e2e/fixtures.ts`, `playwright.config.ts` | F20 |
 
 Follow-ups from wave 1 (contract 1.1.0), part of the named task's scope and check:
@@ -963,6 +998,32 @@ also update every object literal typed as `TimerView` (on main 2026-12-11: only 
 |---|---|---|---|---|---|
 | F9c ∥ | 5 | **Late-ring field** (3.3 Late ring; contract 1.7.0). `timerMachine.ts`: export `LATE_RING_THRESHOLD_MS = 60_000`, `LateRing`, pure `lateRingAt(state, now)` exactly as in `modules.md`. `timerController.ts`: `TimerView.lateRing`, computed per the 3.3 table in `commit` and at boot **before** `refresh()`/the first snapshot; kept for a ringing → ringing change with the same `endedAtMs`; null when not ringing. No change to `restoreTimer`, the reducer, arming, persistence or `onRingStart`/`onRingStop`. `buildView`/`refresh` include it (it changes only together with `state`, so the once-per-second re-render rule holds) | `npx vitest run src/domain/timerMachine.test.ts src/timer/timerController.test.ts && npm run typecheck`. timerMachine: `lateRingAt` returns null for idle, running and paused; for ringing at `now - endedAtMs` = 0, 1 000, 60 000 (boundary) and -5 000 (future end); `{ endedAtMs, ringStartedAtMs: now }` at 60 001 and at 2 h; `LATE_RING_THRESHOLD_MS > CLOCK_SKEW_TOLERANCE_MS`. Controller (fake clock + manual scheduler + fake visibility): boot idle has `lateRing: null`; start 10 s, advance the scheduler 10 s (deadline fires): ringing, `lateRing` null; start 10 s, hide, advance only the clock by 10 s + 60 001 ms, wake: ringing with `lateRing = { endedAtMs: T + 10 000, ringStartedAtMs: now }` in the **first** ringing snapshot a subscriber sees; same at + 60 000: null; boot with stored running `endsAtMs = now - 61 000`: ringing, late; `now - 30 000`: ringing, null; boot with stored ringing `endedAtMs = now - 120 000`: late; with `endedAtMs = now + 5 000`: null; adoption via a storage event of a running state that ended 2 min ago: late, and `storage.write` not called; this tab ringing on time, then a storage event with ringing and the same `endedAtMs`: `lateRing` stays null (same object); a storage event with a ringing state with a different, 2-min-old `endedAtMs`: late; late ring then `stop()`, `addMinute()` (then the +1 min ring on time) and `start()`: `lateRing` null each time; `onRingStart` call count and arguments and the backend's `chronograph.active` identical to the same scenarios on 1.6.0 (no `lateRing` key ever stored). 100% coverage holds | `src/domain/timerMachine.ts`, `src/domain/timerMachine.test.ts`, `src/timer/timerController.ts`, `src/timer/timerController.test.ts` | F9b |
 | F18b | 5 | **TimesUpAlert reads `lateRing`** (2.1, 2.2; contract 1.7.0). Remove the `useState(ringing)` latch and its reset; render `Ended at {formatClockTime(view.lateRing.endedAtMs)}` inside `#times-up-details` exactly when `view.lateRing !== null`. Update the component doc comment. No other behaviour changes (Stop, +1 min, Esc, reopen on close, focus return, locked hint) | `npx vitest run src/components/TimesUpAlert`. Tests (real controller through the harness): live ring on time: no "Ended at"; start, advance only the clock 61 s past the end, fire a wake: "Ended at HH:MM" with the end time; same at exactly 60 s: none; harness booted with a stored running state that ended 61 s before boot: shown; 30 s before boot: not shown; while a late alert is open, Stop then an on-time ring: not shown; late ring then +1 min and its on-time ring: not shown; `aria-describedby` target contains the text when shown; the existing axe test runs on a late ring with the locked hint. The old "restored at load" test is replaced, not kept. `! grep -n "useState" src/components/TimesUpAlert/TimesUpAlert.tsx` (the latch is gone). 100% coverage holds | `src/components/TimesUpAlert/TimesUpAlert.tsx`, `src/components/TimesUpAlert/TimesUpAlert.test.tsx`; `src/test/fakes/services.tsx` only if the harness can't yet boot from a stored `chronograph.active` (add an optional `stored` argument; no other change) | F9c |
+
+Follow-ups from the F19 review (contract 1.8.0, devsecops 2026-12-11; T15). Carried by the F19 and F20 rows above, each
+with its own test cases below. F19 is reworked on its branch before merge; F20 is unchanged in wave and dependencies.
+- **F19, audio unlock (Medium)**: App follows the 3.6 listener rule. Tests (App rendered in the harness with a stub
+  `AudioService` whose status the test drives through its `subscribe` listeners): with status `locked`, each of
+  `pointerup`, `click` and `keydown` (Shift) on `document.body` calls `unlock` once; a `keydown` Escape calls `unlock`
+  too and the listeners stay; three gestures while still `locked` give three calls (no once-only removal); after the
+  stub turns `ready`, further `pointerup`/`click`/`keydown` don't call `unlock`; same after `unsupported`; mounting
+  with status already `ready` adds no listener (spy on `document.addEventListener` sees none of the three names);
+  `pointerdown` alone never calls `unlock`; a rejected `unlock` is swallowed and the next gesture calls again;
+  unmount while `locked` removes all three (spy on `removeEventListener` with `capture: true`) and unsubscribes
+  (the stub's listener set is empty); an event whose target handler calls `stopPropagation` in bubble phase still
+  unlocks (capture). The old "unlocks once on the first pointerdown/keydown" test is replaced, not kept.
+  Check also: `! grep -n "'pointerdown'" src/app/App.tsx`.
+- **F19, update toast (Low)**: Toasts shows the update toast only while `status === 'idle'`. Tests: `needRefresh` true
+  and idle: shown; running: not shown; paused: not shown; ringing: not shown; running, then `stop()`: shown again
+  without a new `needRefresh` edge; idle with a missed note: shown. Reload calls `pwa.update` once, Dismiss calls
+  `pwa.dismiss` once.
+- **F19 interpretation, recorded (no change asked)**: `App` takes `usePwa: () => PwaStatus` and `main.tsx` passes an
+  inert hook (`NO_PWA`: `offlineReady` and `needRefresh` false, `update` resolves, `dismiss` no-op) until F20 swaps in
+  `usePwaStatus` (F20 row and check). `PwaStatus` is `ReturnType<typeof usePwaStatus>`, exported from
+  `src/components/Toasts/Toasts.tsx` on the F19 branch; F20 may move it next to `usePwaStatus` (same type, no contract
+  change).
+- **F19 props, recorded**: `App`, `Toasts`, `ErrorBoundary` props and `OFFLINE_READY_MS` are now in `modules.md`
+  ("Component seams", 1.8.0) exactly as the F19 branch defines them; F19 reported them as a contract gap. No code
+  change for this.
 
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
 (F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9, F0c, F6g, F7b in parallel, then F6e when the

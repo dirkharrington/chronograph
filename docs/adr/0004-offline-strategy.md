@@ -29,6 +29,11 @@ Update modes: `autoUpdate` (new SW takes over and reloads) or `prompt` (user cho
   the asset test. CI fails the build if `dist/` precache entries exceed 5 MB (devsecops task D2 adds the check).
 - Updates: on `needRefresh` the UI shows a non-modal "New version ready · Reload" toast. It's never shown while `ringing`.
   Clicking it calls `updateServiceWorker(true)`. The active timer survives the reload (ADR 0002/0003).
+  **Amended 2026-12-11 (contract 1.8.0, F19 review):** the toast shows only while the timer is **idle** (not while
+  running, paused or ringing), because a reloaded document starts with audio locked and the next ring would be silent
+  until the user interacts. Reload reloads **only the tab where it was clicked**: `usePwaStatus` passes `onNeedReload`
+  to `useRegisterSW`, since the plugin's prompt mode otherwise reloads every tab that saw the waiting worker when the
+  new worker takes control. `registerType` stays `'prompt'`; `autoUpdate` remains rejected (design 3.10).
 - `onOfflineReady` shows a one-time "Ready to work offline" toast.
 - Notifications: shown from the page with `new Notification(...)`, whose `onclick` focuses the window. Where the constructor
   throws (Android Chrome), fall back to `registration.showNotification(...)` without a click handler. This keeps us on

@@ -1,2 +1,3 @@
 - [devsecops memory location](reference_devsecops_memory_location.md) — read devsecops notes from the main checkout; worktree copies lag
+- [Worktree paths](feedback_worktree_paths.md) — Edit/Write paths must include /.claude/worktrees/<id>/; guard didn't stop a main-checkout edit
 - [Follow-ups may not land](project_followups_may_not_land.md) — section-11 bullet follow-ups lack checks; grep main before relying on them

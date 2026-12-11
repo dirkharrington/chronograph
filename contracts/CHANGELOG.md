@@ -1,5 +1,22 @@
 # Contract changelog
 
+## 1.8.0 (2026-12-11)
+From the F19 devsecops review (T15, availability of the alarm). Minor and non-breaking: no signature removed or changed;
+doc comments state guarantees and one documented behaviour changes; one section added. Both schema files: version
+number only.
+- `AudioStatus`: transitions are one-way, `locked` -> `ready` | `unsupported`, both terminal. `AudioService.unlock()`:
+  safe to call on every gesture, repeated and overlapping calls allowed, a call without activation leaves `locked`,
+  callers must not de-duplicate in-flight calls. Both describe what `src/audio/audioService.ts` already does: no audio
+  code change. App relies on them for the new unlock-listener rule (design 3.6): `pointerup`, `click`, `keydown`,
+  capture, on `document`, kept until the status leaves `locked`, removed on unmount (was: one-time `pointerdown`/`keydown`,
+  which left phones silent because touch `pointerdown` grants no user activation).
+- `usePwaStatus` (same signature): `update()` reloads only the calling tab, through `onNeedReload` (the plugin's
+  default reloads every tab that saw the waiting worker). `registerType` stays `'prompt'` (ADR 0004). Task F20.
+- New "Component seams" section: `PwaStatus`, `OFFLINE_READY_MS`, `Toasts({ pwa })`, `ErrorBoundary({ children,
+  storage, reload })`, `App({ usePwa })` and the `main.tsx` composition order, as defined on the F19 branch (F19
+  reported them as a gap). `Toasts` behaviour change: the update toast shows only while the timer is idle (was: hidden
+  only while ringing), so an update reload can't relock audio under a running or paused timer (design 2.1).
+
 ## 1.7.0 (2026-12-11)
 User decision Q12 (2026-12-11): a ring that starts late because the device slept or the tab was throttled also shows
 "Ended at HH:MM", like a boot restore. Minor: one constant, one type, one pure function and one `TimerView` field added;
