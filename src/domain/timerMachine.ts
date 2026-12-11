@@ -29,6 +29,17 @@ export type TimerEvent =
   | { readonly type: 'addMinute'; readonly now: number };
 
 const IDLE = { status: 'idle' } as const;
+
+/** A running timer may end at most segmentMs + this far from now before it is rebased (T2, ASVS 5.1.4). */
+export const CLOCK_SKEW_TOLERANCE_MS = 1_000;
+
+type RunningState = Extract<TimerState, { status: 'running' }>;
+
+/** Rebase a running timer whose deadline is implausibly far away to now + segmentMs; else the same object. */
+function clampRunning(state: RunningState, now: number): RunningState {
+  if (state.endsAtMs - now <= state.segmentMs + CLOCK_SKEW_TOLERANCE_MS) return state;
+  return { ...state, endsAtMs: now + state.segmentMs };
+}
 const ADD_MINUTE_MS = 60_000;
 
 function clamp(value: number, min: number, max: number): number {
@@ -65,7 +76,7 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
         case 'tick':
           return event.now >= state.endsAtMs
             ? { status: 'ringing', timer: state.timer, endedAtMs: state.endsAtMs }
-            : state;
+            : clampRunning(state, event.now);
         default:
           return state;
       }
@@ -146,5 +157,6 @@ export function restoreTimer(persisted: TimerState, now: number): RestoreResult 
     }
     return { state: IDLE, missed: { timer: persisted.timer, endedAtMs } };
   }
+  if (persisted.status === 'running') return { state: clampRunning(persisted, now), missed: null };
   return { state: persisted, missed: null };
 }

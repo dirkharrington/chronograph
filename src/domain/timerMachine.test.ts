@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLOCK_SKEW_TOLERANCE_MS,
   progress,
   remainingMs,
   RESTORE_RING_WINDOW_MS,
@@ -251,5 +252,49 @@ describe('restoreTimer', () => {
     ['idle', idle],
   ] as const)('%s is restored as stored', (_name, state) => {
     expect(restoreTimer(state, NOW + 1e12)).toEqual({ state, missed: null });
+  });
+});
+
+describe('running-timer clock bound (T2)', () => {
+  const seg = 240_000;
+  const at = (endsAtMs: number): TimerState => ({
+    status: 'running',
+    timer: tea,
+    endsAtMs,
+    segmentMs: seg,
+  });
+  const rebased = at(NOW + seg);
+
+  it('exports a 1 000 ms tolerance', () => {
+    expect(CLOCK_SKEW_TOLERANCE_MS).toBe(1_000);
+  });
+  it('restore: endsAt = now + seg + 1000 is the same object', () => {
+    const s = at(NOW + seg + 1_000);
+    const r = restoreTimer(s, NOW);
+    expect(r.state).toBe(s);
+    expect(r.missed).toBeNull();
+  });
+  it.each([NOW + seg + 1_001, 8.64e15])('restore: endsAt %s is rebased to now + seg', (endsAt) => {
+    const r = restoreTimer(at(endsAt), NOW);
+    expect(r).toEqual({ state: rebased, missed: null });
+    expect((r.state as { timer: TimerSpec }).timer).toBe(tea);
+  });
+  it('restore: endsAt <= now still rings or is missed, never rebased', () => {
+    expect(restoreTimer(at(NOW), NOW).state.status).toBe('ringing');
+    expect(restoreTimer(at(NOW - RESTORE_RING_WINDOW_MS - 1), NOW).missed).not.toBeNull();
+  });
+  it('restore: paused at full segment and ringing with a future endedAt are unchanged', () => {
+    const p: TimerState = { status: 'paused', timer: tea, remainingMs: seg, segmentMs: seg };
+    const r: TimerState = { status: 'ringing', timer: tea, endedAtMs: NOW + 1e9 };
+    expect(restoreTimer(p, NOW).state).toBe(p);
+    expect(restoreTimer(r, NOW).state).toBe(r);
+  });
+  it('tick: at endsAt - now = seg is the same object', () => {
+    const s = at(NOW + seg);
+    expect(timerReducer(s, { type: 'tick', now: NOW })).toBe(s);
+  });
+  it('tick: at seg + 1001 rebases, at now >= endsAt rings', () => {
+    expect(timerReducer(at(NOW + seg + 1_001), { type: 'tick', now: NOW })).toEqual(rebased);
+    expect(timerReducer(at(NOW), { type: 'tick', now: NOW }).status).toBe('ringing');
   });
 });
