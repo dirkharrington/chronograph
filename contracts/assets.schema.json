@@ -3,7 +3,7 @@
   "$id": "https://chronograph.local/contracts/assets.schema.json",
   "title": "Chronograph asset manifest",
   "description": "Schema for src/assets/manifest.json: every bundled sound (since 1.4.0 all code-synthesised), background photo, font and app icon. The asset test (task F6a) validates the manifest against this schema, checks that every file under src/assets/sounds, src/assets/backgrounds and public/icons has exactly one entry and vice versa, that sha256 and bytes match the file on disk, and that ASSETS.md has a row with the same id, title, author, sourceUrl and licence for every entry. Every id is unique across the whole manifest (sounds, backgrounds, fonts and icons together), which JSON Schema cannot express, so the asset test checks it. File paths are relative to the repository root.",
-  "x-contract-version": "1.7.0",
+  "x-contract-version": "1.8.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "defaults", "sounds", "backgrounds", "fonts", "icons"],

@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.7.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.8.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -464,12 +464,23 @@ export interface AudioContextLike {
   decodeAudioData(data: ArrayBuffer): Promise<AudioBuffer>;
 }
 
+/**
+ * Starts 'locked'. Transitions are one-way (1.8.0, documents existing behaviour): 'locked' -> 'ready' or
+ * 'locked' -> 'unsupported'; both are terminal. Listeners fire only on a change.
+ */
 export type AudioStatus = 'locked' | 'ready' | 'unsupported';
 
 export interface AudioService {
   getStatus(): AudioStatus;
   subscribe(listener: () => void): () => void;
-  /** Call from a user gesture. Creates/resumes the context, plays a silent buffer, starts any pending loop. */
+  /**
+   * Call from a user gesture. Creates/resumes the context, plays a silent buffer, starts any pending loop.
+   * Safe to call on every gesture (1.8.0): repeated and overlapping calls are allowed and harmless. A call without user
+   * activation leaves the status 'locked' (resume() may reject, resolve with the context still suspended, or stay
+   * pending until a later call that has activation lets the context start). Once 'ready' or 'unsupported', a call
+   * changes nothing. Callers keep calling until getStatus() is no longer 'locked' (design 3.6) and must not
+   * de-duplicate in-flight calls.
+   */
   unlock(): Promise<void>;
   /**
    * Plays once (no gap/loop), cancelling any earlier preview. Never interrupts a ringing loop.
@@ -651,6 +662,11 @@ export function useGlobalShortcuts(): void;
 // ---------------------------------------------------------------------------
 // src/pwa/usePwaStatus.ts, useOnlineStatus.ts
 // ---------------------------------------------------------------------------
+/**
+ * registerType 'prompt' (ADR 0004). update() reloads THIS tab only (1.8.0, design 3.10): useRegisterSW gets an
+ * onNeedReload that reloads only if this tab's update() was called; in any other tab it just notes that the new
+ * worker already controls the page (needRefresh stays true), and a later update() there reloads directly.
+ */
 export function usePwaStatus(): {
   readonly offlineReady: boolean;
   readonly needRefresh: boolean;
@@ -678,7 +694,49 @@ export interface AppServices {
 export function createBrowserServices(win: Window): AppServices;
 export function AppServicesProvider(props: { services: AppServices; children: React.ReactNode }): React.JSX.Element;
 export function useServices(): AppServices; // throws outside the provider (programming error)
+
+// ---------------------------------------------------------------------------
+// Component seams (1.8.0). Only the components that the composition root (src/main.tsx) or another task wires up are
+// listed; every other component's props are private to the task that owns it.
+// ---------------------------------------------------------------------------
+
+// src/components/Toasts/Toasts.tsx
+/** The shape usePwaStatus returns. Declared here (F19); F20 may move it next to usePwaStatus, same type. */
+export type PwaStatus = ReturnType<typeof usePwaStatus>;
+/** How long "Ready to work offline" stays, in ms (design 2.1). */
+export const OFFLINE_READY_MS = 6000;
+/**
+ * The one role="status" region, always mounted. "Ready to work offline" once (hides after OFFLINE_READY_MS through
+ * services.scheduler). "New version ready" with Reload (pwa.update()) and Dismiss (pwa.dismiss()) only while
+ * useTimer().state.status === 'idle' (1.8.0, design 2.1). Must be rendered inside AppServicesProvider.
+ */
+export function Toasts(props: { readonly pwa: PwaStatus }): React.JSX.Element;
+
+// src/components/ErrorBoundary/ErrorBoundary.tsx (class component; outermost, OUTSIDE AppServicesProvider)
+/**
+ * Render errors show a fallback <main> (data-testid="error-fallback") with no error text: "Reload" calls reload();
+ * "Reset saved data" calls storage.forceRemove for settingsKey, recentsKey and activeKey, then reload().
+ * componentDidCatch logs with console.error only (T7).
+ */
+export class ErrorBoundary extends React.Component<{
+  readonly children: React.ReactNode;
+  readonly storage: AppStorage;  // used only by "Reset saved data"
+  readonly reload: () => void;   // window.location.reload() in main.tsx
+}> {}
+
+// src/app/App.tsx
+/**
+ * Page assembly (design 2). Must be rendered inside AppServicesProvider. usePwa is called as a hook, so it must be a
+ * stable function: main.tsx passes an inert hook (offlineReady and needRefresh false, update resolves, dismiss no-op)
+ * until F20 passes usePwaStatus. App owns the audio unlock listeners (design 3.6) and mounts TimesUpAlert for the
+ * page's lifetime.
+ */
+export function App(props: { readonly usePwa: () => PwaStatus }): React.JSX.Element;
 ```
+
+Composition in `src/main.tsx` (F19; F20 changes only the `usePwa` argument):
+`StrictMode > ErrorBoundary(storage = services.storage, reload) > AppServicesProvider(services) > App(usePwa)`, where
+`services = createBrowserServices(window)` is created once, after `initTheme` and before `createRoot`.
 
 ## Stable DOM hooks for e2e
 
