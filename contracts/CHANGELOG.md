@@ -1,5 +1,20 @@
 # Contract changelog
 
+## 1.9.0 (2026-12-11)
+User decision Q2 (2026-12-11): hosting on GitHub Pages (ADR 0005). Pages can't send `frame-ancestors` or
+`X-Frame-Options`, so the app guards against framing itself (T8, ASVS 14.4.7). Minor and non-breaking: one pure
+function, one component and one testid added; no signature removed or changed; no persisted shape changed (both schema
+files: version number only).
+- New `isFramed(win)` in `src/app/frameGuard.ts` and `FramedNotice({ href })` in
+  `src/components/FramedNotice/FramedNotice.tsx` ("Component seams"). Task F20b.
+- Composition in `src/main.tsx`: after `initTheme`, a framed document renders only `FramedNotice` (no services, no SW
+  registration); the unframed composition is unchanged.
+- New stable e2e hook `framed-notice`.
+- Not contract changes, recorded for context: the build-time base (`CHRONOGRAPH_BASE`, default `/chronograph/`), the
+  manifest `id`/`start_url`/`scope`, the SW scope and the referrer meta are build configuration (design 6.1, 8; F20
+  rules P1-P7). The CSP string is unchanged. Storage keys are unchanged; on a github.io project site the origin is shared
+  with the account's other Pages sites (design T16), which the existing guards already treat as untrusted input.
+
 ## 1.8.0 (2026-12-11)
 From the F19 devsecops review (T15, availability of the alarm). Minor and non-breaking: no signature removed or changed;
 doc comments state guarantees and one documented behaviour changes; one section added. Both schema files: version

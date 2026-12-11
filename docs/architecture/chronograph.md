@@ -2,8 +2,9 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.8.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
-- Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
+- Contract (v1.9.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`, `0005-hosting-github-pages.md`
+- Hosting (Q2, user 2026-12-11): GitHub Pages, project site `https://<user>.github.io/chronograph/` (ADR 0005, sections 6.1, 6.2, 8.1)
 
 ---
 
@@ -458,6 +459,22 @@ set back, or the stored value was edited (devtools, an extension, another tab). 
   root: `main.tsx` passes an inert hook (`offlineReady` and `needRefresh` false, `update` resolves, `dismiss` no-op)
   until F20 swaps in `usePwaStatus`. The prop must be a stable function (it is called as a hook).
 - `useOnlineStatus` uses `navigator.onLine` and the `online`/`offline` events. It only drives the chip.
+- Registration path and scope follow the build-time base (6.1): `${base}sw.js`, scope `base`.
+
+### 3.12 Frame guard (`src/app/frameGuard.ts`, `src/components/FramedNotice/`; contract 1.9.0, F20b)
+
+GitHub Pages can't send `frame-ancestors` or `X-Frame-Options`, and a meta element can't carry either (8.1). So the
+app refuses to run inside a frame:
+- `isFramed(win)` (pure, injected window): `win.top !== win.self`; true when `top` is null or reading it throws.
+  Comparing window references is allowed across origins, so this works in cross-origin frames.
+- `main.tsx`, after `initTheme` and before `createBrowserServices`: if `isFramed(window)`, render
+  `<StrictMode><FramedNotice href={window.location.href} /></StrictMode>` into `#root` and nothing else. No services,
+  no SW registration, no storage listeners, no audio: a framed copy has nothing to click that changes state.
+- `FramedNotice`: `<main data-testid="framed-notice">` with `<h1>Chronograph</h1>`, the text "Chronograph can't run
+  inside another page.", and a link "Open Chronograph" to `href` with `target="_blank"` and `rel="noopener noreferrer"`
+  (a new tab, because a sandboxed frame may block top navigation). Theme tokens only; the link is a 44 px target.
+- A frame with scripts disabled (`sandbox` without `allow-scripts`) runs nothing and shows an empty page.
+- Not frame-busting (`top.location = …`): that needs top-navigation rights, fights `sandbox`, and adds nothing here.
 
 ### 3.11 Storage adapter (`src/storage/appStorage.ts`)
 
@@ -606,6 +623,61 @@ See ADR 0004. Summary: `generateSW`, precache everything (HTML, JS, CSS, WebP, w
 also lists `mp3`, which matches nothing while sounds are synth only, and is harmless), no runtime
 caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB, update toast shown only while the
 timer is idle (2.1, contract 1.8.0), and Reload reloads only the tab where it was clicked (3.10).
+
+### 6.1 Base path (GitHub Pages, ADR 0005)
+
+A project site is served from `/<repo>/`. The repo has no remote yet, so the design assumes the project site
+`https://<user>.github.io/chronograph/`. The base is **one build-time value**: `config/base.ts` exports
+`DEFAULT_BASE = '/chronograph/'` and `resolveBase(env)`, which returns `env.CHRONOGRAPH_BASE` when it is set and not
+empty, else the default, and throws unless the value matches `^/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*$` (starts and ends
+with `/`; no empty, `.` or `..` segment; no scheme, query or hash). `vite.config.ts` and `playwright.config.ts` both call
+it; neither holds a second `/chronograph/` literal. A custom domain or a user site builds with `CHRONOGRAPH_BASE=/`;
+the deploy workflow passes the repository variable `CHRONOGRAPH_BASE` (empty means the default; D7).
+
+| Item | At base `/chronograph/` | How it follows the base |
+|---|---|---|
+| App URL | `https://<user>.github.io/chronograph/` | Pages project site; `/chronograph` (no slash) gets a 301 from Pages |
+| SW script and scope | `/chronograph/sw.js`, scope `/chronograph/` | VitePWA `scope: base` (explicit); the script path follows Vite `base`. Scope equals the script's directory, so no `Service-Worker-Allowed` header is needed (Pages can't send one) |
+| Web app manifest | `/chronograph/manifest.webmanifest`; `id`, `start_url`, `scope` all `/chronograph/` | Set explicitly from `base` in the VitePWA `manifest` (not left to plugin defaults) |
+| Manifest icons | `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-maskable.png` | **Relative** `src` (no leading `/`), resolved against the manifest URL to `/chronograph/icons/…` |
+| `index.html` links (favicon, entry script) | source `/icons/favicon.svg` becomes `/chronograph/icons/favicon.svg` | Vite rewrites root-absolute URLs in `index.html` |
+| JS, CSS, font, background photos and thumbnails | `/chronograph/assets/<name>-<hash>.<ext>` | Vite imports only: `import.meta.glob(…, { query: '?url' })` in `assets.ts`, CSS `url()`. `Background` sets `--bg-image` from those URLs, so they carry the base. Code never writes a root-absolute path; a `public/` file used from code would go through `import.meta.env.BASE_URL` |
+| Precache list | entries relative to the SW (`index.html`, `assets/…`, `manifest.webmanifest`) | Workbox `generateSW` default. `navigateFallback: 'index.html'` resolves against the SW URL to `/chronograph/index.html`. No `modifyURLPrefix`, no `additionalManifestEntries` |
+| E2E server | `http://localhost:4173/chronograph/` | `vite preview` serves under `base`; Playwright `use.baseURL` and `webServer.url` come from `resolveBase`. Specs navigate with `page.goto('./')`: `'/'` resolves to the server root, outside the base |
+
+Changing the base or the host later changes the URL, and a new host also changes the origin. Installed apps, the SW
+and saved recents and settings (localStorage is per origin) stay at the old URL; users start fresh at the new one.
+So the domain should be settled before the app is shared (Q15).
+
+### 6.2 Service worker on GitHub Pages
+
+- **Cache-Control.** Pages sends `Cache-Control: max-age=600` on every file and it can't be changed. Updates still
+  arrive: the browser's update check fetches `sw.js` past the HTTP cache (default `updateViaCache: 'imports'`; the
+  imported `workbox-<hash>.js` has a hashed name). Workbox fetches revisioned entries (`index.html`,
+  `manifest.webmanifest`) with a `__WB_REVISION__` query, so they miss every cache, and hashed assets have new URLs.
+  An install fails as a whole if one precache fetch fails, and the browser retries later, so a CDN edge that still holds
+  the old `index.html` can't produce a mixed precache. Residual: a first-time visitor in the 10 minutes after a deploy
+  can get an edge-cached old `index.html` whose hashed files are gone, and sees an empty page until a reload after the
+  cache expires. Accepted: rare, and it heals itself within 10 minutes.
+- **404.** No `404.html`. The app has one route and `start_url` is the base. Once the SW is installed, every navigation
+  inside the scope gets the precached `index.html` (`navigateFallback`); before that, an unknown path correctly gets
+  GitHub's 404 page. Offline, `/chronograph` without the slash is outside the scope and fails; the installed app and
+  copied links use the slash form. Accepted.
+- **Jekyll.** The deploy uploads `dist/` as a Pages artifact, which is served as-is (no Jekyll run), so no `.nojekyll`
+  is needed and `_`-prefixed chunk names survive.
+
+```mermaid
+flowchart LR
+  push["push to main"] --> ci["ci.yml (workflow_call)"]
+  push --> gates["team-gates.yml (workflow_call)"]
+  ci --> build["build: npm run build, D2 dist gate, upload-pages-artifact"]
+  gates --> build
+  build --> deploy["deploy: deploy-pages, environment github-pages"]
+  deploy --> verify["verify: check-pages.sh on page_url (D7b)"]
+  deploy --> cdn[("GitHub Pages CDN, max-age 600")]
+  cdn --> browser["Browser at /chronograph/"]
+  browser --> sw[("SW precache, scope /chronograph/")]
+```
 
 ---
 
@@ -762,7 +834,10 @@ bundled media and dependencies.
 3. npm registry to build (supply chain).
 4. Third-party asset sources (Wikimedia Commons and NASA for photos; the font's npm package) to repo. Sounds don't cross
    this boundary: they are synthesised in code.
-5. Hosting/CDN to browser to SW cache (whatever is served first is cached).
+5. GitHub Pages (its CDN) to browser to SW cache (whatever is served first is cached). Pages sends no response header
+   that we control (8.1).
+6. Other pages on the same origin. On a project site the origin `https://<user>.github.io` is shared with every other
+   Pages site of the same account (T16).
 
 | # | Risk | ASVS | Mitigation | Owner |
 |---|---|---|---|---|
@@ -773,14 +848,15 @@ bundled media and dependencies.
 | T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json` (no sound host since 1.4.0; since 1.5.0 `SoundOrigin` makes every sound `origin: "original"` with no `sourceUrl`, so a third-party sound fails the schema); shipped sounds synth only (section 9 rule 8); re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
 | T6 | Dependency licence incompatible | project rule | Production licence allowlist check in CI | devsecops |
 | T7 | Debug info or source exposure | 14.3.2, 14.3.3 | `build.sourcemap: false`; ESLint `no-console` (except `console.error` in ErrorBoundary); no test-only hooks in prod code (testids are inert attributes) | frontend; devsecops (dist check: no `.map` files) |
-| T8 | Clickjacking | 14.4.7 | `frame-ancestors 'none'` + `X-Frame-Options: DENY` as **HTTP headers** (meta CSP can't set these) | devsecops (hosting, Q2) |
-| T9 | Transport and header hardening | 9.1.1, 14.4.1, 14.4.4, 14.4.5, 14.4.6 | HTTPS-only hosting, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, correct `Content-Type` for `.webmanifest`, `.webp`, `.woff2`, `.svg`, `.png` (no audio files ship) | devsecops (Q2) |
-| T10 | Malicious or stale SW update | 10.3.1 | SW and precache served same-origin over HTTPS; revision hashes; no `importScripts` from other origins; prompt-to-update (`registerType: 'prompt'`, never `autoUpdate`; reload of the calling tab only, 3.10) | frontend (config); devsecops (review) |
+| T8 | Clickjacking (another site frames the app) | 14.4.7 | GitHub Pages can't send `frame-ancestors` or `X-Frame-Options`, and a meta element can't carry either (8.1). Compensating control: the **frame guard** (3.12): when `window.top !== window.self` the app isn't mounted and a notice with an "Open Chronograph" link (new tab) renders instead. A frame with scripts disabled shows an empty page. Residual risk accepted (8.1) | frontend (F20b); devsecops (F21 review, D7b record) |
+| T9 | Transport and header hardening | 9.1.1, 14.4.1, 14.4.4, 14.4.5, 14.4.6, 14.5.3 | HTTPS from GitHub Pages with "Enforce HTTPS" on (HTTP gets a 301 to HTTPS); CSP `upgrade-insecure-requests`; `<meta name="referrer" content="no-referrer">` (14.4.6); `Content-Type` with charset set by Pages from the file extension, checked for `.html`, `.js`, `.css`, `.webmanifest`, `.webp`, `.woff2`, `.svg`, `.png` (no audio files ship). HSTS, `nosniff` and CORS are whatever Pages sends: not configurable, recorded and accepted in 8.1 | frontend (F20: referrer meta); devsecops (D7, D7b) |
+| T10 | Malicious or stale SW update | 10.3.1 | SW and precache served same-origin over HTTPS; SW scope is the base (`/chronograph/`, 6.1); revision hashes; no `importScripts` from other origins; prompt-to-update (`registerType: 'prompt'`, never `autoUpdate`; reload of the calling tab only, 3.10); deploy only after the CI and team gates pass on `main` (D7) | frontend (config); devsecops (review, D7) |
 | T11 | Privacy: data leaving the device, excessive permissions | 8.2.2 (also 10.2.1/10.2.2, L2, noted) | No telemetry, `connect-src 'self'`; notification permission requested only from the explicit toggle; nothing sensitive stored | frontend |
 | T12 | Unneeded features shipped | 14.2.2 | No dev or test code in the bundle (ESLint bans importing `src/test/**` from production files, `.ts`/`.tsx`/`.js`/`.jsx`); the PWA dev SW is disabled in prod | frontend |
-| T13 | Subdomain takeover of the host | 10.3.3 | DNS hygiene for the chosen domain | devsecops (Q2) |
+| T13 | Subdomain or domain takeover of the host | 10.3.3 | Project site on `<user>.github.io`: GitHub owns the DNS, so there is nothing of ours to take over (N/A today). If Q15 moves the app to a custom domain: verify the domain in the account's Pages settings before adding it, and remove the DNS record before unpublishing the site | devsecops (D7b; Q15) |
 | T14 | Alarm silent because the chosen sound can't be built: unknown id or missing recipe today, or a file that fails to fetch or decode if file sounds return (availability of the core function; devsecops wave-2 note) | - (availability, goal 2; no ASVS L1 requirement) | `startLoop` falls back to `manifest.defaults.soundId`, always a synth sound (3.6); failed loads not cached; title flash and notification run independently of audio | frontend (F7b) |
 | T15 | Alarm silent because audio stays locked: the unlock listeners go before a gesture that grants activation (touch `pointerdown`, Esc), or an update reload relocks audio while a timer is running or paused, or another tab's Reload reloads this one (F19 review, Medium and Low) | - (availability, goal 2; no ASVS L1 requirement) | Unlock listeners on `pointerup`, `click`, `keydown` (capture, `document`), kept until status is `ready` or `unsupported`, removed on unmount (3.6); update toast only while idle (2.1); `onNeedReload` reloads only the tab whose `update()` was called (3.10); title flash and notification still run while locked | frontend (F19, F20) |
+| T16 | Same-origin neighbours (Q2, GitHub Pages): another Pages site of the same account, or the account's user site at `/`, runs script on `https://<user>.github.io`. It can read and write `chronograph.*` in localStorage, edit the Workbox precache in Cache Storage (which this app's SW serves offline), unregister this app's SW, or register a root-scoped SW that answers a first navigation before ours installs | - (no L1 requirement covers origin sharing; integrity of the shipped code, as T10) | Stored data is already untrusted input (T2 guards). The rest relies on every Pages site of the account being the owner's own code. Accepted for the project site (8.1). A custom domain (Q15) gives the app its own origin and removes the risk | devsecops (D7b record); user (Q15) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
 **Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
@@ -791,9 +867,41 @@ default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-sr
 ```
 
 Notes: React writes `style` through the CSSOM, which `style-src 'self'` allows. `build.assetsInlineLimit: 0` avoids
-`data:` URLs. vite-plugin-pwa uses `injectRegister: false`. The same policy plus `frame-ancestors 'none'` goes into the
-hosting headers once Q2 is settled. Trusted Types (`require-trusted-types-for 'script'`) is an optional hardening for
-devsecops to trial (D2). E2E fails on any `securitypolicyviolation` event.
+`data:` URLs. vite-plugin-pwa uses `injectRegister: false`. Trusted Types (`require-trusted-types-for 'script'`) is an
+optional hardening for devsecops to trial (D2). E2E fails on any `securitypolicyviolation` event.
+
+**GitHub Pages (Q2, ADR 0005).** Pages can't send response headers, so this meta element is the only CSP. The string
+above is unchanged. A meta CSP ignores `frame-ancestors`, `report-uri`/`report-to` and `sandbox` (Chrome logs an error
+for each), so the policy must contain none of them; framing is handled by the frame guard (T8, 3.12). A meta CSP also
+doesn't apply to a non-HTML file opened directly, so shipped SVGs must hold no script (D2 checks), and it doesn't cover
+the SW script (Workbox-generated, same-origin imports only, T10). `'self'` is the whole origin `https://<user>.github.io`,
+not the base path: CSP can't narrow it, which is part of T16.
+
+**Referrer** (14.4.6): `index.html` carries `<meta name="referrer" content="no-referrer" />` directly after
+`<meta charset="UTF-8" />`, static in dev and build. External links (Settings > Credits) also keep
+`rel="noopener noreferrer"`.
+
+### 8.1 Headers on GitHub Pages (ASVS 4.0.3 L1)
+
+GitHub Pages serves HTTPS and enforces it when "Enforce HTTPS" is on (always available for `*.github.io`). It sends no
+custom headers. What it does send is recorded by D7b in `docs/security/hosting.md`; the decisions below hold whatever it
+sends.
+
+| Control | ASVS | On GitHub Pages | Chronograph's answer | Status and rationale |
+|---|---|---|---|---|
+| Content-Security-Policy | 14.4.3 | No custom header | Build-time meta CSP (section 8), checked by F20 and D2 | **Met** by the meta element, within its limits (no `frame-ancestors`, reporting or `sandbox`) |
+| Framing: `frame-ancestors`, `X-Frame-Options` | 14.4.7 | Neither can be sent; a meta element can't carry either | Frame guard (3.12, F20b; E2E in F21) | **Compensating control.** Residual: a frame with scripts disabled shows an empty page (nothing to click); a framed copy with scripts shows only the notice. **Accepted** |
+| Strict-Transport-Security | 14.4.5 | Not configurable. HTTP gets a 301 to HTTPS with "Enforce HTTPS" on. D7b records whether an HSTS header is sent and whether `github.io` is preloaded | Enforce HTTPS (D7b checks `https_enforced`), CSP `upgrade-insecure-requests`; the installed app starts from the https `start_url` and runs from the SW cache | If no HSTS: **accepted risk**. Only a first visit typed without `https://` on a hostile network can be stripped. There are no credentials or server-side data, and after install the SW serves the app without the network |
+| X-Content-Type-Options: nosniff | 14.4.4 | Not configurable; D7b records it | Every file is our own build output, typed by Pages from its extension (D7b checks each type); no user-uploaded content; scripts limited to `'self'` | If absent: **accepted risk**. Sniffing can only reinterpret files we wrote |
+| Referrer-Policy | 14.4.6 | No header | `<meta name="referrer" content="no-referrer">`; external links `rel="noopener noreferrer"` | **Met** |
+| Content-Type with charset | 14.4.1 | From the extension; HTML is `text/html; charset=utf-8` | `<meta charset="UTF-8">`; D7b checks each shipped type | **Met** (D7b verifies) |
+| CORS `Access-Control-Allow-Origin` | 14.5.3 | Pages sends `*` on static files (D7b records it) | Public static files, no credentials, no server-side data | **Accepted**: other origins can read only what anyone can download |
+| Permissions-Policy | (not in ASVS 4.0.3) | No header; there is no meta form | The only permission used is notifications, requested from an explicit toggle; the frame guard keeps the app out of frames | **Accepted**, no requirement |
+| TLS | 9.1.1 | GitHub-managed certificate on `*.github.io` | "Enforce HTTPS" on (D7b) | **Met** |
+| Origin isolation | - (T16) | `<user>.github.io` is shared by all Pages sites of the account | Storage treated as untrusted (T2) | **Accepted** for the project site; removed by a custom domain (Q15) |
+
+Upgrade path if a header becomes mandatory (for example a later ASVS level): a CDN in front of Pages that adds headers,
+or another host. That is a cost and vendor decision for the user, not part of this design.
 
 ---
 
@@ -852,7 +960,7 @@ from code, and their ASSETS.md row says "Synthesised in code (src/audio/synthRec
 | Unit (injected) | Vitest + fakes (`src/test/fakes/`: FakeClock, ManualScheduler, FakeVisibility, MemoryBackend, FakeAudioContext, FakeOfflineContext, FakeNotification) | controller scheduling, wake, restore, cross-tab; storage failures; audio lock, loop and preview; notifier fallback |
 | Component | RTL + user-event, jsdom (`<dialog>` shim in `src/test/setup.ts` if jsdom lacks `showModal`) | each component in each state from section 2.2; keyboard paths; focus management |
 | Contract | Vitest + Ajv | storage fixtures against schema and guards; manifest against asset schema |
-| E2E | Playwright `desktop` and `phone` projects against `vite preview`; `page.clock` for time; `@axe-core/playwright` in each state (empty, running, paused, ringing, settings open, recents sheet open, dark theme) | smoke: type `tea 4m`, Enter, fast-forward, alert shows, Stop, card appears first; Alt+1 restarts (desktop); reload mid-run restores; offline: wait for SW, `context.setOffline(true)`, reload, app and background load and a sound preview plays (synth, no fetch); zero `securitypolicyviolation` events |
+| E2E | Playwright `desktop` and `phone` projects against `vite preview` at the base (`http://localhost:4173/chronograph/`, 6.1; specs use `page.goto('./')`); `page.clock` for time; `@axe-core/playwright` in each state (empty, running, paused, ringing, settings open, recents sheet open, dark theme) | smoke: type `tea 4m`, Enter, fast-forward, alert shows, Stop, card appears first; Alt+1 restarts (desktop); reload mid-run restores; offline: wait for SW, the registration's `scope` equals the base URL, `context.setOffline(true)`, reload, app and background load and a sound preview plays (synth, no fetch); framed (3.12): a page whose only content is an `<iframe>` of the base URL shows `framed-notice` in the frame and no command bar; zero `securitypolicyviolation` events |
 
 Coverage: 100% statements, branches, functions and lines over `src/**/*.{ts,tsx}`. Exclusions, each with a reason in the
 Vitest config: `src/**/*.d.ts` (type-only), `src/platform/types.ts` (type-only), `src/test/**` (test helpers). Generated
@@ -899,8 +1007,9 @@ the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the 
 | F17 ∥ | 5 | `SettingsDialog` (sound + preview, volume, notifications switch incl. denied, background picker, theme, credits; responsive panel/sheet) | `npx vitest run src/components/SettingsDialog` | `src/components/SettingsDialog/*` | F12, F6e |
 | F18 ∥ | 5 | `TimesUpAlert` (Stop, +1 min, Esc, restored "Ended at" (replaced by `lateRing` in F18b, 1.7.0), audio-locked hint) | `npx vitest run src/components/TimesUpAlert` | `src/components/TimesUpAlert/*` | F12 |
 | F19 | 6 | `App` assembly: layout grid for desktop/tablet/phone, `initTheme` called in `main.tsx` before `createRoot`, shortcuts wired, audio unlock listeners **per 3.6 (1.8.0)**, `Toasts` (update toast **only while idle**, 2.1, 1.8.0), `ErrorBoundary` with Reset saved data; `App`, `Toasts`, `ErrorBoundary` props as in `modules.md` 1.8.0 | `npx vitest run src/app src/components/Toasts src/components/ErrorBoundary` (including the 1.8.0 cases listed under "Follow-ups from the F19 review") | `src/app/App.tsx`, `src/app/App.module.css`, `src/components/Toasts/*`, `src/components/ErrorBoundary/*`, `src/main.tsx`, tests | F13-F18, F9c, F18b |
-| F20 | 7 | PWA + CSP: vite-plugin-pwa config (ADR 0004: `strategies: 'generateSW'`, **`registerType: 'prompt'`**, `injectRegister: false`), web app manifest, update/offline toasts wired: **`main.tsx` replaces F19's inert `usePwa` with `usePwaStatus`** (App takes `usePwa: () => PwaStatus`, contract 1.8.0), **`usePwaStatus` reloads only the calling tab** (3.10: `onNeedReload` + `update()` rule), build-time CSP meta plugin (section 8), `sourcemap: false`, `assetsInlineLimit: 0` | `npx vitest run src/pwa && npm run build && grep -q "Content-Security-Policy" dist/index.html && test -f dist/sw.js && ! ls dist/assets/*.map && grep -q "registerType: 'prompt'" vite.config.ts && ! grep -q "autoUpdate" vite.config.ts && ! grep -q "NO_PWA" src/main.tsx`. `src/pwa` tests (mocked `useRegisterSW` that records its options): `onNeedReload` before `update()` does not reload; `update()` then `onNeedReload` reloads once; `onNeedReload` first, then `update()` reloads directly without calling `updateServiceWorker`; `update()` alone calls `updateServiceWorker` once and does not reload | `vite.config.ts`, `index.html`, `src/main.tsx`, `src/pwa/usePwaStatus.ts`, `src/pwa/pwa.test.ts` | F19, F6e |
-| F21 | 8 | E2E suite (section 10) on `desktop` and `phone` with axe in each state and a CSP-violation listener | `npm run build && npx playwright test` | `e2e/*.spec.ts`, `e2e/fixtures.ts`, `playwright.config.ts` | F20 |
+| F20 | 7 | PWA + CSP: vite-plugin-pwa config (ADR 0004: `strategies: 'generateSW'`, **`registerType: 'prompt'`**, `injectRegister: false`), web app manifest, update/offline toasts wired: **`main.tsx` replaces F19's inert `usePwa` with `usePwaStatus`** (App takes `usePwa: () => PwaStatus`, contract 1.8.0), **`usePwaStatus` reloads only the calling tab** (3.10: `onNeedReload` + `update()` rule), build-time CSP meta plugin (section 8), `sourcemap: false`, `assetsInlineLimit: 0`. **GitHub Pages (Q2, ADR 0005): rules P1-P7 under "F20 on GitHub Pages" below** (base from `config/base.ts`, manifest `id`/`start_url`/`scope`, relative icons, SW scope, unchanged CSP, referrer meta, E2E base) | The command block under "F20 on GitHub Pages" below (it contains the original checks). `src/pwa` tests (mocked `useRegisterSW` that records its options): `onNeedReload` before `update()` does not reload; `update()` then `onNeedReload` reloads once; `onNeedReload` first, then `update()` reloads directly without calling `updateServiceWorker`; `update()` alone calls `updateServiceWorker` once and does not reload. `tests/config/base.test.ts` as listed under P1 | `vite.config.ts`, `index.html`, `src/main.tsx`, `src/pwa/usePwaStatus.ts`, `src/pwa/pwa.test.ts`, `config/base.ts`, `tests/config/base.test.ts`, `tsconfig.node.json`, `playwright.config.ts`, `e2e/shell.spec.ts` | F19, F6e |
+| F20b | 7 | **Frame guard** (T8, ASVS 14.4.7; design 3.12, 8.1; contract 1.9.0). `isFramed(win)` in `src/app/frameGuard.ts`; `FramedNotice` component; `main.tsx` renders only `FramedNotice` when framed, after `initTheme` and before `createBrowserServices` (`modules.md` composition, 1.9.0) | `npx vitest run src/app/frameGuard.test.ts src/components/FramedNotice tests/theme && grep -q "isFramed(window)" src/main.tsx`. `isFramed`: false when `top === self`; true when `top` is another object; true when `top` is null; true when the `top` getter throws. `FramedNotice`: renders `<main data-testid="framed-notice">`, an `h1` "Chronograph", the text of 3.12, and a link named "Open Chronograph" whose `href` is the prop, with `target="_blank"` and `rel="noopener noreferrer"`; axe finds no violations; the tokens-usage test passes on its CSS. 100% coverage holds | `src/app/frameGuard.ts`, `src/app/frameGuard.test.ts`, `src/components/FramedNotice/FramedNotice.tsx`, `src/components/FramedNotice/FramedNotice.module.css`, `src/components/FramedNotice/FramedNotice.test.tsx`, `src/main.tsx` | F20 |
+| F21 | 8 | E2E suite (section 10) on `desktop` and `phone` with axe in each state and a CSP-violation listener, at the base URL (6.1): every spec navigates with `page.goto('./')`; the offline spec asserts the SW registration `scope` equals `baseURL`; a framed spec (`page.setContent` with one `<iframe title="framed" src="${baseURL}">`) finds `framed-notice` inside the frame and no command bar | `npm run build && npx playwright test && ! grep -rn "goto('/')" e2e` | `e2e/*.spec.ts`, `e2e/fixtures.ts`, `playwright.config.ts` | F20, F20b |
 
 Follow-ups from wave 1 (contract 1.1.0), part of the named task's scope and check:
 - **F3b** switches `src/storage/appStorage.ts` to the generic `remove<T>(key: PersistedKey<T>)` (the F3 build still has
@@ -1025,10 +1134,71 @@ with its own test cases below. F19 is reworked on its branch before merge; F20 i
   ("Component seams", 1.8.0) exactly as the F19 branch defines them; F19 reported them as a contract gap. No code
   change for this.
 
+#### F20 on GitHub Pages (Q2, user 2026-12-11; ADR 0005; design 6.1, 6.2, 8, 8.1)
+
+F20 is in flight; these rules join its scope. None changes a contract signature, so F20 builds against 1.8.0/1.9.0
+alike. The frame guard is a separate task (F20b) so F20 isn't widened further.
+
+- **P1 Base, one value.** New `config/base.ts` (no Node globals, so it type-checks under both tsconfigs) exports
+  `DEFAULT_BASE = '/chronograph/'` and `resolveBase(env: Readonly<Record<string, string | undefined>>): string`: it
+  returns `env.CHRONOGRAPH_BASE` when that is set and not empty, else `DEFAULT_BASE`, and throws an `Error` naming the
+  value unless it matches `^/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*$`. `vite.config.ts`: `const base = resolveBase(process.env)`
+  and `defineConfig({ base, … })`; every other use of the base in the config reads that constant (no second
+  `/chronograph/` literal). `tsconfig.node.json` `include` adds `"config"`. `tests/config/base.test.ts`: unset and `''`
+  give `/chronograph/`; `/`, `/chronograph/`, `/a/b-c_d.e/` pass through; `chronograph`, `/chronograph`, `chronograph/`,
+  `//`, `/a//b/`, `/./`, `/../`, `/.hidden/`, `https://x/`, `/a?b/`, `/a#b/`, `/a b/` throw.
+- **P2 Web app manifest** (VitePWA `manifest`): `id: base`, `start_url: base`, `scope: base`. Icon `src` values are
+  relative, with no leading `/`: `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-maskable.png` (they resolve
+  against `${base}manifest.webmanifest`). Other fields as ADR 0004.
+- **P3 Service worker.** VitePWA `scope: base`, set explicitly; the script is `${base}sw.js` (follows Vite `base`).
+  `workbox.navigateFallback: 'index.html'` (relative: resolves to `${base}index.html` against the SW URL). No
+  `modifyURLPrefix`, no `additionalManifestEntries`, no navigate allow/deny list. Unchanged: `strategies: 'generateSW'`,
+  `registerType: 'prompt'`, `injectRegister: false`, `globPatterns`, `cleanupOutdatedCaches`,
+  `maximumFileSizeToCacheInBytes`. Add no `public/404.html`, `public/.nojekyll` or `public/CNAME` (6.2).
+- **P4 URLs in code.** No root-absolute path in production code under `src/`: bundled files go through Vite imports
+  (`?url`, `import.meta.glob`), which add the base; a `public/` file used from code would use
+  `` `${import.meta.env.BASE_URL}icons/…` ``. In `index.html`, root-absolute `href`/`src` such as `/icons/favicon.svg`
+  are fine (Vite rewrites them).
+- **P5 CSP meta, unchanged string**, injected as now (`transformIndexHtml`, `apply: 'build'`, `head-prepend`):
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests`.
+  It must not contain `frame-ancestors`, `report-uri`, `report-to` or `sandbox`. The comment above it in
+  `vite.config.ts` says: frame-ancestors can't be set from a meta tag and GitHub Pages can't send headers; the F20b
+  frame guard covers framing (design 8.1).
+- **P6 Referrer.** `index.html`: `<meta name="referrer" content="no-referrer" />` directly after
+  `<meta charset="UTF-8" />` (static, not part of the CSP plugin).
+- **P7 E2E base.** `playwright.config.ts`: `const base = resolveBase(process.env)`; `use.baseURL` and `webServer.url`
+  are `` `http://localhost:4173${base}` ``. `e2e/shell.spec.ts`: `page.goto('./')` instead of `page.goto('/')`. Without
+  this the existing E2E step in CI fails as soon as the base changes (`/` is outside the base on `vite preview`).
+
+**F20 check (replaces the row's old command; the old checks are all still in it).** Run from the repo root as a
+non-interactive `bash` script (so `!` inside the `node -e` string isn't history expansion):
+
+```bash
+npx vitest run src/pwa tests/config \
+&& CHRONOGRAPH_BASE=/ npx vite build && grep -q 'href="/manifest.webmanifest"' dist/index.html \
+&& npm run build \
+&& grep -q 'http-equiv="Content-Security-Policy"' dist/index.html \
+&& ! grep -qE 'frame-ancestors|report-uri|report-to|sandbox' dist/index.html \
+&& grep -q 'name="referrer" content="no-referrer"' dist/index.html \
+&& grep -q 'href="/chronograph/manifest.webmanifest"' dist/index.html \
+&& { grep -Eo '(href|src)="/[^"]*"' dist/index.html | grep -v '="/chronograph/' | (! grep -q .); } \
+&& node -e "const m=JSON.parse(require('node:fs').readFileSync('dist/manifest.webmanifest','utf8'));const b='/chronograph/';if(m.id!==b||m.start_url!==b||m.scope!==b||!m.icons.length||m.icons.some(i=>/^\/|:/.test(i.src)))process.exit(1)" \
+&& grep -q '/chronograph/sw.js' dist/assets/*.js \
+&& test -f dist/sw.js && test ! -e dist/404.html && ! ls dist/assets/*.map \
+&& grep -q "registerType: 'prompt'" vite.config.ts && ! grep -q "autoUpdate" vite.config.ts \
+&& ! grep -q "NO_PWA" src/main.tsx \
+&& ! grep -rnE "[\"'\`]/(assets|icons)/" src --include='*.ts' --include='*.tsx' --exclude='*.test.ts' --exclude='*.test.tsx' \
+&& npx playwright test e2e/shell.spec.ts
+```
+
+What changes for the row's check: it grows by the base, manifest, referrer, CSP-directive and root-path assertions
+above, a second build at base `/`, `tests/config`, and the existing `e2e/shell.spec.ts` run at the new base.
+
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
 (F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9, F0c, F6g, F7b in parallel, then F6e when the
-assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside F12. Wave 5 = F13-F18 (6 in parallel) plus F10c (1.6.0), which merges before F16's rework, plus F9c then F18b (1.7.0), both before F19. The rest is sequential. F6c is blocked on Q4 (photo approval), but
-nothing before F17 and F20 waits on it.
+assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside F12. Wave 5 = F13-F18 (6 in parallel) plus F10c (1.6.0), which merges before F16's rework, plus F9c then F18b (1.7.0), both before F19. The rest is sequential: F19, F20, F20b (shares `src/main.tsx` with
+F20), F21. On the devsecops side D7 can be written and linted once F20 and D2 are in; D7b needs Q14. F6c is blocked on
+Q4 (photo approval), but nothing before F17 and F20 waits on it.
 
 ### Backend tasks
 
@@ -1039,23 +1209,27 @@ None. There's no backend (`.claude/team.json` has `backend: null`).
 | ID | Task: one output | Check | Files | Depends |
 |---|---|---|---|---|
 | D1 ∥ | CI workflow: Node from `.nvmrc`, `npm ci`, lint, typecheck, `test:ci` (coverage gate), build, Playwright `desktop` + `phone` (Chromium), upload reports; `permissions: contents: read`; actions pinned by SHA; concurrency cancel. Plus a **lint canary** (ADR 0001): a fixture that violates `react/no-danger`, a `jsx-a11y` rule and a `react-hooks` rule must make ESLint fail with each rule id reported, proving the plugins under npm `overrides` still load and run on ESLint 10. The fixture is listed in `ignores` in `eslint.config.js` (so `npm run lint` stays green) and the canary runs `npx eslint --no-ignore --format json` on it | Workflow green on the PR; `actionlint` and `zizmor` clean; canary step fails if any expected rule id is missing from the ESLint output | `.github/workflows/ci.yml`, `.github/lint-canary/**`, `eslint.config.js` (one `ignores` entry) | F0 |
-| D2 | Build-output gate: built `dist/index.html` CSP meta equals the policy in `docs/security/csp.md` and contains no `unsafe-`; no `*.map` in `dist`; precache total at most 5 MB. Optional: trial Trusted Types | Script exits 0 on a real build and 1 on seeded bad fixtures | `.github/scripts/check-dist.mjs`, `.github/scripts/fixtures/**`, `docs/security/csp.md`, `.github/workflows/ci.yml` | F20, D1 |
+| D2 | Build-output gate: built `dist/index.html` CSP meta equals the policy in `docs/security/csp.md` and contains no `unsafe-`, `frame-ancestors`, `report-uri`, `report-to` or `sandbox`; the referrer meta is `no-referrer`; the base is read from `dist/manifest.webmanifest` `scope`, `id` and `start_url` equal it, and every root-absolute `href`/`src` in `dist/index.html` starts with it (8.1, 6.1); every `dist/**/*.svg` has no `<script`, no `on…=` attribute, no `javascript:` and no `<foreignObject` (a meta CSP doesn't protect an SVG opened directly); no `*.map` in `dist`; precache total at most 5 MB. Optional: trial Trusted Types | Script exits 0 on a real build and 1 on each seeded bad fixture (one per rule above) | `.github/scripts/check-dist.mjs`, `.github/scripts/fixtures/**`, `docs/security/csp.md`, `.github/workflows/ci.yml` | F20, D1 |
 | D3 ∥ | Dependency audit: `npm audit --omit=dev --audit-level=high` (blocking), full `npm audit` (report), `npm audit signatures`; Dependabot for npm + github-actions | CI steps present and green; `.github/dependabot.yml` valid | `.github/workflows/ci.yml`, `.github/dependabot.yml` | D1 |
 | D4 ∥ | Licence check: production dependency licences on an allowlist (MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, 0BSD, OFL-1.1 for the font package only); dev licences reported; asset test (`tests/assets`) confirmed as a required step | CI step green; fails when the allowlist is narrowed in a dry run | `.github/workflows/ci.yml`, `docs/security/licences.md` | D1 |
 | D5 ∥ | Secret scanning (gitleaks) on pushes and PRs | CI step green | `.github/workflows/ci.yml`, `.gitleaks.toml` | D1 |
 | D6 | ASVS 4.0.3 L1 mapping: each requirement met, N/A or open, with evidence links | Review | `docs/security/asvs-l1.md` | D2-D5 |
-| D7 | Hosting security headers (T8, T9, T13): CSP + `frame-ancestors 'none'`, XFO DENY, HSTS, nosniff, Referrer-Policy, Permissions-Policy, content types | `curl -sI <preview-url>` shows each header | host-specific config (Q2) | Q2 |
+| D7 | **GitHub Pages deploy workflow** (Q2, ADR 0005; T10). New `.github/workflows/pages.yml`: `on: push: branches: [main]` and `workflow_dispatch`; workflow-level `permissions: {}`; `concurrency: { group: pages-deploy, cancel-in-progress: false }`. Jobs: **`ci`** `uses: ./.github/workflows/ci.yml` and **`gates`** `uses: ./.github/workflows/team-gates.yml`, each with `permissions: contents: read`; **`build`** (`needs: [ci, gates]`, `permissions: contents: read`): checkout with `persist-credentials: false`, setup-node from `.nvmrc` without a cache, `npm ci --ignore-scripts --no-audit --no-fund`, `npm run build` with `env: CHRONOGRAPH_BASE: ${{ vars.CHRONOGRAPH_BASE }}` (empty means `/chronograph/`, 6.1), `node .github/scripts/check-dist.mjs` (D2), `actions/upload-pages-artifact` with `path: dist`; **`deploy`** (`needs: build`, `environment: { name: github-pages, url: ${{ steps.deployment.outputs.page_url }} }`, `permissions: { pages: write, id-token: write }` and nothing else, `actions/deploy-pages` with `id: deployment`, `page_url` as a job output). Every third-party action pinned by full commit SHA with its tag in a comment. In `ci.yml` and `team-gates.yml`: add `workflow_call:`, drop `push: branches: [main]` (pages.yml runs them on `main`; `pull_request` stays), and make the concurrency group a literal name (`ci-${{ github.ref }}`, `team-gates-${{ github.ref }}`): in a called workflow `github.workflow` is the caller's name, so both would share one group and cancel each other. Not used: `actions/configure-pages` (needs `pages: read` in the build job), `workflow_run` (zizmor `dangerous-triggers`), `.nojekyll`, `404.html`, `CNAME` | `actionlint` and `zizmor --offline .github/workflows` clean; `yq '.permissions' .github/workflows/pages.yml` is `{}`, and `pages`/`id-token` appear only under `.jobs.deploy.permissions` (mikefarah `yq '[.. \| select(tag == "!!map" and (has("pages") or has("id-token")))] \| length'` prints 1); `npm run build && node .github/scripts/check-dist.mjs` exits 0; the PR run of `ci` and `team-gates` stays green | `.github/workflows/pages.yml`, `.github/workflows/ci.yml`, `.github/workflows/team-gates.yml` | D1, D2, F20 |
+| D7b | **Pages live verification and record** (T8, T9, T13, T16; 8.1). A `verify` job in `pages.yml` (`needs: deploy`, `permissions: {}`) runs `.github/scripts/check-pages.sh "$PAGE_URL"` (curl only, no token). It fails unless: `index.html` is 200 with `content-type: text/html; charset=utf-8` and holds the CSP meta and the referrer meta; the `http://` form of the URL answers 301 to the `https://` form; `manifest.webmanifest` is 200 with `application/manifest+json` and its `id`, `start_url` and `scope` equal the path of `page_url`; `sw.js` is 200 with a JavaScript type; one shipped `.js`, `.css`, `.woff2`, `.webp`, `.svg` and `.png` each has its correct type. `docs/security/hosting.md` records, from the first deploy: the observed headers (`strict-transport-security`, `x-content-type-options`, `access-control-allow-origin`, `cache-control`), whether `github.io` is HSTS-preloaded, the Pages settings (`https_enforced` true, source "GitHub Actions", `github-pages` environment limited to `main`), and each 8.1 row with its status and evidence | The first `pages.yml` run on `main` is green including `verify`; `shellcheck .github/scripts/check-pages.sh` clean; `gh api repos/{owner}/{repo}/pages --jq .https_enforced` prints `true`; `docs/security/hosting.md` has one entry per 8.1 row | `.github/scripts/check-pages.sh`, `.github/workflows/pages.yml`, `docs/security/hosting.md` | D7, Q14 (repo on GitHub, Pages source "GitHub Actions") |
 
 ---
 
 ## 12. Open questions
 
-**Answered 2026-12-10:** the user approved every proposed default below. Q2 (hosting) stays open and blocks D7 only; Q4 means the user approves the candidate photos before F6c commits them. Q8: the section 7 tokens stand (Figtree, glass surfaces at 72% opacity with 14px blur, digits clamp to 13rem). The mockup's moss `#3f8a4f` gives about 4.2:1 against white text, below the AA 4.5:1 the contrast test requires, so the accent is section 7's `#47683A` (light) / `#9DC183` (dark).
+**Answered 2026-12-11:** Q2, hosting on GitHub Pages (user, in chat). Consequences: ADR 0005, sections 6.1, 6.2, 8.1,
+F20 rules P1-P7, F20b, D7, D7b; follow-up questions Q14 and Q15.
+
+**Answered 2026-12-10:** the user approved every proposed default below. Q2 (hosting) stayed open then; Q4 means the user approves the candidate photos before F6c commits them. Q8: the section 7 tokens stand (Figtree, glass surfaces at 72% opacity with 14px blur, digits clamp to 13rem). The mockup's moss `#3f8a4f` gives about 4.2:1 against white text, below the AA 4.5:1 the contrast test requires, so the accent is section 7's `#47683A` (light) / `#9DC183` (dark).
 
 | # | Question | Proposal (used until answered) |
 |---|---|---|
 | Q1 | TypeScript 6.0 or 7.x? 7.0 is the latest stable, but typescript-eslint doesn't support it yet | 6.0.x now, upgrade when typescript-eslint supports TS 7 (ADR 0001) |
-| Q2 | Where will it be hosted, and at what base path? Needed for HTTP security headers (frame-ancestors, HSTS, nosniff, Referrer-Policy), manifest `scope` and any cost | Host-agnostic build with base `/`. D7 waits for the answer |
+| Q2 | Where will it be hosted, and at what base path? Needed for HTTP security headers (frame-ancestors, HSTS, nosniff, Referrer-Policy), manifest `scope` and any cost | **Answered: GitHub Pages (user, 2026-12-11).** Project site `https://<user>.github.io/chronograph/`, base `/chronograph/` from one build-time value (`CHRONOGRAPH_BASE`, 6.1). No custom headers: meta CSP and referrer meta, frame guard for framing, HSTS/nosniff/CORS as Pages sends them (8.1). Deploy by GitHub Actions after the gates pass (D7, D7b). Repo and domain details: Q14, Q15 |
 | Q3 | Figtree is OFL-1.1, not CC0. Allow OFL for fonts only? | Yes for fonts only, listed in ASSETS.md. Alternative: system font stack |
 | Q4 | Who picks and approves the 6-8 background photos? | Frontend proposes candidates (source page + licence) from the themes in section 9; the user approves before F6c commits them |
 | Q5 | A timer that ended while the app was closed: ring if it ended up to 60 min ago, otherwise show a "finished at" note? | 60 min |
@@ -1067,3 +1241,5 @@ None. There's no backend (`.claude/team.json` has `backend: null`).
 | Q11 | Longest timer allowed: 24 h? | 24 h |
 | Q12 | (2026-12-11) A timer whose end passes while the device sleeps rings late on wake. Should the alert then also say "Ended at 14:05", as it does after a reload? | **Answered: yes (user, 2026-12-11).** Contract 1.7.0: `TimerView.lateRing`, one rule for live, boot and adopted rings: late when the ring starts more than 60 s after the end (3.3). Tasks F9c, F18b |
 | Q13 | **Answered 2026-12-11 by the user: keep as proposed (No).** (2026-12-11) A tab that sleeps for hours still rings on wake (the reducer has no ring window), now with "Ended at", while a reload after more than 60 min shows the missed note instead. Make a live ring more than `RESTORE_RING_WINDOW_MS` late a missed note too? | No: keep ringing on wake (unchanged behaviour; the user is back at the device, and "Ended at" now tells them it is old). Changing it would touch the reducer and T14's "alarm always sounds" assumption |
+| Q14 | (2026-12-11, from Q2) The repo has no remote yet. Which GitHub account and repo name, and public or private? Pages on a private repo needs a paid plan (Pro, Team or Enterprise); the site itself is public either way. Someone with admin rights must set Settings > Pages > Source to "GitHub Actions" | A **public** repo named `chronograph` under the user's account (no cost; base `/chronograph/` as designed). Another name: set the repository variable `CHRONOGRAPH_BASE=/<name>/`. Blocks D7b only |
+| Q15 | (2026-12-11, from Q2) Stay on `<user>.github.io` or use a custom domain? The github.io origin is shared with every other Pages site of the account (T16), and moving later loses each user's saved recents and settings and the installed app (6.1). A custom domain costs a registration fee and DNS upkeep, needs domain verification (T13), builds with `CHRONOGRAPH_BASE=/`, and its HSTS header isn't configurable either | **Project site on github.io** if every Pages site of the account is the user's own code; decide before the app is shared with anyone, because switching later resets users' data. Choose a custom domain now if one is planned at all |

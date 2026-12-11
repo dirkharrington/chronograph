@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.8.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.9.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -732,9 +732,26 @@ export class ErrorBoundary extends React.Component<{
  * page's lifetime.
  */
 export function App(props: { readonly usePwa: () => PwaStatus }): React.JSX.Element;
+
+// src/app/frameGuard.ts  (pure; 1.9.0, design 3.12)
+/**
+ * True when this document is not the top-level browsing context: win.top !== win.self. Also true when win.top is
+ * null or reading it throws. GitHub Pages can't send frame-ancestors / X-Frame-Options (design 8.1).
+ */
+export function isFramed(win: { readonly top: unknown; readonly self: unknown }): boolean;
+
+// src/components/FramedNotice/FramedNotice.tsx  (1.9.0, design 3.12)
+/**
+ * Rendered by main.tsx instead of the app when isFramed(window). <main data-testid="framed-notice"> with an h1
+ * "Chronograph", the text "Chronograph can't run inside another page." and a link "Open Chronograph" to href with
+ * target="_blank" rel="noopener noreferrer". Needs no services (rendered outside AppServicesProvider).
+ */
+export function FramedNotice(props: { readonly href: string }): React.JSX.Element;
 ```
 
-Composition in `src/main.tsx` (F19; F20 changes only the `usePwa` argument):
+Composition in `src/main.tsx` (F19; F20 changes only the `usePwa` argument; F20b adds the frame branch, 1.9.0):
+`initTheme(...)`, then if `isFramed(window)`: `createRoot(root).render(StrictMode > FramedNotice(href =
+window.location.href))` and nothing else (no services, no SW registration). Otherwise
 `StrictMode > ErrorBoundary(storage = services.storage, reload) > AppServicesProvider(services) > App(usePwa)`, where
 `services = createBrowserServices(window)` is created once, after `initTheme` and before `createRoot`.
 
@@ -750,3 +767,4 @@ Playwright selects by role and accessible name first. Where that's ambiguous, th
 | `status-offline` | offline chip |
 | `status-storage` | "Not saving" chip |
 | `times-up` | time's-up alertdialog |
+| `framed-notice` | the `<main>` shown instead of the app inside a frame (1.9.0) |
