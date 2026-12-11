@@ -58,6 +58,8 @@ const pairs: readonly (readonly [fg: string, bg: string, min: number])[] = [
   ['--color-accent', '--color-bg', NON_TEXT],
   ['--color-focus', '--color-bg', NON_TEXT],
   ['--color-focus', '--color-surface', NON_TEXT],
+  ['--color-border', '--color-bg', NON_TEXT],
+  ['--color-border', '--color-surface', NON_TEXT],
 ];
 
 describe.each([
@@ -91,6 +93,15 @@ describe('theme parity', () => {
   it('uses the brand accent in both themes', () => {
     expect(light['--color-accent']?.toLowerCase()).toBe('#47683a');
     expect(dark['--color-accent']?.toLowerCase()).toBe('#9dc183');
+  });
+});
+
+describe('boundary tokens', () => {
+  it('have the design section 7 values', () => {
+    expect(light['--color-border']?.toLowerCase()).toBe('#7a8270');
+    expect(dark['--color-border']?.toLowerCase()).toBe('#6e7866');
+    expect(light['--color-divider']?.toLowerCase()).toBe('#d5d9cf');
+    expect(dark['--color-divider']?.toLowerCase()).toBe('#2e352b');
   });
 });
 
