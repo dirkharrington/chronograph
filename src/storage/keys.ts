@@ -1,5 +1,6 @@
 import { manifest } from '../assets/assets';
 import { MAX_LABEL_LENGTH, normaliseLabel } from '../domain/duration';
+import { MAX_RECENTS, recentKey, type RecentTimer } from '../domain/recents';
 import type { TimerSpec, TimerState } from '../domain/timerMachine';
 import type { PersistedKey } from './appStorage';
 
@@ -17,17 +18,8 @@ export interface Settings {
   readonly theme: ThemeSetting;
   readonly notificationsEnabled: boolean;
 }
-/** Copy of `RecentTimer` in src/domain/recents.ts (F4). */
-export interface RecentTimer {
-  readonly id: string;
-  readonly label: string | null;
-  readonly durationSeconds: number;
-  readonly lastUsedAtMs: number;
-}
-
 const MAX_EPOCH_MS = 8_640_000_000_000_000;
 const MAX_SEGMENT_MS = 86_400_000;
-const MAX_RECENTS = 10;
 const ASSET_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const THEMES: readonly string[] = ['light', 'dark', 'system'];
@@ -121,11 +113,6 @@ export const settingsKey: PersistedKey<Settings> = {
 // ---------------------------------------------------------------------------
 // recents
 // ---------------------------------------------------------------------------
-/** Merge key, as in `recentKey` (src/domain/recents.ts, F4). */
-function mergeKey(item: RecentTimer): string {
-  return `${item.label?.toLocaleLowerCase('und') ?? ''}|${item.durationSeconds}`;
-}
-
 function decodeRecentItem(value: unknown): RecentTimer | null {
   const r = exactRecord(value, ['id', 'label', 'durationSeconds', 'lastUsedAtMs']);
   if (r === null) return null;
@@ -159,7 +146,7 @@ function decodeRecents(value: unknown): readonly RecentTimer[] | null {
     const item = decodeRecentItem(entry);
     if (item === null || item.lastUsedAtMs > previous) return null;
     previous = item.lastUsedAtMs;
-    const key = mergeKey(item);
+    const key = recentKey(item);
     if (ids.has(item.id) || merged.has(key)) continue;
     ids.add(item.id);
     merged.add(key);

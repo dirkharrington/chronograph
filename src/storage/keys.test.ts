@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { manifest } from '../assets/assets';
 import type { TimerState } from '../domain/timerMachine';
-import { activeKey, recentsKey, settingsKey, type RecentTimer, type Settings } from './keys';
+import type { RecentTimer } from '../domain/recents';
+import { activeKey, recentsKey, settingsKey, type Settings } from './keys';
 
 const ID1 = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
 const ID2 = '0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
