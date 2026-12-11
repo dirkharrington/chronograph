@@ -52,7 +52,7 @@ const ajvPattern = {
 };
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', 'playwright-report', 'test-results', 'dev-dist'] },
+  { ignores: ['dist', 'coverage', 'playwright-report', 'test-results', 'dev-dist', '.claude'] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
