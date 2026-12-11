@@ -15,3 +15,4 @@
 - [App assembly review](app_assembly_review.md) — F19 319eab5 + 37914d3 PASS WITH NOTES; unlock retry and idle-only toast fixed; F20 needRefresh checks
 - [Timing test de-flake review](timing_test_deflake_review.md) — f457169 ratio-based ReDoS checks: probe results, measured ratios, macOS sleep stall cause
 - [Frame guard review](frame_guard_review.md) — F20b abd0947 PASS WITH NOTES; base-URL href correct, sandbox/ACAO probe, LNA flag, F21 asks
+- [Lint .mjs extension review](lint_mjs_extension_review.md) — 1fa5fa3 PASS WITH NOTES; .mts/.cts skip security rules (Low, open); config-diff harness
