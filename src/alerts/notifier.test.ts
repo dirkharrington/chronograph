@@ -96,6 +96,44 @@ describe('createNotifier', () => {
   });
 
   describe('show', () => {
+    it('strips format characters and caps title and body, via the constructor', () => {
+      const { Ctor, instances } = makeCtor({});
+      const n = createNotifier({
+        NotificationCtor: Ctor,
+        getRegistration: vi.fn(),
+        focusWindow: vi.fn(),
+      });
+      n.show('te\u202Ea', 'x'.repeat(200));
+      expect(instances[0]?.title).toBe('tea');
+      expect(instances[0]?.options?.body).toBe(`${'x'.repeat(39)}\u2026`);
+    });
+
+    it('turns a title or body that strips to nothing into an empty string', () => {
+      const { Ctor, instances } = makeCtor({});
+      const n = createNotifier({
+        NotificationCtor: Ctor,
+        getRegistration: vi.fn(),
+        focusWindow: vi.fn(),
+      });
+      n.show('\u202E', '\u200B');
+      expect(instances[0]?.title).toBe('');
+      expect(instances[0]?.options?.body).toBe('');
+    });
+
+    it('applies the same limits on the service worker route', async () => {
+      const { Ctor } = makeCtor({ throws: true });
+      const { reg, shown } = makeRegistration();
+      const n = createNotifier({
+        NotificationCtor: Ctor,
+        getRegistration: () => Promise.resolve(reg),
+        focusWindow: vi.fn(),
+      });
+      n.show('te\u202Ea', 'y'.repeat(200));
+      await flush();
+      expect(shown[0]?.[0]).toBe('tea');
+      expect(shown[0]?.[1]).toMatchObject({ body: `${'y'.repeat(39)}\u2026` });
+    });
+
     it.each(['default', 'denied'] as const)('does nothing when permission is %s', (p) => {
       const { Ctor, instances } = makeCtor({ permission: p });
       const getRegistration = vi.fn();

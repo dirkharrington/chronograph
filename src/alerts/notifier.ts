@@ -1,10 +1,15 @@
+import { toDisplayLabel } from '../domain/duration';
+
 export type NotifyPermission = 'default' | 'granted' | 'denied' | 'unsupported';
 
 export interface Notifier {
   permission(): NotifyPermission;
   /** Must be called from a user gesture (settings toggle). */
   request(): Promise<NotifyPermission>;
-  /** No-op unless permission is 'granted'. Uses new Notification(); falls back to registration.showNotification(). */
+  /**
+   * No-op unless permission is 'granted'. Uses new Notification(); falls back to registration.showNotification().
+   * title and body each pass through toDisplayLabel first (stripped, at most 40 code points); null becomes ''.
+   */
   show(title: string, body: string): void;
   close(): void;
 }
@@ -41,8 +46,10 @@ export function createNotifier(deps: {
         return permission();
       }
     },
-    show(title, body) {
+    show(rawTitle, rawBody) {
       if (NotificationCtor === undefined || permission() !== 'granted') return;
+      const title = toDisplayLabel(rawTitle) ?? '';
+      const body = toDisplayLabel(rawBody) ?? '';
       try {
         const n = new NotificationCtor(title, { body, tag: TAG, requireInteraction: true });
         n.onclick = () => {

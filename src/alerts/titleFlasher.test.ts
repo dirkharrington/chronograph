@@ -36,6 +36,18 @@ describe('createTitleFlasher', () => {
     expect(scheduler.setTimeout).toHaveBeenCalledTimes(3);
   });
 
+  it('strips format characters and caps a long label in the title', () => {
+    const { doc, flasher } = setup();
+    flasher.start(`te\u202Ea${'x'.repeat(200)}`);
+    expect(doc.title).toBe(`Time's up: tea${'x'.repeat(36)}\u2026`);
+  });
+
+  it('uses the plain alert title when the label strips to nothing', () => {
+    const { doc, flasher } = setup();
+    flasher.start('\u202E\u200B');
+    expect(doc.title).toBe("Time's up");
+  });
+
   it('uses a plain alert title when there is no label', () => {
     const { doc, flasher } = setup();
     flasher.start(null);
