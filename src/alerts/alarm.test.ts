@@ -28,7 +28,7 @@ function setup(opts: { visible?: boolean; settings?: Partial<Settings> } = {}) {
 describe('createAlarm', () => {
   it('rings audio with the current sound and volume and flashes the title with a display label', () => {
     const { alarm, startLoop, titleFlasher, notifier } = setup();
-    alarm.ring({ label: 'tea‮', durationSeconds: 60 });
+    alarm.ring({ label: 'tea\u202E', durationSeconds: 60 });
     expect(startLoop).toHaveBeenCalledWith('beeper', 40);
     expect(titleFlasher.start).toHaveBeenCalledWith('tea');
     expect(notifier.show).not.toHaveBeenCalled(); // visible
