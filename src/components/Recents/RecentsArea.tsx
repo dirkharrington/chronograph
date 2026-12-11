@@ -13,15 +13,15 @@ export function RecentsArea() {
   const [open, setOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // The heading element can be replaced by the re-render that follows a delete (sheet -> empty), so focus it afterwards.
-  const wantHeadingFocus = useRef(false);
+  // The request remembers the list length; it only fires if the list then shrank, and any render clears it.
+  const headingFocusFrom = useRef<number | null>(null);
   const focusHeading = () => {
-    wantHeadingFocus.current = true;
+    headingFocusFrom.current = items.length;
   };
   useEffect(() => {
-    if (wantHeadingFocus.current) {
-      wantHeadingFocus.current = false;
-      headingRef.current?.focus();
-    }
+    const from = headingFocusFrom.current;
+    headingFocusFrom.current = null;
+    if (from !== null && items.length < from) headingRef.current?.focus();
   });
   const focusTimer = () =>
     document.querySelector<HTMLElement>('section[aria-labelledby="timer-label"]')?.focus();

@@ -73,7 +73,7 @@ describe('RecentsArea list', () => {
     seed(h, [
       ['tea', 240],
       [null, 60],
-      ['a‮b', 90],
+      ['a\u202Eb', 90],
     ]);
     const cards = screen.getAllByTestId('recent-card');
     expect(cards).toHaveLength(3);
