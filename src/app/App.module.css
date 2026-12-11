@@ -1,23 +1,34 @@
-.header {
+/* Desktop (1024 and up) is the base; tablet and phone override downwards (design 7.1). */
+.shell {
+  position: relative;
+  z-index: var(--z-content);
   display: flex;
-  align-items: center;
-  min-height: var(--bar-height);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: var(--border-thin) solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.name {
-  font-weight: var(--font-weight-medium);
-  font-size: var(--font-size-lg);
+  flex-direction: column;
+  min-height: 100vh;
 }
 
 .main {
-  padding: var(--space-6) var(--space-4);
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: calc(var(--panel-width) * 3);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) var(--space-7);
 }
 
-.title {
-  margin: 0;
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-medium);
+@media (max-width: 1023.98px) {
+  .main {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--space-4) var(--space-6);
+  }
+}
+
+@media (max-width: 639.98px) {
+  .main {
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-3) var(--space-5);
+  }
 }

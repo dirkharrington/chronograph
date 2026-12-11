@@ -3,10 +3,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import type { AssetManifest } from '../assets/assets';
 import type { AudioService } from '../audio/audioService';
 import type { Notifier } from '../alerts/notifier';
-import {
-  createAnnouncer,
-  useMinuteLeftAnnouncement,
-} from '../components/LiveAnnouncer/announcer';
+import { createAnnouncer, useMinuteLeftAnnouncement } from '../components/LiveAnnouncer/announcer';
 import { LiveAnnouncer } from '../components/LiveAnnouncer/LiveAnnouncer';
 import type { Clock, Scheduler, VisibilitySource } from '../platform/types';
 import type { RecentsStore } from '../recents/recentsStore';
