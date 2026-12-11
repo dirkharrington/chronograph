@@ -1,5 +1,5 @@
 - [Scanner quirks](scanner_quirks.md) — team scan, semgrep CI parity (bidi rule only local), zizmor, ESLint probing, residual lint gaps after F0c
-- [Asset schema checker](asset_schema_checker.md) — tests/assets checker; walk residuals (Low); rule 8 is sole guard for shipped sounds (schema host list shared)
-- [Timer controller review](timer_controller_review.md) — F9 fixed 38e2d51; endsAtMs bound closed by F9b eff54d9; open: dispose-while-ringing (F12)
+- [Asset schema checker](asset_schema_checker.md) — tests/assets checker; walk residuals (Low); rule 8 guards shipped sounds; F6h loose toContain (origin vs original)
+- [Timer controller review](timer_controller_review.md) — F9 fixed 38e2d51; endsAtMs bound closed by F9b eff54d9; dispose silences alarm since F12 461411d
 - [Open security notes](open_security_notes.md) — accepted risks from F0: eslint plugin overrides (not yet user-accepted), dev-only licences
 - [Synth bounds review](synth_bounds_review.md) — F7c envelope model assumes tone() shape; raw-node recipes and sub-ms starts are residual gaps
