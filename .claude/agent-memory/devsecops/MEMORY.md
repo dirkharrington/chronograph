@@ -7,4 +7,5 @@
 - [TimesUpAlert review](times_up_alert_review.md) — F18 PASS WITH NOTES (935ff6a onClose reopen); unmount residual to check when App mounts the alert
 - [Bidi CI step review](bidi_ci_step_review.md) — nosemgrep bypass fixed at 38c2fa0; vendored rule hash verified; git grep -I binary-skip residual
 - [Background photos review](background_photos_review.md) — F6c PASS WITH NOTES: photo provenance/metadata method, sharp attestations, 3 Info notes
+- [Recents UI review](recents_ui_review.md) — F16 a376672 BLOCK on bidi literal only; id/index, focus, storage rendering checked clean
 - [Breakpoint scanner review](breakpoint_scanner_review.md) — F10c tokens-usage rules 1-6: non-evasive gaps (numeric style, range syntax, @MEDIA case, vw/ch), probe harness
