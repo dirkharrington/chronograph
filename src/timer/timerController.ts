@@ -1,8 +1,10 @@
 import {
+  type LateRing,
   type MissedTimer,
   type TimerEvent,
   type TimerSpec,
   type TimerState,
+  lateRingAt,
   progress,
   remainingMs,
   restoreTimer,
@@ -17,6 +19,7 @@ export interface TimerView {
   readonly remainingMs: number; // updated once per displayed second while visible
   readonly progress: number; // 0..1
   readonly missed: MissedTimer | null;
+  readonly lateRing: LateRing | null; // set with the ringing state; never persisted (design 3.3)
 }
 
 export interface TimerActions {
@@ -53,13 +56,15 @@ export function createTimerController(deps: {
   let displayHandle: number | null = null;
 
   const persisted = storage.read(activeKey);
-  const restored = restoreTimer(persisted, clock.now());
+  const bootNow = clock.now();
+  const restored = restoreTimer(persisted, bootNow);
   let state: TimerState = restored.state;
+  let lateRing: LateRing | null = lateRingAt(state, bootNow);
   let missed: MissedTimer | null = restored.missed;
 
   function buildView(): TimerView {
     const now = clock.now();
-    return { state, remainingMs: remainingMs(state, now), progress: progress(state, now), missed };
+    return { state, remainingMs: remainingMs(state, now), progress: progress(state, now), missed, lateRing };
   }
   let snapshot = buildView();
 
@@ -68,6 +73,7 @@ export function createTimerController(deps: {
     if (
       snapshot.state === state &&
       snapshot.missed === missed &&
+      snapshot.lateRing === lateRing &&
       Math.ceil(snapshot.remainingMs / SECOND_MS) === Math.ceil(rem / SECOND_MS)
     ) {
       return;
@@ -128,6 +134,10 @@ export function createTimerController(deps: {
     const prev = state;
     if (next !== prev) {
       state = next;
+      if (next.status !== 'ringing') lateRing = null;
+      else if (prev.status !== 'ringing' || prev.endedAtMs !== next.endedAtMs) {
+        lateRing = lateRingAt(next, clock.now());
+      }
       if (shouldPersist) persist(next);
       notifyRing(prev, next);
       armDeadline();

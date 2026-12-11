@@ -33,6 +33,20 @@ const IDLE = { status: 'idle' } as const;
 /** A running timer may end at most segmentMs + this far from now before it is rebased (T2, ASVS 5.1.4). */
 export const CLOCK_SKEW_TOLERANCE_MS = 1_000;
 
+/** A ring started more than this after the timer's end is late (design 3.3, contract 1.7.0). */
+export const LATE_RING_THRESHOLD_MS = 60_000;
+
+export interface LateRing {
+  readonly endedAtMs: number;
+  readonly ringStartedAtMs: number;
+}
+
+/** Late-ring rule: ringing and now - endedAtMs strictly greater than the threshold; else null. */
+export function lateRingAt(state: TimerState, now: number): LateRing | null {
+  if (state.status !== 'ringing' || now - state.endedAtMs <= LATE_RING_THRESHOLD_MS) return null;
+  return { endedAtMs: state.endedAtMs, ringStartedAtMs: now };
+}
+
 type RunningState = Extract<TimerState, { status: 'running' }>;
 
 /** Rebase a running timer whose deadline is implausibly far away to now + segmentMs; else the same object. */
