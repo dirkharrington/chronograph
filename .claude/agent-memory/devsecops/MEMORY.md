@@ -3,3 +3,5 @@
 - [Timer controller review](timer_controller_review.md) — F9 fixed 38e2d51; endsAtMs bound closed by F9b eff54d9; dispose silences alarm since F12 461411d
 - [Open security notes](open_security_notes.md) — accepted risks from F0: eslint plugin overrides (not yet user-accepted), dev-only licences
 - [Synth bounds review](synth_bounds_review.md) — F7c envelope model assumes tone() shape; raw-node recipes and sub-ms starts are residual gaps
+- [Background CSS sink review](background_css_sink_review.md) — F13 --bg-image via setProperty is manifest-only; re-review if custom backgrounds land
+- [TimesUpAlert review](times_up_alert_review.md) — F18 PASS WITH NOTES; onClose/unmount residuals to check when App mounts the alert
