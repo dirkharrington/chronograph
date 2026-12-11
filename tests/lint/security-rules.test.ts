@@ -8,6 +8,52 @@ async function ruleIds(code: string, filePath: string): Promise<string[]> {
   return (result?.messages ?? []).map((m) => m.ruleId ?? 'fatal');
 }
 
+/** Messages from the syntax bans only; undeclared names in a snippet add unrelated noise. */
+async function messages(code: string, filePath: string): Promise<string[]> {
+  const [result] = await eslint.lintText(code, { filePath });
+  return (result?.messages ?? [])
+    .filter((m) => m.ruleId === 'no-restricted-syntax' || m.ruleId === null)
+    .map((m) => m.message);
+}
+
+const SET_ATTR = /setAttribute with srcdoc or an on\* name/;
+const SET_ATTR_NS = /setAttributeNS with srcdoc or an on\* name/;
+const DOC_WRITE = /document\.write is not allowed/;
+const DOC_WRITELN = /document\.writeln is not allowed/;
+const JSX_SRCDOC = /JSX srcDoc/;
+
+/** Snippets that need no JSX, so they lint the same in .ts, .tsx and .js. */
+const f0cFlagged: readonly (readonly [code: string, message: RegExp])[] = [
+  ["el['setAttribute']('onclick', x);", SET_ATTR],
+  ["el[`setAttribute`]('srcdoc', x);", SET_ATTR],
+  ['el.setAttribute(`on${e}`, x);', SET_ATTR],
+  ["el['setAttribute'](`srcdoc`, x);", SET_ATTR],
+  ["el.setAttributeNS(null, 'onload', x);", SET_ATTR_NS],
+  ["el['setAttributeNS'](null, 'srcdoc', x);", SET_ATTR_NS],
+  ["el[`setAttributeNS`](null, 'ONERROR', x);", SET_ATTR_NS],
+  ['el.setAttributeNS(null, `on${e}`, x);', SET_ATTR_NS],
+  ["document['write'](x);", DOC_WRITE],
+  ['window.document.write(x);', DOC_WRITE],
+  ["window.document['writeln'](x);", DOC_WRITELN],
+  ['globalThis.document.write(x);', DOC_WRITE],
+  ['self.document.writeln(x);', DOC_WRITELN],
+  ["window['document'].write(x);", DOC_WRITE],
+  ['document[`write`](x);', DOC_WRITE],
+  ['document.writeln(x);', DOC_WRITELN],
+];
+
+const f0cClean: readonly string[] = [
+  "el.setAttribute('class', x);",
+  "el.setAttributeNS(null, 'class', x);",
+  "el['setAttribute']('class', x);",
+  "el.setAttributeNS('onx', 'class', x);",
+  'stream.write(x);',
+  "writer['write'](x);",
+  'void res.document.title;',
+  'window.document.title = x;',
+  'res.document.print(x);',
+];
+
 const sinks: readonly (readonly [name: string, code: string, rule: string])[] = [
   ['innerHTML', 'el.innerHTML = x;', 'no-restricted-properties'],
   ['setHTMLUnsafe', 'el.setHTMLUnsafe(x);', 'no-restricted-properties'],
@@ -32,6 +78,52 @@ describe('security lint rules', () => {
       expect(await ruleIds(code, filePath)).toEqual([]);
     });
   });
+
+  describe.each(['src/theme/theme.ts', 'src/main.tsx', 'src/__probe__.js', 'src/__probe__.jsx'])(
+    'F0c in %s',
+    (filePath) => {
+      it.each(f0cFlagged)('reports %s', async (code, message) => {
+        expect((await messages(code, filePath)).some((m) => message.test(m))).toBe(true);
+      });
+
+      it.each(f0cClean)('reports nothing for %s', async (code) => {
+        expect(await messages(code, filePath)).toEqual([]);
+      });
+    },
+  );
+
+  describe.each(['src/main.tsx', 'src/__probe__.jsx'])('JSX srcDoc in %s', (filePath) => {
+    it.each(['<iframe srcDoc={x} />', '<iframe srcdoc="<b>" />', '<iframe SRCDOC={x} />'])(
+      'reports %s',
+      async (jsx) => {
+        const code = `export const a = ${jsx};\n`;
+        expect((await messages(code, filePath)).some((m) => JSX_SRCDOC.test(m))).toBe(true);
+      },
+    );
+
+    it('reports nothing for a clean iframe', async () => {
+      const code = 'export const a = <iframe title="t" src="/a" />;\n';
+      expect((await messages(code, filePath)).some((m) => JSX_SRCDOC.test(m))).toBe(false);
+    });
+  });
+
+  it.each(['src/theme/theme.ts', 'src/__probe__.js', 'src/__probe__.jsx', 'vite.config.ts'])(
+    'bans importing ajv and ajv subpaths from production file %s',
+    async (filePath) => {
+      for (const spec of ['ajv', 'ajv/dist/2020', 'ajv/dist/jtd']) {
+        const code = `import A from '${spec}';\nvoid A;\n`;
+        expect(await ruleIds(code, filePath)).toContain('no-restricted-imports');
+      }
+    },
+  );
+
+  it.each(['tests/assets/x.test.ts', 'src/theme/a.test.ts', 'src/test/helper.ts', 'e2e/x.ts'])(
+    'allows importing ajv in test-only file %s',
+    async (filePath) => {
+      const code = "import A from 'ajv';\nvoid A;\n";
+      expect(await ruleIds(code, filePath)).not.toContain('no-restricted-imports');
+    },
+  );
 
   it('reports dangerouslySetInnerHTML in .jsx', async () => {
     const code = 'export const A = ({ h }) => <div dangerouslySetInnerHTML={{ __html: h }} />;\n';

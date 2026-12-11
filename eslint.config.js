@@ -5,6 +5,52 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
+// Selector builders for no-restricted-syntax (T1). A call's method can be written as a dot name, a
+// bracket literal or a template literal; an attribute name as a literal or a template literal.
+const methodSelectors = (name) => [
+  `[callee.computed=false][callee.property.name='${name}']`,
+  `[callee.computed=true][callee.property.value='${name}']`,
+  `[callee.computed=true][callee.property.type='TemplateLiteral'][callee.property.quasis.0.value.raw='${name}']`,
+];
+const attrNameSelectors = (index) => [
+  `[arguments.${index}.value=/^(srcdoc|on.*)$/i]`,
+  `[arguments.${index}.type='TemplateLiteral'][arguments.${index}.quasis.0.value.raw=/^(srcdoc|on)/i]`,
+];
+const documentObjects = [
+  "[callee.object.name='document']",
+  "[callee.object.type='MemberExpression'][callee.object.computed=false][callee.object.property.name='document']",
+  "[callee.object.type='MemberExpression'][callee.object.computed=true][callee.object.property.value='document']",
+];
+const restrictedSyntax = [
+  {
+    selector: 'JSXAttribute[name.name=/^srcdoc$/i]',
+    message: 'The JSX srcDoc attribute injects markup into an iframe.', // team-ok: this line bans the API, it does not use it
+  },
+  ...[
+    ['setAttribute', 0],
+    ['setAttributeNS', 1],
+  ].flatMap(([name, index]) =>
+    methodSelectors(name).flatMap((method) =>
+      attrNameSelectors(index).map((attr) => ({
+        selector: `CallExpression${method}${attr}`,
+        message: `${name} with srcdoc or an on* name injects markup or script.`, // team-ok: this line bans the API, it does not use it
+      })),
+    ),
+  ),
+  ...['write', 'writeln'].flatMap((name) =>
+    documentObjects.flatMap((object) =>
+      methodSelectors(name).map((method) => ({
+        selector: `CallExpression${object}${method}`,
+        message: `document.${name} is not allowed.`, // team-ok: this line bans the API, it does not use it
+      })),
+    ),
+  ),
+];
+const ajvPattern = {
+  group: ['ajv', 'ajv/*'],
+  message: 'ajv compiles schemas with new Function; do not import it in production code.',
+};
+
 export default tseslint.config(
   { ignores: ['dist', 'coverage', 'playwright-report', 'test-results', 'dev-dist'] },
   js.configs.recommended,
@@ -47,23 +93,14 @@ export default tseslint.config(
         }, // team-ok: this line bans the API, it does not use it
         { property: 'parseFromString', message: 'DOMParser parses untrusted markup; avoid.' }, // team-ok: this line bans the API, it does not use it
       ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            "CallExpression[callee.property.name='setAttribute'][arguments.0.type='Literal'][arguments.0.value=/^(srcdoc|on.*)$/i]",
-          message: 'setAttribute with srcdoc or an on* name injects markup or script.', // team-ok: this line bans the API, it does not use it
-        },
-        {
-          selector: "CallExpression[callee.object.name='document'][callee.property.name='write']",
-          message: 'document.write is not allowed.', // team-ok: this line bans the API, it does not use it
-        },
-        {
-          selector: "CallExpression[callee.object.name='document'][callee.property.name='writeln']",
-          message: 'document.writeln is not allowed.', // team-ok: this line bans the API, it does not use it
-        },
-      ],
+      'no-restricted-syntax': ['error', ...restrictedSyntax],
     },
+  },
+  {
+    // ajv compiles schemas with new Function; only tests may use it (W2A review).
+    files: ['**/*.{ts,tsx,js,jsx}'],
+    ignores: ['tests/**', 'e2e/**', 'src/test/**', '**/*.test.{ts,tsx,js,jsx}'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [ajvPattern] }] },
   },
   {
     // Test helpers must never ship in the production bundle.
@@ -78,6 +115,7 @@ export default tseslint.config(
               group: ['**/test', '**/test/**'],
               message: 'Non-test code must not import src/test.',
             },
+            ajvPattern,
           ],
         },
       ],
