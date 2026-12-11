@@ -1,4 +1,4 @@
 - [Scanner quirks](scanner_quirks.md) — team scan, semgrep CI parity (bidi rule only local), zizmor, ESLint probing, residual lint gaps after F0c
-- [Asset schema checker](asset_schema_checker.md) — tests/assets checker; F6g walk added, walk still accepts type lists/additionalProperties:true that check() absorbs (Low)
+- [Asset schema checker](asset_schema_checker.md) — tests/assets checker; walk residuals (Low); rule 8 is sole guard for shipped sounds (schema host list shared)
 - [Timer controller review](timer_controller_review.md) — F9 fixed at 38e2d51; open: dispose-while-ringing (F12), activeKey endsAtMs bound
 - [Open security notes](open_security_notes.md) — accepted risks from F0: eslint plugin overrides (not yet user-accepted), dev-only licences
