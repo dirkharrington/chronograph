@@ -40,10 +40,20 @@ export default tseslint.config(
         { property: 'insertAdjacentHTML', message: 'Use React or text nodes.' }, // team-ok: this line bans the API, it does not use it
         { property: 'createContextualFragment', message: 'Parses markup; use text nodes.' }, // team-ok: this line bans the API, it does not use it
         { property: 'srcdoc', message: 'Iframe srcdoc injects markup.' }, // team-ok: this line bans the API, it does not use it
+        { property: 'setHTMLUnsafe', message: 'Parses markup without sanitising; use text nodes.' }, // team-ok: this line bans the API, it does not use it
+        {
+          property: 'parseHTMLUnsafe',
+          message: 'Parses markup without sanitising; use text nodes.',
+        }, // team-ok: this line bans the API, it does not use it
         { property: 'parseFromString', message: 'DOMParser parses untrusted markup; avoid.' }, // team-ok: this line bans the API, it does not use it
       ],
       'no-restricted-syntax': [
         'error',
+        {
+          selector:
+            "CallExpression[callee.property.name='setAttribute'][arguments.0.type='Literal'][arguments.0.value=/^(srcdoc|on.*)$/i]",
+          message: 'setAttribute with srcdoc or an on* name injects markup or script.', // team-ok: this line bans the API, it does not use it
+        },
         {
           selector: "CallExpression[callee.object.name='document'][callee.property.name='write']",
           message: 'document.write is not allowed.', // team-ok: this line bans the API, it does not use it
@@ -57,8 +67,8 @@ export default tseslint.config(
   },
   {
     // Test helpers must never ship in the production bundle.
-    files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/test/**', 'src/**/*.test.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx,js,jsx}'],
+    ignores: ['src/test/**', 'src/**/*.test.{ts,tsx,js,jsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
