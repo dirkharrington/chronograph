@@ -159,7 +159,7 @@ describe('recentsKey', () => {
     ['a 41-character label', recentsPayload([item({ label: 'a'.repeat(41) })])],
     ['a label over 80 code units', recentsPayload([item({ label: 'a'.repeat(81) })])],
     ['an unnormalised label', recentsPayload([item({ label: 'a  b' })])],
-    ['a bidi label', recentsPayload([item({ label: 'te‮a' })])],
+    ['a bidi label', recentsPayload([item({ label: 'te\u202Ea' })])],
     ['duration 0', recentsPayload([item({ durationSeconds: 0 })])],
     ['duration 86401', recentsPayload([item({ durationSeconds: 86_401 })])],
     ['a negative time', recentsPayload([item({ lastUsedAtMs: -1 })])],
@@ -289,7 +289,7 @@ describe('activeKey', () => {
     ],
     [
       'a timer with a bad label',
-      activePayload({ status: 'ringing', endedAtMs: 1 }, { ...timer, label: 'a‮b' }),
+      activePayload({ status: 'ringing', endedAtMs: 1 }, { ...timer, label: 'a\u202Eb' }),
     ],
     ['a null state', activePayload(null)],
     ['an array state', activePayload([])],
