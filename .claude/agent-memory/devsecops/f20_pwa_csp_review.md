@@ -18,5 +18,11 @@ Verified:
 
 GitHub Pages carry-overs (user chose Pages 2026-12-11; architect reworking design): built code registers `/sw.js` scope `/`, manifest start_url/scope `/`, icon srcs `/icons/...` all absolute; shared `<user>.github.io` origin means CSP 'self', localStorage and SW root scope are shared with every other Pages project of that account (custom domain avoids it); no custom headers, so T8 (frame-ancestors, XFO) and nosniff/Referrer-Policy need meta or accepted risk.
 
+Pages rework re-review (head 3ab1840, 2026-12-11): PASS WITH NOTES. Scan same as before (osv 4 Medium = the user-accepted advisories in docs/security/accepted-risks.md, with T16 accepted too).
+- resolveBase regex probed with node on config/base.ts: rejects newline/CR (JS `$` has no m flag), %-encoding, backslash, quotes, `<`, `;`, non-ASCII, NUL, dot segments, `//`. Accepts `/a../` and `/A/` (not dot segments; harmless). No HTML/CSP sink is possible, and the base never enters the CSP string. Residual Info: `vite build --base=...` on the CLI bypasses resolveBase (the deploy workflow owns the command).
+- Builds at default and at CHRONOGRAPH_BASE=/: 24 unique precache entries each; every dist file except sw.js and workbox-*.js is precached (globIgnores drops nothing, the plugin re-adds the manifest).
+- Scope probe (python http.server site with /chronograph/, /other/, /chronograph-x/): at /chronograph/ the SW does not answer the siblings and does answer deep links in scope; offline works. At base `/` on a shared origin the SW serves Chronograph's index.html for /other/ even online. So `/` is safe only on a dedicated origin (custom domain), NOT on a github.io user site, which design 6.1 currently allows. Raised Low to the architect.
+- Branch at 3ab1840 had merged 810ce30 but not main's later 10d7dcc and 5db2bf7.
+
 **Why:** F20 rework for Pages and D2 (my build-output gate) depend on these facts.
 **How to apply:** at F20 re-review, rerun the lockfile diff script and the two-tab probe against the new base path; check manifest/icon URLs follow base and the SW scope is the base path. D2 should count unique precache URLs. Related: [[app-assembly-review]] [[open-security-notes]] [[scanner-quirks]]
