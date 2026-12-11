@@ -1,4 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import { resolveBase } from './config/base.ts';
+
+const base = resolveBase(process.env);
 
 export default defineConfig({
   testDir: './e2e',
@@ -6,10 +9,10 @@ export default defineConfig({
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 2 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
-  use: { baseURL: 'http://localhost:4173', trace: 'on-first-retry' },
+  use: { baseURL: `http://localhost:4173${base}`, trace: 'on-first-retry' },
   webServer: {
     command: 'npm run build && npm run preview -- --strictPort',
-    url: 'http://localhost:4173',
+    url: `http://localhost:4173${base}`,
     reuseExistingServer: !process.env['CI'],
   },
   projects: [

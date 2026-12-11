@@ -5,7 +5,7 @@ import './theme/global.css';
 import { App } from './app/App';
 import { AppServicesProvider, createBrowserServices } from './app/services';
 import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary';
-import type { PwaStatus } from './components/Toasts/Toasts';
+import { usePwaStatus } from './pwa/usePwaStatus';
 import { initTheme } from './theme/initTheme';
 
 // Before createRoot, so a user who overrides the system theme sees no flash (design 3.8).
@@ -23,17 +23,6 @@ if (root === null) {
 
 const services = createBrowserServices(window);
 
-// F20 replaces this with usePwaStatus once vite-plugin-pwa provides the virtual module.
-const NO_PWA: PwaStatus = {
-  offlineReady: false,
-  needRefresh: false,
-  update: () => Promise.resolve(),
-  dismiss: () => undefined,
-};
-function usePwa(): PwaStatus {
-  return NO_PWA;
-}
-
 createRoot(root).render(
   <StrictMode>
     <ErrorBoundary
@@ -43,7 +32,7 @@ createRoot(root).render(
       }}
     >
       <AppServicesProvider services={services}>
-        <App usePwa={usePwa} />
+        <App usePwa={usePwaStatus} />
       </AppServicesProvider>
     </ErrorBoundary>
   </StrictMode>,
