@@ -1,4 +1,4 @@
-- [Scanner quirks](scanner_quirks.md) — team scan, semgrep CI parity, CI bidi step + canary, zizmor, ESLint probing, residual lint gaps, eslint.config.js out of scope
+- [Scanner quirks](scanner_quirks.md) — team scan usage, semgrep parity, CI bidi step (vendored rule, --disable-nosem, git grep), lint gaps, shell guard
 - [Asset schema checker](asset_schema_checker.md) — tests/assets checker; walk residuals (Low); rule 8 guards shipped sounds; F6h loose toContain (origin vs original)
 - [Timer controller review](timer_controller_review.md) — F9 fixed 38e2d51; endsAtMs bound closed by F9b eff54d9; dispose silences alarm since F12 461411d
 - [Open security notes](open_security_notes.md) — accepted risks from F0: eslint plugin overrides (not yet user-accepted), dev-only licences

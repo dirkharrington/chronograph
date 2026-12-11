@@ -6,7 +6,8 @@
 #   .github/team/contract_lint.py is not installed either.
 # - Semgrep uses explicit registry rulesets with metrics off instead of `--config auto`, which
 #   refuses to run unless metrics (repo metadata) are sent to Semgrep.
-# - A second semgrep step runs the Trojan Source (bidi) rule over every tracked file, tests/ included.
+# - A Trojan Source (bidi) step runs a vendored semgrep rule (.github/team/semgrep-bidi.yml) and a
+#   byte-level git grep over every tracked file, tests/ included.
 #
 # Pins (verified 2026-12-10):
 # - actions/checkout: commit SHA for tag v7.0.1 (git ls-remote + gh api).
@@ -46,37 +47,62 @@ jobs:
           --config p/javascript --config p/typescript --config p/react
           --config p/secrets --config p/github-actions
 
-      # Trojan Source (CWE-94, ASVS V10.2 / V14.2). The rulesets above do not include the bidi rule,
-      # and semgrep's built-in ignore list skips tests/ directories, where literal bidi characters
-      # have twice reached review (F3b, F12). Every tracked file is passed as an explicit target,
-      # which that ignore list never filters. A canary under tests/, written through a printf
-      # escape at run time (the repo never holds a literal bidi character), proves the rule still
-      # fires on a tests/ path; the step fails unless the canary is the only finding.
+      # Trojan Source (CWE-94, ASVS V10.2 / V14.2). Literal bidi characters reached review twice, both in
+      # test files (F3b, F12); the rulesets above lack the bidi rule and semgrep's built-in ignore
+      # list skips tests/. Two independent checks, both fail-closed:
+      # 1. semgrep with the vendored rule (cannot change silently), every tracked file passed as an
+      #    explicit target (the ignore list never filters those), --disable-nosem so a trailing
+      #    `nosemgrep` comment cannot suppress a finding. The rule covers code and config languages.
+      # 2. git grep in byte mode (LC_ALL=C) for U+202A-U+202E and U+2066-U+2069 in every tracked text
+      #    file, so .md, .css, .html and .svg are covered too.
+      # Canaries under tests/ (a .ts for both checks, a .md that only the grep can see) are written
+      # through printf escapes at run time; the repo never holds a literal bidi character. Each
+      # check must report exactly its canaries and nothing else.
       - name: SAST, Trojan Source (bidi characters in every tracked file, tests/ included)
         shell: bash
         env:
-          BIDI_RULE: r/generic.unicode.security.bidi.contains-bidirectional-characters
+          BIDI_RULE: .github/team/semgrep-bidi.yml
         run: |
           set -euo pipefail
           report="${RUNNER_TEMP}/bidi.json"
-          canary=tests/__bidi_canary__.ts
-          if [ -e "$canary" ]; then echo "::error::$canary already exists"; exit 1; fi
-          printf 'export const canary = "a\xe2\x80\xaeb";\n' > "$canary"
-          trap 'rm -f "$canary"' EXIT
+          ts_canary=tests/__bidi_canary__.ts
+          md_canary=tests/__bidi_canary__.md
+          for c in "$ts_canary" "$md_canary"; do
+            if [ -e "$c" ]; then echo "::error::$c already exists"; exit 1; fi
+          done
+          trap 'rm -f "$ts_canary" "$md_canary"' EXIT
+          printf 'export const canary = "a\xe2\x80\xaeb"; // nosemgrep\n' > "$ts_canary"
+          printf 'canary a\xe2\x81\xa6b\n' > "$md_canary"
+          fail=0
+
           files=()
           while IFS= read -r -d '' f; do files+=("$f"); done \
             < <(git ls-files -z --cached --others --exclude-standard)
           status=0
-          pipx run semgrep==1.189.0 scan --metrics=off --error --config "$BIDI_RULE" \
+          pipx run semgrep==1.189.0 scan --metrics=off --error --disable-nosem --config "$BIDI_RULE" \
             --json-output="$report" -- "${files[@]}" || status=$?
           found="$(jq -r '.results[] | "\(.path):\(.start.line)"' "$report")"
-          scanned="$(jq '.paths.scanned | length' "$report")"
-          echo "bidi scan: semgrep exit $status, $scanned files scanned, findings: ${found:-none}"
-          if [ "$status" -ne 1 ] || [ "$found" != "$canary:1" ]; then
-            echo "::error::The bidi scan must report only the canary ($canary:1). Replace any literal bidi character with an escape such as \\u202E."
+          echo "semgrep: exit $status, $(jq '.paths.scanned | length' "$report") files, findings: ${found:-none}"
+          if [ "$status" -ne 1 ] || [ "$found" != "$ts_canary:1" ]; then
+            echo "::error::semgrep bidi check must report only $ts_canary:1."
+            fail=1
+          fi
+
+          pattern='\xE2\x80[\xAA-\xAE]|\xE2\x81[\xA6-\xA9]'
+          gstatus=0
+          counts="$(LC_ALL=C git grep --untracked -I -c -P "$pattern")" || gstatus=$?
+          echo "git grep: exit $gstatus, matches per file: ${counts:-none}"
+          if [ "$gstatus" -ne 0 ] || [ "$counts" != "$md_canary:1"$'\n'"$ts_canary:1" ]; then
+            echo "::error::git grep bidi check must report only the two canaries."
+            LC_ALL=C git grep --untracked -I -n -P "$pattern" | cat -v || true
+            fail=1
+          fi
+
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::Replace literal bidi characters with escapes such as \\u202E."
             exit 1
           fi
-          echo "bidi scan: canary detected; no bidi characters in tracked files."
+          echo "bidi checks: both canaries detected; no bidi characters in tracked files."
 
       - name: Secrets, dependency and misconfiguration scan (fails on High/Critical)
         run: |

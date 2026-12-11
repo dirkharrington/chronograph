@@ -8,3 +8,5 @@ contracts
 PLAN.md
 CLAUDE.md
 ASSETS.md
+# Vendored Semgrep rule, kept byte-identical to the registry copy (sha256 in its header).
+.github/team/semgrep-bidi.yml
