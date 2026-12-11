@@ -292,4 +292,73 @@ describe('createTimerController', () => {
     t.controller.start(SPEC);
     expect(listener).not.toHaveBeenCalled();
   });
+
+  it('a display tick never touches the deadline handle', () => {
+    const setSpy = vi.spyOn(t.scheduler, 'setTimeout');
+    const clearSpy = vi.spyOn(t.scheduler, 'clearTimeout');
+    t.controller.start(SPEC);
+    const deadlineHandle = setSpy.mock.results[0]?.value as number;
+    setSpy.mockClear();
+    clearSpy.mockClear();
+    t.scheduler.advance(3000);
+    expect(setSpy).toHaveBeenCalledTimes(3);
+    expect(clearSpy).not.toHaveBeenCalled();
+    expect(setSpy.mock.results.every((r) => r.value !== deadlineHandle)).toBe(true);
+  });
+
+  it('clamps a huge deadline, does not spin, and rings at the right time', () => {
+    const huge = 5_000_000_000;
+    const r = setup();
+    const setSpy = vi.spyOn(r.scheduler, 'setTimeout');
+    r.visibility.setVisible(false);
+    r.controller.start({ label: null, durationSeconds: huge / 1000 });
+    setSpy.mockClear();
+    r.scheduler.advance(huge - 1);
+    expect(r.controller.getSnapshot().state.status).toBe('running');
+    expect(setSpy.mock.calls.length).toBeLessThanOrEqual(3);
+    r.scheduler.advance(1);
+    expect(r.controller.getSnapshot().state.status).toBe('ringing');
+  });
+
+  it('a throwing alarm does not stop persistence or re-arming', () => {
+    t.onRingStart.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    t.onRingStop.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    t.controller.start(SPEC);
+    t.scheduler.advance(10_000);
+    expect(t.storage.read(activeKey).status).toBe('ringing');
+    t.controller.addMinute();
+    expect(t.controller.getSnapshot().state.status).toBe('running');
+    expect(t.storage.read(activeKey).status).toBe('running');
+    expect(t.scheduler.pendingCount).toBe(2);
+  });
+
+  it('a throwing alarm at boot does not break restore', () => {
+    const clock = new FakeClock(T0);
+    const backend = new FakeBackend();
+    const storage = createAppStorage({
+      getBackend: () => backend,
+      events: new FakeStorageEvents(),
+    });
+    storage.write(activeKey, {
+      status: 'running',
+      timer: SPEC,
+      endsAtMs: T0 - 1,
+      segmentMs: 10_000,
+    });
+    const c = createTimerController({
+      clock,
+      scheduler: new ManualScheduler(clock),
+      visibility: new FakeVisibility(),
+      storage,
+      onRingStart: () => {
+        throw new Error('boom');
+      },
+      onRingStop: vi.fn(),
+    });
+    expect(c.getSnapshot().state.status).toBe('ringing');
+  });
 });

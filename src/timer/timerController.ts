@@ -37,6 +37,7 @@ export interface TimerController extends TimerActions {
 }
 
 const SECOND_MS = 1000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export function createTimerController(deps: {
   clock: Clock;
@@ -75,22 +76,29 @@ export function createTimerController(deps: {
     for (const listener of [...listeners]) listener();
   }
 
-  function clearTimers(): void {
+  function clearDeadline(): void {
     if (deadlineHandle !== null) scheduler.clearTimeout(deadlineHandle);
-    if (displayHandle !== null) scheduler.clearTimeout(displayHandle);
     deadlineHandle = null;
+  }
+
+  function clearDisplay(): void {
+    if (displayHandle !== null) scheduler.clearTimeout(displayHandle);
     displayHandle = null;
   }
 
-  function arm(): void {
-    clearTimers();
+  /** Re-armed only when the state changes (or the timeout fired early): never from the display tick. */
+  function armDeadline(): void {
+    clearDeadline();
     if (state.status !== 'running') return;
-    const now = clock.now();
-    deadlineHandle = scheduler.setTimeout(tick, state.endsAtMs - now);
-    if (visibility.isVisible()) {
-      const rem = remainingMs(state, now);
-      displayHandle = scheduler.setTimeout(tick, rem % SECOND_MS || SECOND_MS);
-    }
+    const delay = Math.min(Math.max(state.endsAtMs - clock.now(), 0), MAX_TIMEOUT_MS);
+    deadlineHandle = scheduler.setTimeout(onDeadline, delay);
+  }
+
+  function armDisplay(): void {
+    clearDisplay();
+    if (state.status !== 'running' || !visibility.isVisible()) return;
+    const rem = remainingMs(state, clock.now());
+    displayHandle = scheduler.setTimeout(onDisplayTick, rem % SECOND_MS || SECOND_MS);
   }
 
   function persist(value: TimerState): void {
@@ -99,15 +107,32 @@ export function createTimerController(deps: {
     else storage.write(activeKey, value);
   }
 
+  /** A throwing alarm must not stop persistence or re-arming. */
+  function guarded(callback: () => void): void {
+    try {
+      callback();
+    } catch {
+      // ignored on purpose
+    }
+  }
+
+  function notifyRing(prev: TimerState, next: TimerState): void {
+    if (prev.status === 'ringing') guarded(() => deps.onRingStop());
+    if (next.status === 'ringing') {
+      const { timer, endedAtMs } = next;
+      guarded(() => deps.onRingStart(timer, endedAtMs));
+    }
+  }
+
   function commit(next: TimerState, shouldPersist: boolean): void {
     const prev = state;
     if (next !== prev) {
       state = next;
-      if (prev.status === 'ringing') deps.onRingStop();
-      if (next.status === 'ringing') deps.onRingStart(next.timer, next.endedAtMs);
       if (shouldPersist) persist(next);
+      notifyRing(prev, next);
+      armDeadline();
     }
-    arm();
+    armDisplay();
     refresh();
   }
 
@@ -115,14 +140,30 @@ export function createTimerController(deps: {
     commit(timerReducer(state, { type: 'tick', now: clock.now() }), true);
   }
 
+  function onDisplayTick(): void {
+    displayHandle = null;
+    tick();
+  }
+
+  function onDeadline(): void {
+    deadlineHandle = null;
+    tick();
+    // Fired early (delay was clamped to the timeout maximum): wait for the remainder instead of spinning.
+    if (state.status === 'running' && deadlineHandle === null) armDeadline();
+  }
+
   function dispatch(event: TimerEvent): void {
     commit(timerReducer(state, event), true);
   }
 
   // Boot: a restored state that differs from what was stored (ringing, or missed -> idle) is persisted.
-  if (state.status === 'ringing') deps.onRingStart(state.timer, state.endedAtMs);
   if (state !== persisted) persist(state);
-  arm();
+  if (state.status === 'ringing') {
+    const { timer, endedAtMs } = state;
+    guarded(() => deps.onRingStart(timer, endedAtMs));
+  }
+  armDeadline();
+  armDisplay();
 
   const stopWake = visibility.onWake(tick);
   const stopExternal = storage.onExternalChange(activeKey, (value) => {
@@ -140,7 +181,8 @@ export function createTimerController(deps: {
       };
     },
     dispose() {
-      clearTimers();
+      clearDeadline();
+      clearDisplay();
       stopWake();
       stopExternal();
       listeners.clear();
