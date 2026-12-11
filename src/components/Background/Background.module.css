@@ -1,0 +1,46 @@
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-background);
+  background: var(--color-bg);
+  pointer-events: none;
+}
+
+.photo {
+  position: absolute;
+  inset: 0;
+  background-image: var(--bg-image);
+  background-position: var(--bg-position);
+  background-size: cover;
+  background-repeat: no-repeat;
+  animation: fade-in var(--duration-base) var(--ease-standard);
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+}
+
+.light {
+  background: var(--scrim-on-light-photo);
+}
+
+.dark {
+  background: var(--scrim-on-dark-photo);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo {
+    animation: none;
+  }
+}

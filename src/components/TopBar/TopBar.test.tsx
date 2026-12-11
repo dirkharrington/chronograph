@@ -1,0 +1,92 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { createRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHarness } from '../../test/fakes/services';
+import { TopBar } from './TopBar';
+
+function setOnline(value: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('TopBar', () => {
+  it('is a banner with the app name as text and a Settings dialog button', async () => {
+    setOnline(true);
+    const h = createHarness();
+    const onOpen = vi.fn();
+    const ref = createRef<HTMLButtonElement>();
+    render(<TopBar onOpenSettings={onOpen} settingsButtonRef={ref} />, { wrapper: h.Wrapper });
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.getByText('Chronograph')).toBeInTheDocument();
+    expect(screen.queryByRole('heading')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Settings' });
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(ref.current).toBe(button);
+    await userEvent.click(button);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no chips when online with working storage', () => {
+    setOnline(true);
+    const h = createHarness();
+    render(<TopBar onOpenSettings={() => undefined} />, { wrapper: h.Wrapper });
+    expect(screen.queryByTestId('status-offline')).toBeNull();
+    expect(screen.queryByTestId('status-storage')).toBeNull();
+  });
+
+  it('shows the Offline chip and follows the online/offline events', () => {
+    setOnline(false);
+    const h = createHarness();
+    render(<TopBar onOpenSettings={() => undefined} />, { wrapper: h.Wrapper });
+    expect(screen.getByTestId('status-offline')).toHaveTextContent(
+      'Offline · everything still works',
+    );
+    setOnline(true);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(screen.queryByTestId('status-offline')).toBeNull();
+  });
+
+  it('shows Not saving with its explanation once storage becomes unavailable', () => {
+    setOnline(true);
+    const h = createHarness();
+    render(<TopBar onOpenSettings={() => undefined} />, { wrapper: h.Wrapper });
+    expect(screen.queryByTestId('status-storage')).toBeNull();
+    act(() => {
+      h.backend.failWrites = true;
+      h.services.settings.update({ volume: 30 });
+    });
+    const chip = screen.getByTestId('status-storage');
+    expect(chip).toHaveTextContent('Not saving');
+    expect(chip).toHaveAccessibleDescription(
+      "Recent timers and settings won't be kept after you close this tab",
+    );
+    expect(chip).toHaveAttribute('title', expect.stringContaining('after you close this tab'));
+  });
+
+  it('has no axe violations with both chips shown', async () => {
+    setOnline(false);
+    const h = createHarness();
+    const { container } = render(
+      <h.Wrapper>
+        <TopBar onOpenSettings={() => undefined} />
+      </h.Wrapper>,
+    );
+    act(() => {
+      h.backend.failWrites = true;
+      h.services.settings.update({ volume: 30 });
+    });
+    expect(screen.getByTestId('status-storage')).toBeInTheDocument();
+    const results = await axe.run(container, {
+      // A fragment under test has no page landmarks; the 'region' rule judges whole pages (e2e covers that).
+      rules: { region: { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
+});

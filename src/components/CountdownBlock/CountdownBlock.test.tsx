@@ -1,0 +1,333 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AppServicesProvider } from '../../app/services';
+import { formatClock } from '../../domain/duration';
+import { activeKey } from '../../storage/keys';
+import { createHarness, type Harness } from '../../test/fakes/services';
+import { createTimerController } from '../../timer/timerController';
+import { CountdownBlock } from './CountdownBlock';
+import { ProgressBar } from './ProgressBar';
+
+const TEA = { label: 'tea', durationSeconds: 240 };
+let h: Harness;
+
+function ui() {
+  return (
+    <h.Wrapper>
+      <CountdownBlock />
+    </h.Wrapper>
+  );
+}
+
+beforeEach(() => {
+  document.title = 'Chronograph';
+  h = createHarness();
+  h.clock.advance(5_000_000); // so that "4 000 s ago" is a valid stored epoch
+});
+afterEach(() => {
+  document.title = '';
+});
+
+describe('CountdownBlock', () => {
+  it('is idle with a dimmed 0:00 and no controls', () => {
+    render(ui());
+    expect(screen.getByRole('heading', { level: 1, name: 'Ready' })).toHaveAttribute(
+      'id',
+      'timer-label',
+    );
+    expect(screen.getByTestId('countdown-digits')).toHaveTextContent('0:00');
+    expect(screen.getByRole('timer')).toHaveAttribute('aria-live', 'off');
+    expect(screen.getByRole('region', { name: 'Ready' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('progressbar', { name: 'Elapsed' })).toHaveAttribute(
+      'aria-valuenow',
+      '0',
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(document.title).toBe('Chronograph');
+  });
+
+  it('runs, counts down, sets the title, pauses, resumes, resets and stops', async () => {
+    const user = userEvent.setup();
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'tea' })).toBeInTheDocument();
+    expect(screen.getByTestId('countdown-digits')).toHaveTextContent('4:00');
+    expect(document.title).toBe('4:00 · tea · Chronograph');
+
+    act(() => {
+      h.scheduler.advance(60_000);
+    });
+    expect(screen.getByTestId('countdown-digits')).toHaveTextContent('3:00');
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+    expect(document.title).toBe('3:00 · tea · Chronograph');
+
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(screen.getByTestId('paused-badge')).toBeInTheDocument();
+    expect(document.title).toBe('Paused · 3:00 · tea');
+
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(screen.queryByTestId('paused-badge')).toBeNull();
+    expect(document.title).toBe('3:00 · tea · Chronograph');
+
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(h.services.timer.getSnapshot().state.status).toBe('paused');
+    expect(screen.getByTestId('countdown-digits')).toHaveTextContent('4:00');
+
+    act(() => {
+      h.services.timer.stop();
+    });
+    expect(document.title).toBe('Chronograph');
+    expect(screen.getByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument();
+  });
+
+  it('uses "Timer" and a label-free title when the timer has no label', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 90 });
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'Timer' })).toBeInTheDocument();
+    expect(document.title).toBe('1:30 · Chronograph');
+    act(() => {
+      h.services.timer.pause();
+    });
+    expect(document.title).toBe('Paused · 1:30');
+  });
+
+  it('strips and caps a hostile label in the title and the heading', () => {
+    render(ui());
+    const label = `${'a'.repeat(60)}\u202Eevil`;
+    act(() => {
+      h.services.timer.start({ label, durationSeconds: 60 });
+    });
+    expect(document.title).not.toContain('\u202E');
+    expect(document.title).toBe(`1:00 · ${'a'.repeat(39)}… · Chronograph`);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).not.toContain('\u202E');
+  });
+
+  it('strips a bidi override from a short label in the title and the heading', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: 'te\u202Ea', durationSeconds: 60 });
+    });
+    expect(document.title).not.toContain('\u202E');
+    expect(document.title).toBe('1:00 · tea · Chronograph');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).not.toContain('\u202E');
+  });
+
+  it('leaves the title alone while ringing and restores it after the ring ends', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: 'tea', durationSeconds: 5 });
+    });
+    act(() => {
+      h.scheduler.advance(5_000);
+    });
+    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(screen.getByTestId('countdown-digits')).toHaveTextContent('0:00');
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+    expect(screen.queryByRole('button')).toBeNull();
+    // The alarm's flasher owns the title now.
+    document.title = "Time's up: tea";
+    act(() => {
+      h.scheduler.advance(0);
+    });
+    expect(document.title).toBe("Time's up: tea");
+    // Silence restores the flasher base before the effect runs for the next state.
+    act(() => {
+      h.services.timer.stop();
+    });
+    expect(document.title).toBe('Chronograph');
+  });
+
+  it('takes over the title again when +1 min ends the ring', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: 'tea', durationSeconds: 5 });
+    });
+    act(() => {
+      h.scheduler.advance(5_000);
+    });
+    document.title = "Time's up: tea";
+    act(() => {
+      h.services.timer.addMinute();
+    });
+    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expect(document.title).toBe('1:00 · tea · Chronograph');
+  });
+
+  it('restores the previous title on unmount while running', () => {
+    document.title = 'My page';
+    const view = render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+    });
+    expect(document.title).toBe('4:00 · tea · Chronograph');
+    view.unmount();
+    expect(document.title).toBe('My page');
+  });
+
+  it('does not touch the title on unmount while idle', () => {
+    const view = render(ui());
+    document.title = 'Other';
+    view.unmount();
+    expect(document.title).toBe('Other');
+  });
+
+  it('does not touch the title when it boots ringing', () => {
+    h.services.storage.write(activeKey, {
+      status: 'running',
+      timer: TEA,
+      endsAtMs: h.clock.now() - 1000,
+      segmentMs: 240_000,
+    });
+    const timer = createTimerController({
+      ...h.services,
+      onRingStart: () => undefined,
+      onRingStop: () => undefined,
+    });
+    document.title = 'Flashing';
+    render(
+      <AppServicesProvider services={{ ...h.services, timer }}>
+        <CountdownBlock />
+      </AppServicesProvider>,
+    );
+    expect(timer.getSnapshot().state.status).toBe('ringing');
+    expect(document.title).toBe('Flashing');
+  });
+
+  describe('missed note', () => {
+    function missedUi() {
+      const endedAtMs = h.clock.now() - 4_000_000;
+      h.services.storage.write(activeKey, {
+        status: 'running',
+        timer: TEA,
+        endsAtMs: endedAtMs,
+        segmentMs: 240_000,
+      });
+      const timer = createTimerController({
+        ...h.services,
+        onRingStart: () => undefined,
+        onRingStop: () => undefined,
+      });
+      return {
+        endedAtMs,
+        node: (
+          <AppServicesProvider services={{ ...h.services, timer }}>
+            <CountdownBlock />
+          </AppServicesProvider>
+        ),
+        timer,
+      };
+    }
+
+    it('shows what finished and when, and Dismiss removes it', async () => {
+      const user = userEvent.setup();
+      const m = missedUi();
+      render(m.node);
+      const time = new Date(m.endedAtMs).toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      });
+      expect(screen.getByTestId('missed-note')).toHaveTextContent(`‘tea’ finished at ${time}`);
+      expect(screen.getByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByTestId('missed-note')).toBeNull();
+    });
+
+    it('omits the quoted name for an unlabelled timer', () => {
+      const endedAtMs = h.clock.now() - 4_000_000;
+      h.services.storage.write(activeKey, {
+        status: 'running',
+        timer: { label: null, durationSeconds: 60 },
+        endsAtMs: endedAtMs,
+        segmentMs: 60_000,
+      });
+      const timer = createTimerController({
+        ...h.services,
+        onRingStart: () => undefined,
+        onRingStop: () => undefined,
+      });
+      render(
+        <AppServicesProvider services={{ ...h.services, timer }}>
+          <CountdownBlock />
+        </AppServicesProvider>,
+      );
+      expect(screen.getByTestId('missed-note')).toHaveTextContent(/^Timer finished at /);
+    });
+  });
+});
+
+describe('CountdownBlock focus target', () => {
+  it('is section[aria-labelledby="timer-label"] with tabindex -1 for the CommandBar', () => {
+    render(ui());
+    const section = document.querySelector('section[aria-labelledby="timer-label"]');
+    expect(section).not.toBeNull();
+    expect(section).toHaveAttribute('tabindex', '-1');
+    (section as HTMLElement).focus();
+    expect(section).toHaveFocus();
+  });
+});
+
+describe('ProgressBar', () => {
+  it.each([
+    [0.5, '50'],
+    [-1, '0'],
+    [7, '100'],
+    [Number.NaN, '0'],
+    [Number.POSITIVE_INFINITY, '0'],
+    [Number.NEGATIVE_INFINITY, '0'],
+  ])('maps %s to %s', (value, now) => {
+    render(<ProgressBar value={value} />);
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', now);
+  });
+});
+
+describe('formatClock sanity for the title', () => {
+  it('rounds up', () => {
+    expect(formatClock(59_001)).toBe('1:00');
+  });
+});
+
+describe('CountdownBlock accessibility (axe)', () => {
+  it.each(['idle', 'running', 'paused', 'missed'] as const)(
+    'has no violations when %s',
+    async (s) => {
+      let node = ui();
+      if (s === 'missed') {
+        h.services.storage.write(activeKey, {
+          status: 'running',
+          timer: TEA,
+          endsAtMs: h.clock.now() - 4_000_000,
+          segmentMs: 240_000,
+        });
+        const timer = createTimerController({
+          ...h.services,
+          onRingStart: () => undefined,
+          onRingStop: () => undefined,
+        });
+        node = (
+          <AppServicesProvider services={{ ...h.services, timer }}>
+            <CountdownBlock />
+          </AppServicesProvider>
+        );
+      }
+      const { container } = render(<main>{node}</main>);
+      if (s === 'running' || s === 'paused') {
+        act(() => {
+          h.services.timer.start(TEA);
+          if (s === 'paused') h.services.timer.pause();
+        });
+      }
+      const results = await axe.run(container, {
+        // A fragment under test has no page landmarks; the 'region' rule judges whole pages (e2e covers that).
+        rules: { region: { enabled: false } },
+      });
+      expect(results.violations).toEqual([]);
+    },
+  );
+});

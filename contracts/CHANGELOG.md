@@ -1,5 +1,22 @@
 # Contract changelog
 
+## 1.6.0 (2026-12-11)
+From the wave-5 UI builders (F13, F14, F16). Minor: one module added to the public surface, one documented decision. No
+signature removed or changed, no persisted shape changed (both schema files: version number only).
+- `modules.md`: new `src/theme/breakpoints.ts` with `BREAKPOINTS_PX` (640, 1024), `MEDIA` (five exact query strings:
+  `phone`, `tablet`, `desktop`, `tabletUp`, `belowDesktop`), `Layout` and `useLayout()`. It is the only place a
+  breakpoint or a width media query may be written in TypeScript. CSS custom properties don't work in `@media`
+  conditions, so CSS copies a `MEDIA` string verbatim and the tokens-usage test accepts a length inside an `@media`
+  prelude only when the prelude equals a `MEDIA` value. Building a query any other way (template splitting such as
+  `` `(max-width: ${639.98}${'px'})` ``, concatenation, `matchMedia` outside the allowed files) fails the test or, where
+  the scanner can't see it, review (design 7.1).
+- `modules.md` `TimerView`: no `restored` flag (decision). A state already `ringing` on TimesUpAlert's first render is a
+  boot restore, because `restoreTimer` runs before the first render; this requires App to mount TimesUpAlert for the
+  page's lifetime (F19). Late rings after sleep don't count as restored (design 2.1, Q12).
+- Not a wire change, recorded for builders: design section 7 tokens. `--color-divider` (`#D5D9CF` / `#2E352B`) is added
+  to `tokens.css` and `--color-border` gets its 1.1.0 values (`#7A8270` / `#6E7866`); main still had the 1.0.0 border
+  values and no divider, and the contrast test didn't check border (task F10c).
+
 ## 1.5.0 (2026-12-10)
 From the F9 and F6b devsecops reviews. Minor: one constant added, two behavioural guarantees, and an asset-schema
 narrowing whose only producer (this repo's synth-only `manifest.json`, no `sourceUrl` on any sound) still validates. No

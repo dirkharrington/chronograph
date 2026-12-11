@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.5.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.6.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -37,6 +37,7 @@ even when the tab is in the background, and it should work with no network and n
 
 All components are function components with CSS Modules (`*.module.css`) that use theme tokens only (section 7).
 Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and up, **tablet** 640-1023 px, **phone** 360-639 px.
+Media queries for them are written only as section 7.1 says (`MEDIA` strings from `src/theme/breakpoints.ts`).
 
 ```
 <App>                                      ErrorBoundary + AppServicesProvider + theme
@@ -70,7 +71,7 @@ Landmarks: `header`, `main`, then dialogs. Breakpoints: **desktop** 1024 px and 
 | RecentsSheet (phone) | `button aria-expanded aria-controls` "Recent (n)" handle + region | Pull-up sheet over the lower screen. Tap the handle or swipe up/down (swipe is an enhancement; the button always works). Closed by default |
 | PresetChips | `ul` of `button`s: 1 min, 3 min, 5 min, 10 min, 25 min (Q6) | Shown only when there are no recents. Click starts the preset |
 | SettingsDialog | Native `<dialog>` via `showModal()` (focus trap, inert background, Esc closes). `h2` "Settings". Sound: `fieldset`/`legend` + radios, each row with a "Preview <title>" button. Volume: `input type=range` 0-100 step 5, `aria-valuetext="70%"`. Notifications: `button role="switch" aria-checked`. Background: radios rendered as thumbnails with `title` as the accessible name, plus "Plain". Theme: radios Light/Dark/System. Credits: `details` listing `manifest.credits` | Changes apply and save immediately (no Save button). Enabling notifications calls `notifier.request()` inside the click handler. If denied, the switch stays off with the text "Blocked in browser settings". Focus returns to the Settings button on close |
-| TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, "Ended at 14:05" when restored), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion |
+| TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, "Ended at 14:05" when restored), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion. **Restored** (decided 1.6.0, no `TimerView` flag) = the state is already `ringing` on TimesUpAlert's first render: `restoreTimer` runs inside `createTimerController`, before any render, so that is exactly a boot restore (including a ringing state another tab stored). The value is latched on the first render (state initializer, so StrictMode's double render doesn't change it) and cleared when the state leaves `ringing`, so a later live ring shows no "Ended at". This holds only because App mounts TimesUpAlert for the page's lifetime (F19). A ring that starts late after sleep or throttling is live, not restored (Q12) |
 | Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, suppressed while ringing |
 | LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min) |
 | ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.settings`, `.recents` and `.active` through `AppStorage.forceRemove`, which ignores the version gate, so newer-version data goes too (3.11), then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
@@ -537,9 +538,11 @@ caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB,
 
 ## 7. Theme tokens
 
-- `src/theme/tokens.css` is the only file allowed to contain colour literals or length literals (px/rem/em).
-  Components use `var(--token)` only. `tests/theme/tokens-usage.test.ts` scans `src/**/*.css` and `src/**/*.tsx` and fails
-  on `#hex`, `rgb(`, `hsl(`, `oklch(` or `\d+(px|rem|em)` outside `tokens.css`.
+- `src/theme/tokens.css` is the only file allowed to contain colour literals or length literals (px/rem/em). The one
+  exception is breakpoints (7.1): `src/theme/breakpoints.ts` holds them, and CSS may repeat its exact `MEDIA` strings in
+  `@media` preludes. Components use `var(--token)` only. `tests/theme/tokens-usage.test.ts` fails on `#hex`, `rgb(`,
+  `hsl(`, `oklch(` or `\d+(px|rem|em)` outside `tokens.css`; since 1.6.0 (F10c) it also scans `.ts`/`.js`/`.jsx` and
+  enforces the breakpoint rules of 7.1.
 - Structure:
 
 ```css
@@ -572,6 +575,105 @@ bg and surface at least 4.5:1 (it colours error text such as an invalid entry's 
 requirement and must never be the only thing that marks a control's boundary. The 1.0.0 border values (1.31:1 light,
 1.47:1 dark) failed this rule, so they moved to `--color-divider` and `--color-border` got the darker or lighter values above.
 Text over photos is guarded by the scrim and checked visually in review (axe can't measure text over images).
+
+**Gap found 2026-12-11 (wave 5):** main's `tokens.css` still has the 1.0.0 `--color-border` values (`#d5d9cf` /
+`#2e352b`), has no `--color-divider`, and `tests/theme/contrast.test.ts` doesn't check border. The F10 follow-up (split
+border and divider, check border) never landed. F10c does it with the values in the table above.
+
+### 7.1 Breakpoints (contract 1.6.0)
+
+**Problem.** CSS custom properties can't be used in `@media` conditions (`@media (max-width: var(--x))` is invalid and
+never matches), so the "every value from `tokens.css`" rule left no sanctioned way to write a media query. F13 and F14
+dropped their phone rules; F16 assembled `` `(max-width: ${639.98}${'px'})` `` to get past the scanner. That is not
+acceptable, and the mechanism below replaces it.
+
+**Decision.** One TypeScript module owns the numbers and the exact query strings. CSS copies a query string verbatim,
+and the test accepts a length in an `@media` prelude only when the whole prelude equals one of those strings. No new
+dependency.
+
+Options considered:
+- *CSS custom properties in `tokens.css`*: impossible in `@media` (above). `tokens.css` gets a comment, not a custom
+  property, so nobody is tempted to write `var()` in a query.
+- *CSS Modules `@value` (`@value phone from '…/breakpoints.module.css'; @media phone {…}`)*: no literal in components,
+  but it relies on Vite's postcss-modules plugin substituting into `@media` params, which the unit tests can't observe
+  (Vitest doesn't process CSS) and which breaks if the CSS transformer is ever switched to Lightning CSS. Rejected.
+- *PostCSS `@custom-media`*: needs a new plugin dependency. Rejected.
+- *A `data-layout` attribute set from JS and no `@media` at all*: makes all layout depend on a JS listener and a
+  re-render. Rejected; plain media queries are the boring choice.
+
+**Where the values live: `src/theme/breakpoints.ts`** (contract `modules.md`):
+
+| Export | Value |
+|---|---|
+| `BREAKPOINTS_PX` | `{ tablet: 640, desktop: 1024 }` |
+| `MEDIA.phone` | `(max-width: 639.98px)` |
+| `MEDIA.tablet` | `(min-width: 640px) and (max-width: 1023.98px)` |
+| `MEDIA.desktop` | `(min-width: 1024px)` |
+| `MEDIA.tabletUp` | `(min-width: 640px)` |
+| `MEDIA.belowDesktop` | `(max-width: 1023.98px)` |
+| `useLayout()` | `'phone' \| 'tablet' \| 'desktop'` (contract has the exact rules; `'desktop'` without `matchMedia`) |
+
+The strings are written out literally in the module (not built from `BREAKPOINTS_PX`), so they are greppable and a CSS
+author copies exactly what the test compares. `.98` upper bounds: the ranges neither overlap at 640/1024 nor leave a gap
+at fractional widths (zoom, fractional device pixel ratios). Classic `min-width`/`max-width`, not range syntax
+(`width < 640px`), so it works in every target browser without relying on build-time lowering.
+
+**CSS.** Desktop is the base layout; write overrides downwards. A width query uses a `MEDIA` string character for
+character (whitespace may differ):
+
+```css
+.grid { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 1023.98px) { .grid { grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr)); } }
+@media (max-width: 639.98px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+```
+
+Only one `MEDIA` string per prelude: no `screen and …`, no comma lists, no combining with other features. Queries with
+no size in them (`prefers-reduced-motion`, `prefers-color-scheme`, `forced-colors`, `hover`, `pointer`, `orientation`,
+`print`) are allowed anywhere, as before. `@container` queries with lengths stay forbidden (none are sanctioned).
+
+**TypeScript.** Use the module only when the component **structure** changes by layout (RecentsGrid inline vs
+RecentsSheet on phone): `useLayout() === 'phone'`. Styling-only differences go in CSS. Nothing else calls `matchMedia`
+with a width query, compares `innerWidth`/`clientWidth` with a number, or puts a breakpoint in code.
+
+**`tokens.css`** gets a comment above the size tokens: "Breakpoints live in src/theme/breakpoints.ts (MEDIA), not
+here: custom properties don't work inside @media. CSS copies a MEDIA string verbatim (design 7.1)."
+
+**What `tests/theme/tokens-usage.test.ts` checks (F10c).** It imports `MEDIA` from `src/theme/breakpoints.ts` (the
+sanctioned list is never duplicated in the test).
+
+- *Scanned files*: `src/**/*.{css,ts,tsx,js,jsx}`, except `*.test.*`, `*.d.ts` and `src/test/**`. `tokens.css` is
+  exempt from every rule. `breakpoints.ts` is exempt from rules 1 (length only), 3, 4, 5 and 6, but not from the colour
+  rules.
+- *Rules*, each reported with its own label:
+  1. **Colour and length literals** (existing): hex, `rgb(`/`rgba(`, `hsl(`/`hsla(`, `oklch(`, `\d*\.?\d+(px|rem|em)`.
+     For CSS, sanctioned `@media` preludes (rule 2) are removed from the text before this check runs; nothing else is.
+  2. **`unsanctioned media query`** (CSS): take each `@media` prelude (text from `@media` to the next `{`), collapse
+     whitespace runs to one space and trim. If it equals a value of `MEDIA`, it is sanctioned. Otherwise it fails if it
+     contains a length literal or one of the features `width`, `height`, `min-width`, `max-width`, `min-height`,
+     `max-height`, `aspect-ratio`, `min-aspect-ratio`, `max-aspect-ratio`, `device-width`, `device-height`.
+  3. **`unit string`** (TS/TSX/JS): a quoted string (single, double or backtick quotes) that is only a unit:
+     `` /(['"`])\s*(?:px|rem|em)\s*\1/i ``.
+  4. **`unit after interpolation`** (TS/TSX/JS): `/\}\s*(?:px|rem|em)\b/` (a template literal such as `` `${n}px` ``).
+  5. **`width media feature`** (TS/TSX/JS): `/\b(?:min|max)-(?:device-)?(?:width|height|aspect-ratio)\b/i`. (React
+     style keys are camelCase, so this only matches CSS-in-strings.)
+  6. **`matchMedia outside allowed files`** (TS/TSX/JS): the identifier `matchMedia` appears only in
+     `src/theme/breakpoints.ts` (layout), `src/theme/useTheme.ts` and `src/main.tsx` (both `prefers-color-scheme`, 3.8).
+- *Must flag* (scanner self-test cases, each with the label): `` `(max-width: ${639.98}${'px'})` `` (rules 3 and 5),
+  `` `(max-width: ${bp}px)` `` (4 and 5), `'639.98' + 'px'` (3), `window.matchMedia(MEDIA.phone)` in a component file
+  (6), `@media (max-width: 640px)`, `@media (max-width: 40em)`, `@media (width < 640px)`,
+  `@media screen and (max-width: 639.98px)`, `@media (max-width: 639.98px), print`, `@media (min-width: var(--x))` (all
+  rule 2), `@container (min-width: 400px)` (rule 1).
+- *Must allow*: each `MEDIA` value as `@media <value> {` (and with extra spaces, e.g. `@media (max-width:   639.98px)`),
+  `@media (prefers-reduced-motion: reduce)`, `@media (orientation: portrait)`, `width: 100%;`,
+  `style={{ minWidth: 'var(--card-min)' }}`, `import { useLayout } from '../../theme/breakpoints'`,
+  `useLayout() === 'phone'`, and the existing allowed cases.
+- *File checks*: every scanned file passes; `breakpoints.ts` and `useTheme.ts` are in the scanned list (so the exemptions
+  are exercised); `breakpoints.ts` passes the colour rules.
+
+**What the scanner can't see** (`String.fromCharCode`, computed property names, `String.raw`, splitting a feature name
+into pieces): building a CSS length, breakpoint or media query outside `tokens.css` and `breakpoints.ts` by any means is
+a review **BLOCK** (project rule: all values from theme tokens), fixed by moving to `MEDIA` or `useLayout`, never by a
+scanner exception. A builder who needs a query that isn't in `MEDIA` asks the architect; adding one is a contract change.
 
 ---
 
@@ -736,6 +838,7 @@ Follow-ups from wave 1 (contract 1.1.0), part of the named task's scope and chec
 - **F19** wires `initTheme` into `src/main.tsx` before `createRoot` (3.8). Check: a test that the root has `data-theme`
   before the first render.
 - **F10** splits `--color-border` / `--color-divider` (section 7) and the contrast test checks border and focus on bg and surface.
+  (Found not landed on 2026-12-11: focus is checked, border and divider are not. Moved to **F10c**, contract 1.6.0.)
 - The `eslint.config.js` `ignores` entry for the lint-canary fixture belongs to **D1** (devsecops), not to a frontend task.
 
 Follow-ups from the wave-1 reviews (contract 1.2.0). Wave 2 gets F0b, F1b, F8b, F10b, F6f and the wider F3b (rows
@@ -780,9 +883,36 @@ because the fixtures' third-party file sounds no longer pass `assets.schema.json
 | F6h ∥ | 4 | **Asset fixtures for `SoundOrigin`** (T5; section 9). The good fixture's file sounds `glass` and `bong` become `origin: "original"`, author "Chronograph contributors", CC0-1.0, no `sourceUrl`, no `modifications`; their `good/ASSETS.md` rows say source `original`. Every `bad/manifest-*.json` and `bad/ASSETS-*.md` copy gets the same change, so each still fails only for its own reason; `ASSETS-wrong-source.md` moves its wrong URL to a background row. `manifest-sound-host-removed.json` is renamed `manifest-sound-third-party.json` (file sound `origin: "third-party"` with a Commons `sourceUrl`). New `manifest-sound-source-url.json`: an original file sound that carries a Commons `sourceUrl`. The rule-8 test keeps its "must have origin original" cases on an inline manifest (the rule-8 function's input needn't pass the schema), so its origin branch stays covered | `npx vitest run tests/assets src/assets`: the real manifest and the good fixture pass; `manifest-sound-third-party.json` fails on `SoundOrigin` `origin`; `manifest-sound-source-url.json` fails on `SoundOrigin` `not`; `manifest-synth-third-party.json` still fails; every other bad fixture fails with its existing message only; the whole-schema walk (F6g) passes on the 1.5.0 schema; the rule-8 function reports `glass` and `bong` as "must be kind synth" on the good fixture; a test asserts that no sound in `good/manifest.json`, or in any bad fixture other than `manifest-sound-third-party.json` and `manifest-synth-third-party.json`, has `origin` `third-party` or a `sourceUrl` | `tests/assets/fixtures/good/manifest.json`, `tests/assets/fixtures/good/ASSETS.md`, `tests/assets/fixtures/bad/*`, `tests/assets/assets.test.ts`, `src/assets/assets.test.ts` (only if it schema-validates its inline manifest) | F6b, F6g |
 | F7c ∥ | 4 | **Synth bounds test** (3.6 Bounds). A recording fake offline context (records each oscillator's `frequency.value`, `start`/`stop` times, and each gain's `setValueAtTime` / `linearRampToValueAtTime` / `exponentialRampToValueAtTime` calls) and a test over **every** key of `synthRecipes`. No recipe change expected; if one fails, retune its peak inside the character in 3.6 | `npx vitest run src/audio/synth.test.ts`: for each recipe, every oscillator frequency is finite and in (0, 20000]; every ramp target (the tone `peak`) is finite and in (0, 1]; the summed envelope, evaluated from the recorded automation with the Web Audio linear and exponential ramp formulas at every 1 ms from 0 to `durationMs`, is at most 1. Negative controls in the same file: a test recipe at 20 001 Hz, one with peak 1.01, and two overlapping tones at peak 0.6 each are each reported. 100% coverage holds | `src/audio/synth.test.ts` (fake kept in the test file, or `src/test/fakes/RecordingOfflineContext.ts`) | F6b |
 
+Follow-ups from the wave-5 UI builders (contract 1.6.0). One new task; owner **ux-frontend**. **F10c merges before
+F16's rework** and before any wave-5 branch that adds a width media query; main has no file that F10c's stricter
+scanner rejects (checked 2026-12-11), so F10c alone keeps main green.
+
+| ID | Wave | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|---|
+| F10c ∥ | 5 | **Breakpoint mechanism + scanner rules + border/divider tokens** (design 7, 7.1; contract 1.6.0). **(a)** New `src/theme/breakpoints.ts` exactly as in `modules.md`: `BREAKPOINTS_PX`, `MEDIA` (the five strings of 7.1, written literally), `Layout`, `useLayout()` (`useSyncExternalStore` over `change` on `matchMedia(MEDIA.phone)` and `matchMedia(MEDIA.desktop)`; snapshot is the `Layout` string; `'desktop'` when `window.matchMedia` isn't a function). **(b)** `tests/theme/tokens-usage.test.ts`: the scanned set, exemptions and rules 1-6 of 7.1, the must-flag and must-allow snippets as scanner self-tests, `MEDIA` imported from the module (not copied). **(c)** `src/theme/tokens.css`: add `--color-divider: #d5d9cf` (light) and `#2e352b` (dark, in **both** the `prefers-color-scheme` block and `:root[data-theme='dark']`); `--color-border` becomes `#7a8270` (light) / `#6e7866` (dark, both blocks); the 7.1 breakpoint comment. **(d)** `tests/theme/contrast.test.ts`: pairs `--color-border` on `--color-bg` and on `--color-surface` at 3:1 in both themes; a test that `--color-border` and `--color-divider` have the section 7 values in light and dark (like the brand-accent test). No component changes | `npx vitest run src/theme tests/theme`. Proves: `MEDIA` equals the 7.1 table and each string agrees with `BREAKPOINTS_PX` (e.g. `` MEDIA.desktop === `(min-width: ${BREAKPOINTS_PX.desktop}px)` ``, `` MEDIA.phone === `(max-width: ${(BREAKPOINTS_PX.tablet - 0.02).toFixed(2)}px)` ``, built in the test file only); `useLayout` with a stubbed `matchMedia` returns `phone` / `tablet` / `desktop`, re-renders on a `change` event, removes both listeners on unmount, and returns `desktop` when `matchMedia` is undefined; each must-flag snippet reports its 7.1 label, each must-allow snippet reports nothing; every scanned file under `src` passes and the list includes `theme/breakpoints.ts` and `theme/useTheme.ts`; border is at least 3:1 on bg and surface in both themes (about 3.65 / 4.0 light, 4.0 / 3.65 dark); divider values as section 7; theme parity still passes (divider differs in dark). 100% coverage holds | `src/theme/breakpoints.ts`, `src/theme/breakpoints.test.tsx`, `src/theme/tokens.css`, `tests/theme/tokens-usage.test.ts`, `tests/theme/contrast.test.ts` | F10, F10b |
+
+Carried by existing wave-5/6 tasks (their scope and check grow as stated):
+- **F16 (rework after F10c merges)**: delete `usePhoneLayout` and its template-built query. `RecentsArea` chooses
+  `RecentsSheet` with `useLayout() === 'phone'`; the grid columns of 2.1 are CSS with the `MEDIA.belowDesktop` and
+  `MEDIA.phone` strings copied verbatim. Tests stub `matchMedia` (phone query matches: sheet; otherwise: inline grid).
+  Check: `npx vitest run src/components/Recents tests/theme && ! grep -rnE "usePhoneLayout|matchMedia" src/components`.
+- **F13, F14**: nothing now. A phone tweak added later goes only through 7.1 (a `MEDIA` string in CSS, or `useLayout`
+  if the structure changes); the tokens-usage test is the check.
+- **F17** (panel vs bottom sheet) and **F19** (layout grid): responsive rules only through 7.1. If F17 already holds a
+  workaround like F16's, it gets the same rework and the same `grep` check on `src/components/SettingsDialog`.
+- **F13, F17, F19**: decorative edges (header bottom rule, dialog panel edge, separators) use `--color-divider`;
+  control boundaries keep `--color-border`, which F10c makes darker (no code change needed for those).
+- **F18**: unchanged. Its mount-time inference of "restored" stands (2.1; no contract flag).
+- **F19**: mounts `TimesUpAlert` for the page's lifetime: rendered unconditionally in App's first commit, inside the
+  providers, never behind `status === 'ringing'`, `React.lazy`/`Suspense` or a `key` that changes with timer state.
+  Check (App tests): boot with a stored ringing `chronograph.active` within the ring window: `times-up` open with
+  "Ended at"; boot idle, start a timer and advance the fake clock past its end: `times-up` open **without** "Ended at";
+  Stop, then a second live ring: still without. The live case fails if TimesUpAlert is mounted conditionally, because
+  its first render would already see `ringing`.
+
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
 (F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9, F0c, F6g, F7b in parallel, then F6e when the
-assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside F12. Wave 5 = F13-F18 (6 in parallel). The rest is sequential. F6c is blocked on Q4 (photo approval), but
+assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside F12. Wave 5 = F13-F18 (6 in parallel) plus F10c (1.6.0), which merges before F16's rework. The rest is sequential. F6c is blocked on Q4 (photo approval), but
 nothing before F17 and F20 waits on it.
 
 ### Backend tasks
@@ -820,3 +950,4 @@ None. There's no backend (`.claude/team.json` has `backend: null`).
 | Q9 | Add desktop Firefox and WebKit to Playwright (Safari is a primary target)? | Chromium `desktop` + `phone` required; WebKit and Firefox as a non-blocking CI job |
 | Q10 | Alarm loops until Stop with no limit. Add an auto-silence (for example after 10 min) while keeping the alert open? | No limit, as specified |
 | Q11 | Longest timer allowed: 24 h? | 24 h |
+| Q12 | (2026-12-11) A timer whose end passes while the device sleeps rings late on wake. Should the alert then also say "Ended at 14:05", as it does after a reload? Today only a boot restore shows it (2.1) | No: keep "Ended at" for boot restores only. If yes, the contract adds a field to `TimerView` set by the controller (mount-time inference can't see a late live ring) |

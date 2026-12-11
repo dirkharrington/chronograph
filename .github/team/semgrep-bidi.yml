@@ -1,0 +1,81 @@
+# Vendored Semgrep registry rule (Trojan Source, CWE-94; ASVS V10.2 / V14.2), used by the bidi step in
+# .github/workflows/team-gates.yml. Vendored so the rule cannot change silently between runs.
+#
+# Source: https://semgrep.dev/r/generic.unicode.security.bidi.contains-bidirectional-characters
+# Registry version rv_id 1262904, fetched 2026-12-11 from https://semgrep.dev/c/r/<rule id>;
+# sha256 of the fetched file (before this header): c7da3b8a9297633812ef0d18ea1a3e7a4569c14128f1fce2742e878b7e1f318f
+# Licence: Semgrep Rules License v1.0 (internal use permitted), see semgrep.dev/legal/rules-license.
+#
+# The code points are YAML "\uXXXX" escapes; this file holds no literal bidi character.
+# To update: re-fetch, review the diff, update rv_id, date and sha256 above.
+# Verify: tail -n +12 .github/team/semgrep-bidi.yml | shasum -a 256
+rules:
+- id: generic.unicode.security.bidi.contains-bidirectional-characters
+  patterns:
+  - pattern-either:
+    - pattern-regex: "\u202A"
+    - pattern-regex: "\u202B"
+    - pattern-regex: "\u202D"
+    - pattern-regex: "\u202E"
+    - pattern-regex: "\u2066"
+    - pattern-regex: "\u2067"
+    - pattern-regex: "\u2068"
+    - pattern-regex: "\u202C"
+    - pattern-regex: "\u2069"
+  message: This code contains bidirectional (bidi) characters. While this is useful
+    for support of right-to-left languages such as Arabic or Hebrew, it can also be
+    used to trick language parsers into executing code in a manner that is different
+    from how it is displayed in code editing and review tools. If this is not what
+    you were expecting, please review this code in an editor that can reveal hidden
+    Unicode characters.
+  metadata:
+    cwe:
+    - 'CWE-94: Improper Control of Generation of Code (''Code Injection'')'
+    category: security
+    technology:
+    - unicode
+    references:
+    - https://trojansource.codes/
+    confidence: LOW
+    owasp:
+    - A03:2021 - Injection
+    - A05:2025 - Injection
+    cwe2022-top25: true
+    subcategory:
+    - audit
+    likelihood: LOW
+    impact: HIGH
+    license: Semgrep Rules License v1.0. For more details, visit semgrep.dev/legal/rules-license
+    vulnerability_class:
+    - Code Injection
+    source: https://semgrep.dev/r/generic.unicode.security.bidi.contains-bidirectional-characters
+    shortlink: https://sg.run/nK4r
+    semgrep.dev:
+      rule:
+        r_id: 14880
+        rv_id: 1262904
+        rule_id: d8UeX4
+        version_id: JdTzxzn
+        url: https://semgrep.dev/playground/r/JdTzxzn/generic.unicode.security.bidi.contains-bidirectional-characters
+        origin: community
+        path: generic.unicode.security.bidi.contains-bidirectional-characters
+  languages:
+  - bash
+  - c
+  - csharp
+  - go
+  - java
+  - javascript
+  - json
+  - kotlin
+  - lua
+  - ocaml
+  - php
+  - python
+  - ruby
+  - rust
+  - scala
+  - sh
+  - typescript
+  - yaml
+  severity: WARNING
