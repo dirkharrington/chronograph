@@ -57,12 +57,10 @@
       "sha256": "e3ab888126fbeca8187d1026aae32b7ac51a8d2ab7ce7c8243aabda153a5d0b0",
       "bytes": 46,
       "loopGapMs": 700,
-      "origin": "third-party",
-      "author": "Example Recordist",
-      "sourceUrl": "https://commons.wikimedia.org/wiki/File:glass.ogg",
+      "origin": "original",
+      "author": "Chronograph contributors",
       "licence": "CC0-1.0",
-      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-      "modifications": "transcoded OGG to MP3 128 kbps, trimmed to 1.1 s"
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
     },
     {
       "id": "ding",
