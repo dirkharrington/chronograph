@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.9.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.9.1** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -751,7 +751,12 @@ export function FramedNotice(props: { readonly href: string }): React.JSX.Elemen
 
 Composition in `src/main.tsx` (F19; F20 changes only the `usePwa` argument; F20b adds the frame branch, 1.9.0):
 `initTheme(...)`, then if `isFramed(window)`: `createRoot(root).render(StrictMode > FramedNotice(href =
-window.location.href))` and nothing else (no services, no SW registration). Otherwise
+new URL(import.meta.env.BASE_URL, window.location.origin).href))` and nothing else (no services, no SW registration).
+The href is the app's own origin plus the build-time base, a fixed URL. It is never `window.location.href`: in a
+frame that is the URL the framer chose, so its query and fragment would be carried into the new tab (1.9.1). The
+origin comes from `location.origin`, never `window.origin` or `self.origin`: in a sandboxed frame without
+`allow-same-origin` the document's origin is opaque and those serialise to `"null"`, which `new URL` rejects as a base,
+while `location.origin` is derived from the URL and stays `https://<host>`. Otherwise
 `StrictMode > ErrorBoundary(storage = services.storage, reload) > AppServicesProvider(services) > App(usePwa)`, where
 `services = createBrowserServices(window)` is created once, after `initTheme` and before `createRoot`.
 
