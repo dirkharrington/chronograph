@@ -2,15 +2,14 @@ import { createAlarm } from '../alerts/alarm';
 import { createNotifier } from '../alerts/notifier';
 import { createTitleFlasher } from '../alerts/titleFlasher';
 import { manifest } from '../assets/assets';
-import { createAudioService, type AudioContextLike, type AudioServiceDeps } from '../audio/audioService';
+import {
+  createAudioService,
+  type AudioContextLike,
+  type AudioServiceDeps,
+} from '../audio/audioService';
 import { synthRecipes } from '../audio/synthRecipes';
 import type { OfflineAudioContextLike } from '../audio/synth';
-import type {
-  Clock,
-  Scheduler,
-  StorageEventSource,
-  VisibilitySource,
-} from '../platform/types';
+import type { Clock, Scheduler, StorageEventSource, VisibilitySource } from '../platform/types';
 import { createRecentsStore } from '../recents/recentsStore';
 import { createSettingsStore } from '../settings/settingsStore';
 import { createAppStorage } from '../storage/appStorage';
@@ -21,7 +20,11 @@ type AudioContextCtor = new () => AudioContextLike;
 type WindowWithAudio = Window & {
   AudioContext?: AudioContextCtor;
   webkitAudioContext?: AudioContextCtor;
-  OfflineAudioContext?: new (channels: number, length: number, sampleRate: number) => OfflineAudioContextLike;
+  OfflineAudioContext?: new (
+    channels: number,
+    length: number,
+    sampleRate: number,
+  ) => OfflineAudioContextLike;
 };
 
 /** Window 'storage' events for localStorage only (design 3.11): sessionStorage events and blocked storage deliver nothing. */
@@ -64,10 +67,9 @@ function createVisibility(win: Window): VisibilitySource {
 }
 
 /** The browser ports of the audio service: Web Audio contexts and same-origin sound fetches. */
-export function createAudioPorts(win: Window): Pick<
-  AudioServiceDeps,
-  'createContext' | 'createOfflineContext' | 'fetchSound'
-> {
+export function createAudioPorts(
+  win: Window,
+): Pick<AudioServiceDeps, 'createContext' | 'createOfflineContext' | 'fetchSound'> {
   const audioWin = win as WindowWithAudio;
   return {
     createContext() {

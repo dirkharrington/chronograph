@@ -11,12 +11,12 @@ export const OFFLINE_READY_MS = 6000;
 
 /**
  * The one `role="status"` region for page notices (design 2.1): "Ready to work offline" once, hiding itself after 6 s,
- * and "New version ready" with Reload and Dismiss, which stays until answered and is held back while the alarm rings.
+ * and "New version ready" with Reload and Dismiss, which stays until answered and is shown only while the timer is idle (a reload would drop a running or ringing timer's sound).
  * The region is always mounted so assistive tech sees the text arrive. Offline and storage state are chips in TopBar.
  */
 export function Toasts({ pwa }: { readonly pwa: PwaStatus }) {
   const { scheduler } = useServices();
-  const ringing = useTimer().state.status === 'ringing';
+  const idle = useTimer().state.status === 'idle';
   const [offlineSeen, setOfflineSeen] = useState(false);
   const { offlineReady } = pwa;
 
@@ -31,7 +31,7 @@ export function Toasts({ pwa }: { readonly pwa: PwaStatus }) {
   }, [offlineReady, offlineSeen, scheduler]);
 
   const showOffline = offlineReady && !offlineSeen;
-  const showUpdate = pwa.needRefresh && !ringing;
+  const showUpdate = pwa.needRefresh && idle;
 
   return (
     <div role="status" className={styles['region']} data-testid="toasts">
@@ -53,7 +53,10 @@ export function Toasts({ pwa }: { readonly pwa: PwaStatus }) {
             >
               Reload
             </button>
-            <button type="button" className={styles['secondary']} onClick={() => {
+            <button
+              type="button"
+              className={styles['secondary']}
+              onClick={() => {
                 pwa.dismiss();
               }}
             >

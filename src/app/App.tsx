@@ -13,23 +13,30 @@ import { useTheme } from '../theme/useTheme';
 import styles from './App.module.css';
 import { useServices } from './services';
 
+const GESTURES = ['pointerup', 'click', 'keydown'] as const;
+
 /**
- * Autoplay policy: the first pointerdown or keydown anywhere unlocks audio (design 3.6), then both listeners go.
- * Capture phase, so a handler that stops propagation can't hide the gesture.
+ * Autoplay policy (design 3.6): while audio is `locked`, every pointerup, click or keydown (capture, on `document`)
+ * calls `unlock()`, because a touch grants user activation at pointerup and a key like Esc may be the first gesture.
+ * Nothing is attached when audio is already ready or unsupported. The listeners and the subscription go only when
+ * the status leaves `locked`, or on unmount; a gesture never removes them, so a rejected unlock is retried.
  */
 function useAudioUnlock(): void {
   const { audio } = useServices();
   useEffect(() => {
-    const events = ['pointerdown', 'keydown'] as const;
-    const remove = (): void => {
-      for (const name of events) document.removeEventListener(name, onGesture, true);
+    if (audio.getStatus() !== 'locked') return;
+    const onGesture = (): void => {
+      audio.unlock().catch(() => undefined); // a failed unlock leaves audio locked; the next gesture tries again
     };
-    function onGesture(): void {
-      remove();
-      audio.unlock().catch(() => undefined); // the service reports its own status; a failed unlock stays locked
-    }
-    for (const name of events) document.addEventListener(name, onGesture, true);
-    return remove;
+    const detach = (): void => {
+      for (const name of GESTURES) document.removeEventListener(name, onGesture, true);
+      unsubscribe();
+    };
+    for (const name of GESTURES) document.addEventListener(name, onGesture, true);
+    const unsubscribe = audio.subscribe(() => {
+      if (audio.getStatus() !== 'locked') detach();
+    });
+    return detach;
   }, [audio]);
 }
 

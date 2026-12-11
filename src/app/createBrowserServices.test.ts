@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../settings/settingsStore';
 import { settingsKey } from '../storage/keys';
-import { createAudioPorts, createBrowserServices, createStorageEvents } from './createBrowserServices';
+import {
+  createAudioPorts,
+  createBrowserServices,
+  createStorageEvents,
+} from './createBrowserServices';
 
 type Over = Record<string, unknown>;
 
@@ -21,7 +25,12 @@ function makeWin(over: Over = {}): Window {
     fetch: vi.fn(),
   };
   for (const [key, value] of Object.entries(over)) {
-    Object.defineProperty(win, key, { value, configurable: true, enumerable: true, writable: true });
+    Object.defineProperty(win, key, {
+      value,
+      configurable: true,
+      enumerable: true,
+      writable: true,
+    });
   }
   return win as unknown as Window;
 }
@@ -44,7 +53,11 @@ describe('storage event adapter', () => {
     services.storage.onExternalChange(settingsKey, (value) => seen.push(value.volume));
     const fire = (area: Storage | null) =>
       window.dispatchEvent(
-        new StorageEvent('storage', { key: settingsKey.key, newValue: settingsPayload, storageArea: area }),
+        new StorageEvent('storage', {
+          key: settingsKey.key,
+          newValue: settingsPayload,
+          storageArea: area,
+        }),
       );
     return { services, seen, fire };
   }
@@ -79,7 +92,9 @@ describe('storage event adapter', () => {
     const seen: (string | null)[] = [];
     const off = events.onStorage((key) => seen.push(key));
     const fire = () =>
-      window.dispatchEvent(new StorageEvent('storage', { key: 'k', storageArea: window.localStorage }));
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'k', storageArea: window.localStorage }),
+      );
     fire();
     off();
     fire();
@@ -184,7 +199,9 @@ describe('createBrowserServices', () => {
     });
     const win = makeWin({
       Notification: Throwing,
-      navigator: { serviceWorker: { getRegistration: () => Promise.resolve({ showNotification }) } },
+      navigator: {
+        serviceWorker: { getRegistration: () => Promise.resolve({ showNotification }) },
+      },
     });
     const services = createBrowserServices(win);
     expect(services.notifier.permission()).toBe('granted');
@@ -232,7 +249,9 @@ describe('createAudioPorts', () => {
   it('uses AudioContext, falls back to webkitAudioContext, else null', () => {
     class Ctx {}
     expect(createAudioPorts(makeWin({ AudioContext: Ctx })).createContext()).toBeInstanceOf(Ctx);
-    expect(createAudioPorts(makeWin({ webkitAudioContext: Ctx })).createContext()).toBeInstanceOf(Ctx);
+    expect(createAudioPorts(makeWin({ webkitAudioContext: Ctx })).createContext()).toBeInstanceOf(
+      Ctx,
+    );
     expect(createAudioPorts(makeWin()).createContext()).toBeNull();
   });
 
@@ -243,9 +262,9 @@ describe('createAudioPorts', () => {
         calls.push(args);
       }
     }
-    expect(createAudioPorts(makeWin({ OfflineAudioContext: Offline })).createOfflineContext(100, 44100)).toBeInstanceOf(
-      Offline,
-    );
+    expect(
+      createAudioPorts(makeWin({ OfflineAudioContext: Offline })).createOfflineContext(100, 44100),
+    ).toBeInstanceOf(Offline);
     expect(calls).toEqual([[1, 100, 44100]]);
     expect(() => createAudioPorts(makeWin()).createOfflineContext(1, 1)).toThrow('unavailable');
   });

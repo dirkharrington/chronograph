@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
+import { StrictMode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TimerState } from '../domain/timerMachine';
 import { createHarness, type Harness } from '../test/fakes/services';
 import type { PwaStatus } from '../components/Toasts/Toasts';
 import { App } from './App';
+import { AppServicesProvider } from './services';
 
 // jsdom lacks showModal/close; this polyfill lives in the test only.
 beforeAll(() => {
@@ -197,58 +199,154 @@ describe('global shortcuts', () => {
 });
 
 describe('audio unlock', () => {
-  function withAudio(h: Harness, unlock: () => Promise<void>) {
-    const spy = vi.fn(unlock);
-    return {
-      spy,
-      services: { ...h.services, audio: { ...h.services.audio, unlock: spy } },
+  type Status = 'locked' | 'ready' | 'unsupported';
+
+  /** A stub AudioService whose status the test drives through its subscribe listeners. */
+  function setup(
+    initial: Status = 'locked',
+    unlock: () => Promise<void> = () => Promise.resolve(),
+  ) {
+    const h = createHarness();
+    let status: Status = initial;
+    const listeners = new Set<() => void>();
+    const unlockSpy = vi.fn(unlock);
+    const audio = {
+      ...h.services.audio,
+      getStatus: () => status,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      unlock: unlockSpy,
     };
+    const set = (next: Status) => {
+      status = next;
+      act(() => {
+        for (const l of [...listeners]) l();
+      });
+    };
+    const ui = (
+      <AppServicesProvider services={{ ...h.services, audio }}>
+        <App usePwa={useQuiet} />
+      </AppServicesProvider>
+    );
+    // Other components (TimesUpAlert, SettingsDialog) subscribe to the audio status too; count them once.
+    const baseline = render(
+      <AppServicesProvider
+        services={{ ...h.services, audio: { ...audio, getStatus: () => 'ready' } }}
+      >
+        <App usePwa={useQuiet} />
+      </AppServicesProvider>,
+    );
+    const others = listeners.size;
+    baseline.unmount();
+    return { ui, unlockSpy, listeners, set, others };
   }
 
-  it.each(['pointerdown', 'keydown'] as const)('unlocks once on the first %s, then listens no more', async (name) => {
-    const h = createHarness();
-    const { spy, services } = withAudio(h, () => Promise.resolve());
-    const { AppServicesProvider } = await import('./services');
-    render(
-      <AppServicesProvider services={services}>
-        <App usePwa={useQuiet} />
-      </AppServicesProvider>,
-    );
-    expect(spy).not.toHaveBeenCalled();
-    // Shift is not a printable key, so the shortcut hook ignores it.
-    const gesture = () => (name === 'keydown' ? fireEvent.keyDown(document.body, { key: 'Shift' }) : fireEvent.pointerDown(document.body));
+  const GESTURES: readonly (readonly [string, () => void])[] = [
+    ['pointerup', () => fireEvent.pointerUp(document.body)],
+    ['click', () => fireEvent.click(document.body)],
+    ['keydown', () => fireEvent.keyDown(document.body, { key: 'Shift' })],
+  ];
+
+  it.each(GESTURES)('%s unlocks once while locked', (_name, gesture) => {
+    const t = setup();
+    render(t.ui);
+    expect(t.unlockSpy).not.toHaveBeenCalled();
     gesture();
-    fireEvent.pointerDown(document.body);
-    fireEvent.keyDown(document.body, { key: 'Shift' });
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(t.unlockSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('survives a rejected unlock', async () => {
-    const h = createHarness();
-    const { spy, services } = withAudio(h, () => Promise.reject(new Error('blocked')));
-    const { AppServicesProvider } = await import('./services');
-    render(
-      <AppServicesProvider services={services}>
-        <App usePwa={useQuiet} />
-      </AppServicesProvider>,
-    );
+  it('Escape unlocks too, and the listeners stay: three gestures give three calls', () => {
+    const t = setup();
+    render(t.ui);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.pointerUp(document.body);
+    fireEvent.click(document.body);
+    expect(t.unlockSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['ready', 'unsupported'] as const)('stops listening once the status is %s', (next) => {
+    const t = setup();
+    render(t.ui);
+    t.set(next);
+    for (const [, gesture] of GESTURES) gesture();
+    expect(t.unlockSpy).not.toHaveBeenCalled();
+    expect(t.listeners.size).toBe(t.others);
+  });
+
+  it('a status notification that is still locked keeps the listeners', () => {
+    const t = setup();
+    render(t.ui);
+    t.set('locked');
+    fireEvent.pointerUp(document.body);
+    expect(t.unlockSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds no listener when audio is already ready', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const t = setup('ready');
+    render(t.ui);
+    // The shortcut hook has its own non-capture keydown listener; ours are the capture ones.
+    const captured = add.mock.calls.filter((c) => c[2] === true).map((c) => c[0]);
+    expect(captured).toEqual([]);
+    expect(t.listeners.size).toBe(t.others);
+  });
+
+  it('a pointerdown alone never unlocks; touch works with pointerup and no prior pointerdown', () => {
+    const t = setup();
+    render(t.ui);
     fireEvent.pointerDown(document.body);
+    expect(t.unlockSpy).not.toHaveBeenCalled();
+    fireEvent.pointerUp(document.body);
+    expect(t.unlockSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('swallows a rejected unlock and the next gesture calls again', async () => {
+    const t = setup('locked', () => Promise.reject(new Error('blocked')));
+    render(t.ui);
+    fireEvent.pointerUp(document.body);
     await Promise.resolve();
-    expect(spy).toHaveBeenCalledTimes(1);
+    fireEvent.click(document.body);
+    await Promise.resolve();
+    expect(t.unlockSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('removes its listeners on unmount', async () => {
-    const h = createHarness();
-    const { spy, services } = withAudio(h, () => Promise.resolve());
-    const { AppServicesProvider } = await import('./services');
-    const view = render(
-      <AppServicesProvider services={services}>
-        <App usePwa={useQuiet} />
-      </AppServicesProvider>,
-    );
+  it('unmount while locked removes all three capture listeners and unsubscribes', () => {
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const t = setup();
+    const view = render(t.ui);
+    expect(t.listeners.size).toBe(t.others + 1);
     view.unmount();
-    fireEvent.pointerDown(document.body);
-    expect(spy).not.toHaveBeenCalled();
+    expect(t.listeners.size).toBe(0);
+    for (const name of ['pointerup', 'click', 'keydown']) {
+      expect(remove.mock.calls.some((c) => c[0] === name && c[2] === true)).toBe(true);
+    }
+    for (const [, gesture] of GESTURES) gesture();
+    expect(t.unlockSpy).not.toHaveBeenCalled();
+  });
+
+  it('under StrictMode exactly one set of listeners stays attached', () => {
+    const t = setup();
+    render(<StrictMode>{t.ui}</StrictMode>);
+    expect(t.listeners.size).toBe(t.others + 1);
+    fireEvent.pointerUp(document.body);
+    expect(t.unlockSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('still unlocks when a bubble handler stops propagation (capture)', () => {
+    const t = setup();
+    render(t.ui);
+    const stopper = document.createElement('button');
+    stopper.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+    document.body.append(stopper);
+    fireEvent.click(stopper);
+    stopper.remove();
+    expect(t.unlockSpy).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -263,8 +361,8 @@ describe('toasts through App', () => {
 describe('App accessibility (axe)', () => {
   async function check(container: HTMLElement) {
     const results = await axe.run(container, {
-      // jsdom has no layout: 'region' judges whole pages and the dialogs live outside landmarks by design
-      // (they are top-layer modals); e2e covers it in a real browser. 'color-contrast' can't run in jsdom.
+      // 'region' is off because the two top-layer dialogs sit outside the landmarks by design; e2e checks the page in
+      // a real browser. 'color-contrast' can't run in jsdom (no layout or computed colours).
       rules: { region: { enabled: false }, 'color-contrast': { enabled: false } },
     });
     expect(results.violations).toEqual([]);

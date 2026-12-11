@@ -1,6 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
+import { AppServicesProvider } from '../../app/services';
+import { activeKey } from '../../storage/keys';
+import { createAppStorage } from '../../storage/appStorage';
+import { createTimerController } from '../../timer/timerController';
+import { FakeClock } from '../../test/fakes/fakeClock';
+import { FakeBackend, FakeStorageEvents } from '../../test/fakes/fakeStorage';
+import { FakeVisibility } from '../../test/fakes/fakeVisibility';
+import { ManualScheduler } from '../../test/fakes/manualScheduler';
 import { createHarness, type Harness } from '../../test/fakes/services';
 import { OFFLINE_READY_MS, Toasts, type PwaStatus } from './Toasts';
 
@@ -65,17 +73,69 @@ describe('Toasts', () => {
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('holds the update toast back while the alarm rings and shows it afterwards', () => {
+  const SPEC = { label: 'tea', durationSeconds: 60 };
+
+  it('shows the update toast only while idle: not running, paused or ringing', () => {
+    const h = createHarness();
+    render(ui(h, pwa({ needRefresh: true })));
+    expect(screen.getByText('New version ready')).toBeInTheDocument();
+    act(() => {
+      h.services.timer.start(SPEC);
+    });
+    expect(screen.queryByText('New version ready')).toBeNull();
+    act(() => {
+      h.services.timer.pause();
+    });
+    expect(screen.queryByText('New version ready')).toBeNull();
+    act(() => {
+      h.services.timer.resume();
+      h.scheduler.advance(60_000);
+    });
+    expect(screen.queryByText('New version ready')).toBeNull();
+  });
+
+  it('shows the update toast again after stop, without a new needRefresh edge', () => {
     const h = createHarness();
     render(ui(h, pwa({ needRefresh: true })));
     act(() => {
-      h.services.timer.start({ label: null, durationSeconds: 60 });
-      h.scheduler.advance(60_000);
+      h.services.timer.start(SPEC);
     });
     expect(screen.queryByText('New version ready')).toBeNull();
     act(() => {
       h.services.timer.stop();
     });
+    expect(screen.getByText('New version ready')).toBeInTheDocument();
+  });
+
+  it('shows the update toast while idle with a missed note', () => {
+    // The shared harness boots at a clock too early for a "missed" restore (needs more than 60 min), so build the timer here.
+    const h = createHarness();
+    const clock = new FakeClock(10_000_000);
+    const backend = new FakeBackend();
+    const storage = createAppStorage({
+      getBackend: () => backend,
+      events: new FakeStorageEvents(),
+    });
+    storage.write(activeKey, {
+      status: 'running',
+      timer: SPEC,
+      endsAtMs: 1_000_000,
+      segmentMs: 60_000,
+    });
+    const timer = createTimerController({
+      clock,
+      scheduler: new ManualScheduler(clock),
+      visibility: new FakeVisibility(),
+      storage,
+      onRingStart: () => undefined,
+      onRingStop: () => undefined,
+    });
+    render(
+      <AppServicesProvider services={{ ...h.services, timer }}>
+        <Toasts pwa={pwa({ needRefresh: true })} />
+      </AppServicesProvider>,
+    );
+    expect(timer.getSnapshot().missed).not.toBeNull();
     expect(screen.getByText('New version ready')).toBeInTheDocument();
   });
 
