@@ -60,6 +60,7 @@ describe('createTimerController', () => {
       remainingMs: 0,
       progress: 0,
       missed: null,
+      lateRing: null,
     });
     expect(t.scheduler.pendingCount).toBe(0);
     expect(t.writeSpy).not.toHaveBeenCalled();
@@ -425,7 +426,10 @@ describe('running-timer clock bound (T2)', () => {
       clearTimeout: vi.fn(),
     };
     const backend = new FakeBackend();
-    const storage = createAppStorage({ getBackend: () => backend, events: new FakeStorageEvents() });
+    const storage = createAppStorage({
+      getBackend: () => backend,
+      events: new FakeStorageEvents(),
+    });
     const onRingStart = vi.fn();
     const c = createTimerController({
       clock,
@@ -445,5 +449,111 @@ describe('running-timer clock bound (T2)', () => {
     expect(c.getSnapshot().state).toBe(started);
     expect(pending.slice(before).map((p) => p.ms)).toContain(500);
     expect(onRingStart).not.toHaveBeenCalled();
+  });
+});
+
+describe('createTimerController: lateRing (3.3)', () => {
+  const RUN = (endsAtMs: number): TimerState => ({
+    status: 'running',
+    timer: SPEC,
+    endsAtMs,
+    segmentMs: 10_000,
+  });
+  const RING = (endedAtMs: number): TimerState => ({ status: 'ringing', timer: SPEC, endedAtMs });
+  const emit = (r: ReturnType<typeof setup>, s: TimerState): void =>
+    r.events.emit('chronograph.active', JSON.stringify(activeKey.encode(s)));
+
+  it('is null on an on-time live ring from the deadline', () => {
+    const r = setup();
+    r.controller.start(SPEC);
+    r.scheduler.advance(10_000);
+    expect(r.controller.getSnapshot().state.status).toBe('ringing');
+    expect(r.controller.getSnapshot().lateRing).toBeNull();
+    expect(r.onRingStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('is set in the first ringing snapshot after a sleep over 60 s, null at exactly 60 s', () => {
+    for (const [extra, late] of [
+      [60_001, true],
+      [60_000, false],
+    ] as const) {
+      const r = setup();
+      r.controller.start(SPEC);
+      r.visibility.setVisible(false);
+      r.clock.set(T0 + 10_000 + extra);
+      const seen: unknown[] = [];
+      r.controller.subscribe(() => seen.push(r.controller.getSnapshot()));
+      r.visibility.wake();
+      const first = seen[0] as ReturnType<typeof r.controller.getSnapshot>;
+      expect(first.state.status).toBe('ringing');
+      expect(first.lateRing).toEqual(
+        late ? { endedAtMs: T0 + 10_000, ringStartedAtMs: T0 + 10_000 + extra } : null,
+      );
+      expect(r.onRingStart).toHaveBeenCalledWith(SPEC, T0 + 10_000);
+      expect(r.onRingStart).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify([...r.backend.data.values()])).not.toContain('lateRing');
+    }
+  });
+
+  it('boots a stored running state: late at 61 s, null at 30 s', () => {
+    expect(setup(RUN(T0 - 61_000)).controller.getSnapshot().lateRing).toEqual({
+      endedAtMs: T0 - 61_000,
+      ringStartedAtMs: T0,
+    });
+    const r = setup(RUN(T0 - 30_000));
+    expect(r.controller.getSnapshot().state.status).toBe('ringing');
+    expect(r.controller.getSnapshot().lateRing).toBeNull();
+  });
+
+  it('boots a stored ringing state: late when old, null when the end is in the future', () => {
+    expect(setup(RING(T0 - 120_000)).controller.getSnapshot().lateRing).not.toBeNull();
+    expect(setup(RING(T0 + 5000)).controller.getSnapshot().lateRing).toBeNull();
+  });
+
+  it('adopts a running state that ended 2 min ago as late without writing', () => {
+    const r = setup();
+    emit(r, RUN(T0 - 120_000));
+    expect(r.controller.getSnapshot().lateRing).toEqual({
+      endedAtMs: T0 - 120_000,
+      ringStartedAtMs: T0,
+    });
+    expect(r.writeSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps the value for a ring with the same endedAtMs, replaces it for a different one', () => {
+    const r = setup();
+    r.controller.start(SPEC);
+    r.scheduler.advance(10_000);
+    const ended = T0 + 10_000;
+    const before = r.controller.getSnapshot();
+    emit(r, RING(ended));
+    expect(r.controller.getSnapshot().lateRing).toBeNull();
+    expect(r.controller.getSnapshot().lateRing).toBe(before.lateRing);
+    r.clock.set(ended + 200_000);
+    emit(r, RING(ended - 150_000));
+    expect(r.controller.getSnapshot().lateRing).toEqual({
+      endedAtMs: ended - 150_000,
+      ringStartedAtMs: ended + 200_000,
+    });
+    const late = r.controller.getSnapshot().lateRing;
+    emit(r, RING(ended - 150_000));
+    expect(r.controller.getSnapshot().lateRing).toBe(late);
+  });
+
+  it('is null after stop, addMinute and start from a late ring', () => {
+    const r = setup(RING(T0 - 120_000));
+    r.controller.stop();
+    expect(r.controller.getSnapshot().lateRing).toBeNull();
+    for (const act of ['addMinute', 'start'] as const) {
+      const q = setup(RING(T0 - 120_000));
+      if (act === 'start') q.controller.start(SPEC);
+      else q.controller.addMinute();
+      expect(q.controller.getSnapshot().lateRing).toBeNull();
+    }
+    const q = setup(RING(T0 - 120_000));
+    q.controller.addMinute();
+    q.scheduler.advance(60_000);
+    expect(q.controller.getSnapshot().state.status).toBe('ringing');
+    expect(q.controller.getSnapshot().lateRing).toBeNull();
   });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLOCK_SKEW_TOLERANCE_MS,
+  LATE_RING_THRESHOLD_MS,
+  lateRingAt,
   progress,
   remainingMs,
   RESTORE_RING_WINDOW_MS,
@@ -296,5 +298,29 @@ describe('running-timer clock bound (T2)', () => {
   it('tick: at seg + 1001 rebases, at now >= endsAt rings', () => {
     expect(timerReducer(at(NOW + seg + 1_001), { type: 'tick', now: NOW })).toEqual(rebased);
     expect(timerReducer(at(NOW), { type: 'tick', now: NOW }).status).toBe('ringing');
+  });
+});
+
+describe('lateRingAt', () => {
+  const ringAt = (endedAtMs: number): TimerState => ({ status: 'ringing', timer: tea, endedAtMs });
+  it('is null for idle, running and paused', () => {
+    for (const s of [idle, running, paused]) expect(lateRingAt(s, NOW + 10_000_000)).toBeNull();
+  });
+  it('is null on time, at the exact boundary, and for a future end', () => {
+    for (const d of [0, 1000, 60_000, -5000]) expect(lateRingAt(ringAt(NOW - d), NOW)).toBeNull();
+  });
+  it('is set strictly above the threshold', () => {
+    expect(lateRingAt(ringAt(NOW - 60_001), NOW)).toEqual({
+      endedAtMs: NOW - 60_001,
+      ringStartedAtMs: NOW,
+    });
+    const twoHours = NOW - 7_200_000;
+    expect(lateRingAt(ringAt(twoHours), NOW)).toEqual({
+      endedAtMs: twoHours,
+      ringStartedAtMs: NOW,
+    });
+  });
+  it('threshold exceeds the clock skew tolerance', () => {
+    expect(LATE_RING_THRESHOLD_MS).toBeGreaterThan(CLOCK_SKEW_TOLERANCE_MS);
   });
 });
