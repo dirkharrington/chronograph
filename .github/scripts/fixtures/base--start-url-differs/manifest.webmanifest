@@ -1,0 +1,1 @@
+{"name": "Fixture", "start_url": "/fixture-app/index.html", "display": "standalone", "scope": "/fixture-app/", "id": "/fixture-app/", "icons": [{"src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml"}]}

@@ -1,5 +1,6 @@
 # D1 (docs/architecture/chronograph.md section 11): lint, typecheck, 100% coverage gate, build and
-# Playwright desktop + phone on Chromium. Security scanners live in team-gates.yml.
+# Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
+# Security scanners live in team-gates.yml.
 #
 # Every action is pinned to a full commit SHA; the trailing comment is the release tag it was
 # resolved from (git ls-remote and gh api, 2026-12-10). Dependabot (D3) keeps them current.
@@ -54,6 +55,14 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # D2: the built site, not the source. First prove the gate still catches each seeded bad
+      # fixture (and passes the good one), then run it on dist/. See docs/security/csp.md.
+      - name: Build-output gate self-test (every seeded fixture fails on its own rule only)
+        run: node .github/scripts/check-dist.mjs --self-test
+
+      - name: Build-output gate (CSP and referrer meta, base, links, SVG, source maps, precache budget)
+        run: node .github/scripts/check-dist.mjs dist
 
       - name: Install Playwright Chromium
         run: npx --no-install playwright install --with-deps chromium
