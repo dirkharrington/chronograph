@@ -1,3 +1,3 @@
-- [Scanner quirks](scanner_quirks.md) — team scan behaviour (fixed 2026-12-10), semgrep/zizmor settings, ESLint probing, lint gaps
+- [Scanner quirks](scanner_quirks.md) — team scan behaviour, semgrep/zizmor settings, ESLint probing, lint gaps after F0b (srcDoc JSX)
 - [Asset schema checker](asset_schema_checker.md) — hand-written checker in tests/assets; silent-pass gaps to re-check on schema change
 - [Label bidi gap](label_bidi_gap.md) — labels keep \p{Cf} bidi chars; Low on F1, fix tracked for wave 2
