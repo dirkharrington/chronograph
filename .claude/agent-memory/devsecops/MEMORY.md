@@ -8,4 +8,5 @@
 - [Bidi CI step review](bidi_ci_step_review.md) — nosemgrep bypass fixed at 38c2fa0; vendored rule hash verified; git grep -I binary-skip residual
 - [Background photos review](background_photos_review.md) — F6c photo provenance/metadata method; F6e WebP dims test (VP8X flags, truncation residuals)
 - [Recents UI review](recents_ui_review.md) — F16 BLOCK at a376672 (bidi literal), PASS WITH NOTES at 912b8eb
+- [Settings dialog review](settings_dialog_review.md) — F17 PASS WITH NOTES; safeHref probe results, store validation, hostile-scheme test gap
 - [Breakpoint scanner review](breakpoint_scanner_review.md) — F10c tokens-usage rules 1-6: non-evasive gaps (numeric style, range syntax, @MEDIA case, vw/ch), probe harness
