@@ -362,3 +362,88 @@ describe('createTimerController', () => {
     expect(c.getSnapshot().state.status).toBe('ringing');
   });
 });
+
+describe('running-timer clock bound (T2)', () => {
+  const SEG = 240_000;
+  const BIG = 8.64e15;
+  const SPEC240: TimerSpec = { label: 'Tea', durationSeconds: 240 };
+  const running = (endsAtMs: number): TimerState => ({
+    status: 'running',
+    timer: SPEC240,
+    endsAtMs,
+    segmentMs: SEG,
+  });
+  const delays = (spy: { mock: { calls: unknown[][] } }): number[] =>
+    spy.mock.calls.map((c) => c[1] as number);
+
+  it('boot with a far-future endsAt: delay 240 000, persisted rebased, rings once', () => {
+    const spy = vi.spyOn(ManualScheduler.prototype, 'setTimeout');
+    try {
+      const r = setup(running(BIG));
+      expect(delays(spy)[0]).toBe(SEG);
+      expect(r.controller.getSnapshot().state).toEqual(running(T0 + SEG));
+      const raw = JSON.parse(stored(r.backend) as string) as { value: { endsAtMs: number } };
+      expect(JSON.stringify(raw)).toContain(String(T0 + SEG));
+      r.scheduler.advance(SEG);
+      expect(r.onRingStart).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('adoption of a far-future endsAt: delay 240 000, no write by the adoption', () => {
+    const t2 = setup();
+    const spy = vi.spyOn(t2.scheduler, 'setTimeout');
+    t2.events.emit('chronograph.active', JSON.stringify(activeKey.encode(running(BIG))));
+    expect(delays(spy)[0]).toBe(SEG);
+    expect(t2.controller.getSnapshot().state).toEqual(running(T0 + SEG));
+    expect(t2.writeSpy).not.toHaveBeenCalled();
+  });
+
+  it('clock set back 1 h then a wake: rebased, persisted, rings 240 000 ms later', () => {
+    const t2 = setup();
+    t2.controller.start(SPEC240);
+    t2.scheduler.advance(60_000);
+    t2.clock.advance(-3_600_000);
+    const now = t2.clock.now();
+    t2.writeSpy.mockClear();
+    t2.visibility.wake();
+    expect(t2.controller.getSnapshot().state).toEqual(running(now + SEG));
+    expect(t2.writeSpy).toHaveBeenCalledTimes(1);
+    expect(stored(t2.backend)).toContain(String(now + SEG));
+    t2.scheduler.advance(SEG - 1);
+    expect(t2.onRingStart).not.toHaveBeenCalled();
+    t2.scheduler.advance(1);
+    expect(t2.onRingStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('clock set back 500 ms inside tolerance: no rebase, early deadline re-arms for the remainder', () => {
+    const clock = new FakeClock(T0);
+    const pending: { cb: () => void; ms: number }[] = [];
+    const scheduler = {
+      setTimeout: (cb: () => void, ms: number): number => pending.push({ cb, ms }),
+      clearTimeout: vi.fn(),
+    };
+    const backend = new FakeBackend();
+    const storage = createAppStorage({ getBackend: () => backend, events: new FakeStorageEvents() });
+    const onRingStart = vi.fn();
+    const c = createTimerController({
+      clock,
+      scheduler,
+      visibility: new FakeVisibility(),
+      storage,
+      onRingStart,
+      onRingStop: vi.fn(),
+    });
+    c.start(SPEC240);
+    const started = c.getSnapshot().state;
+    const deadline = pending.find((p) => p.ms === SEG);
+    expect(deadline).toBeDefined();
+    clock.set(T0 + SEG - 500);
+    const before = pending.length;
+    deadline?.cb();
+    expect(c.getSnapshot().state).toBe(started);
+    expect(pending.slice(before).map((p) => p.ms)).toContain(500);
+    expect(onRingStart).not.toHaveBeenCalled();
+  });
+});
