@@ -1,5 +1,24 @@
 # Contract changelog
 
+## 1.5.0 (2026-12-10)
+From the F9 and F6b devsecops reviews. Minor: one constant added, two behavioural guarantees, and an asset-schema
+narrowing whose only producer (this repo's synth-only `manifest.json`, no `sourceUrl` on any sound) still validates. No
+signature removed, no persisted shape changed. Test fixtures with third-party file sounds are updated in F6h.
+- `timerMachine.ts`: new `CLOCK_SKEW_TOLERANCE_MS = 1_000`. A running timer with
+  `endsAtMs - now > segmentMs + CLOCK_SKEW_TOLERANCE_MS` (wall clock set back, or a value edited in devtools, by an
+  extension or another tab) is **rebased**, not rejected: `endsAtMs = now + segmentMs`, same timer and `segmentMs`.
+  `restoreTimer` applies it at boot and on adoption from another tab; `timerReducer` applies it on `tick` (display,
+  deadline and wake ticks), so an in-memory timer recovers from a clock change too. Paused and ringing unchanged
+  (design 3.2, 3.3, T2; ASVS 5.1.4). `activeKey.decode` stays clock-free.
+- `createTimerController`: documented that it never arms a deadline beyond `segmentMs + CLOCK_SKEW_TOLERANCE_MS`; a
+  rebase at boot or from a tick is persisted, an adopted one is not written back (no echo loop).
+- `storage.schema.json`: `RunningState` and `PausedState` descriptions state the clock bound and where it is applied.
+- `assets.schema.json`: new `SoundOrigin` `$def` in the `allOf` of `FileSound` and `SynthSound`: `origin` must be
+  `original` and `sourceUrl` is not allowed. No sound host is approved, so a third-party file sound now fails the schema
+  itself; asset rule 8 (shipped sounds synth only) stays as well (design section 9).
+- `synthRecipes` bounds: frequency in (0, 20 000] Hz, each tone's peak in (0, 1], summed envelope at most 1 (tested in
+  `src/audio/synth.test.ts`, F7c).
+
 ## 1.4.0 (2026-12-10)
 User decision: bundled sounds are synth only, no third-party sound files (the planned CC0 pack host blocks automated
 downloads, and the user chose synth-only over downloading packs by hand). No module signature, export or persisted shape

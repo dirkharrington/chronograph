@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.4.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.5.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -104,7 +104,18 @@ export type TimerEvent =
   | { readonly type: 'tick'; readonly now: number }
   | { readonly type: 'addMinute'; readonly now: number };
 
-/** Transition table in the design doc. Ignored events return the SAME state object (===). */
+/**
+ * Allowed excess of endsAtMs - now over segmentMs for a running timer (1.5.0, design 3.2). Covers Date.now() jitter and
+ * small NTP steps; one displayed second, so it is never visible.
+ */
+export const CLOCK_SKEW_TOLERANCE_MS = 1_000;
+
+/**
+ * Transition table in the design doc. Ignored events return the SAME state object (===).
+ * tick on running (1.5.0): now >= endsAtMs -> ringing (endedAtMs = endsAtMs). Otherwise, if
+ * endsAtMs - now > segmentMs + CLOCK_SKEW_TOLERANCE_MS (wall clock set back, or a stored value edited), REBASE: a new
+ * running state with the same timer and segmentMs and endsAtMs = now + segmentMs. Otherwise the same object.
+ */
 export function timerReducer(state: TimerState, event: TimerEvent): TimerState;
 
 /** clamp(endsAtMs - now, 0, segmentMs) when running; remainingMs when paused; 0 when ringing; 0 when idle. */
@@ -119,6 +130,17 @@ export type RestoreResult =
   | { readonly state: TimerState; readonly missed: null }
   | { readonly state: { readonly status: 'idle' }; readonly missed: MissedTimer };
 export interface MissedTimer { readonly timer: TimerSpec; readonly endedAtMs: number }
+/**
+ * Used at boot and for every state adopted from another tab (onExternalChange). In this order:
+ * 1. running, endsAtMs <= now: ringing if now - endsAtMs <= RESTORE_RING_WINDOW_MS, otherwise idle + missed.
+ * 2. running, endsAtMs - now > segmentMs + CLOCK_SKEW_TOLERANCE_MS: rebased (1.5.0) to a NEW running state with
+ *    endsAtMs = now + segmentMs, same timer and segmentMs, missed null. Not rejected: the timer survives a clock that
+ *    was set back, and a tampered value can delay the ring by at most segmentMs (<= 24 h), the same as any valid timer.
+ * 3. Anything else (running within tolerance, paused, ringing, idle): the SAME object, missed null. Paused needs no
+ *    clock check: activeKey.decode already requires remainingMs <= segmentMs, and resume sets endsAtMs = now + remainingMs.
+ *    Ringing rings at once whatever endedAtMs says (it is only shown as "Ended at HH:MM").
+ * activeKey.decode stays clock-free (no `now`); this is the only place the now-dependent bound is applied on read.
+ */
 export function restoreTimer(persisted: TimerState, now: number): RestoreResult;
 
 // ---------------------------------------------------------------------------
@@ -271,6 +293,11 @@ export interface TimerController extends TimerActions {
   dispose(): void;
 }
 
+/**
+ * Never arms a deadline later than segmentMs + CLOCK_SKEW_TOLERANCE_MS from now (1.5.0): boot and adoption go through
+ * restoreTimer, every tick (display, deadline, wake) through timerReducer, and both rebase. A rebased state at boot or
+ * from a tick is persisted (it differs from what was stored); one adopted from another tab is not written back.
+ */
 export function createTimerController(deps: {
   clock: Clock;
   scheduler: Scheduler;
@@ -434,6 +461,8 @@ export interface OfflineAudioContextLike {
 /**
  * Keys (1.4.0): 'chime', 'soft-bell', 'beeper', 'pulse', 'arpeggio', 'wood-block', 'marimba' (design 3.6 describes each).
  * Every synth manifest entry's recipe is a key here (audio test); every recipe's notes end within its durationMs.
+ * Bounds (1.5.0, tested in src/audio/synth.test.ts): every oscillator frequency is in (0, 20_000] Hz, every tone's peak
+ * gain in (0, 1], and the summed gain envelope of all tones stays <= 1 at every 1 ms step of durationMs.
  */
 export const synthRecipes: Readonly<Record<string, SynthRecipe>>;
 

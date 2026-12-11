@@ -50,7 +50,11 @@ A countdown must ring on time and show the right time left:
 - Accuracy holds through throttling, sleep and reload. The worst case is "rings as soon as the device wakes". The app can't
   ring while the device sleeps or the browser is closed. That's a stated non-goal.
 - Changing the system clock while a timer runs moves the end time with it (wall-clock semantics). Accepted. It's rare and
-  the clamp keeps the display sane.
+  the clamp keeps the display sane. **Amended 2026-12-10 (contract 1.5.0, F9 review):** a clock set *back* no longer
+  delays the ring without limit. A running timer with `endsAtMs - now > segmentMs + 1000` is rebased to
+  `now + segmentMs` at boot, on adoption from another tab and on every tick (design 3.2), so it rings at most one
+  segment later; the elapsed part before the change is lost. The same rule bounds a tampered stored `endsAtMs`. A clock
+  set *forward* still makes the timer ring early (unchanged).
 - All timing logic is pure (`timerReducer`) or uses injected dependencies, so the 100% coverage target is reachable without
   real waits.
 - Two tabs on the same origin share `chronograph.active` through the `storage` event. They show the same timer, and Stop in

@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.4.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.5.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -222,21 +222,52 @@ States: `idle`, `running{timer, endsAtMs, segmentMs}`, `paused{timer, remainingM
 `segmentMs` is the length of the current run (the full duration, or 60 000 after +1 min). It keeps progress right across
 pause, resume and +1 min.
 
-| From \ Event | start(timer) | pause | resume | reset | stop | tick (now >= endsAtMs) | addMinute |
+| From \ Event | start(timer) | pause | resume | reset | stop | tick | addMinute |
 |---|---|---|---|---|---|---|---|
 | idle | running (endsAt = now + d, segment = d) | - | - | - | - | - | - |
-| running | running (new timer) | paused (remaining = clamp(endsAt - now)) | - | paused (remaining = segment = d) | idle | ringing (endedAt = endsAt) | - |
+| running | running (new timer) | paused (remaining = clamp(endsAt - now)) | - | paused (remaining = segment = d) | idle | now >= endsAt: ringing (endedAt = endsAt). endsAt - now > segment + 1 000: **rebase**, running (endsAt = now + segment, same timer and segment). Otherwise `-` | - |
 | paused | running (new timer) | - | running (endsAt = now + remaining) | paused (remaining = segment = d) | idle | - | - |
 | ringing | running (new timer) | - | - | - | idle | - | running (endsAt = now + 60 000, segment = 60 000) |
 
 `-` returns the same state object. `tick` before the end time returns the same object (the controller derives
-`remainingMs` itself). `restoreTimer` applies the ADR 0002 policy (ring window 60 min, otherwise `missed`).
+`remainingMs` itself), unless it rebases. `restoreTimer` applies the ADR 0002 policy (ring window 60 min, otherwise
+`missed`), then the same rebase.
+
+**Clock bound for running timers (contract 1.5.0, T2, ASVS 5.1.4).** A running timer can never legitimately end more
+than `segmentMs` from now. `endsAtMs - now > segmentMs + CLOCK_SKEW_TOLERANCE_MS` (1 000 ms) means the wall clock was
+set back, or the stored value was edited (devtools, an extension, another tab). Decision: **rebase** to
+`endsAtMs = now + segmentMs` (same timer, same `segmentMs`), not reject.
+- Why not reject: rejecting buys no security. Anyone who can write `chronograph.active` can already store a valid
+  24-hour timer, and the rebase caps the delay at `segmentMs` (at most 24 h), the same bound. Rejecting would also throw
+  away the user's real timer after an ordinary clock correction (availability, goal 2).
+- Why 1 000 ms: `Date.now()` jitter and small NTP steps are milliseconds; one displayed second hides the tolerance
+  completely. `start` sets `endsAt - now = segment` exactly, so a fresh timer never rebases.
+- Cost: after a clock change the timer restarts its segment from full (the elapsed part before the change is lost),
+  because a wall clock can't tell how much really elapsed. The display already capped at `segmentMs` (ADR 0002), so the
+  digits don't jump.
+- Where: pure, in `timerMachine.ts`. `restoreTimer` (boot and adoption from another tab) and the reducer's `tick`
+  (display, deadline and wake ticks, so a timer in memory recovers within a second when visible, or at the next wake
+  or deadline when hidden). Not in `activeKey.decode`: the guard has no `now` and stays a pure function of the stored
+  value.
+- **Paused**: no clock check needed. The guard already requires `remainingMs <= segmentMs`, and `resume` sets
+  `endsAt = now + remaining`. **Ringing**: unchanged; it rings at once, and a strange `endedAtMs` only affects the
+  "Ended at HH:MM" text.
+- Order in `restoreTimer`: ended (ring or missed) first, then rebase, then unchanged. A rebased timer is never ended.
 
 ### 3.3 Timer controller (`src/timer/timerController.ts`)
 
 - Holds `TimerState`, exposes a `TimerView` snapshot. The snapshot object changes only when the state, the displayed second
   or `missed` changes, so `useSyncExternalStore` re-renders at most once a second.
 - **Deadline timeout**: one `scheduler.setTimeout(endsAtMs - now)`, re-armed on every state change and cleared when not running.
+  The delay is also clamped to the `setTimeout` maximum (2^31 - 1 ms) with a re-arm if it fires early; that clamp only
+  stops a busy loop. Since 1.5.0 the real bound is the rebase (3.2): every running state the controller holds came
+  through `restoreTimer` or `timerReducer`, so the delay is at most `segmentMs + 1 000` ms. Keep the clamp as defence
+  in depth.
+- **Rebase persistence** (1.5.0): a rebase at boot (restored state differs from the stored one) or from a tick is
+  persisted like any state change, which repairs the stored value. A rebase of a state adopted from another tab is
+  **not** written back (unchanged rule, no echo loop). The stored value is rebased again by any tab that reads it, and
+  the next state change overwrites it. Two tabs that rebase within the same second can differ by a few milliseconds
+  until the next change; that is invisible.
 - **Display tick**: chained at `remaining % 1000 || 1000` ms while `visibility.isVisible()`. Stopped while hidden.
 - `visibility.onWake`: immediate tick (catches sleep and background).
 - On entering `ringing`: `onRingStart(timer, endedAtMs)`. On leaving it: `onRingStop()`.
@@ -309,6 +340,14 @@ pause, resume and +1 min.
   Frequencies and timings are the starting point; the builder may tune peaks by ear, keeping each note's end inside
   `durationMs` (tested) and the character above.
 
+  **Bounds** (1.5.0, F6b review; F7c tests them in `src/audio/synth.test.ts`): every oscillator frequency is in
+  (0, 20 000] Hz (audible, and below Nyquist at 44.1 kHz), every tone's `peak` is in (0, 1], and the **summed** gain
+  envelope of all tones (start at 0.0001, linear ramp to `peak` over 10 ms, exponential ramp to 0.0001 at the end,
+  evaluated with the Web Audio formulas) is at most 1 at every 1 ms step from 0 to `durationMs`, so the mix can't clip
+  before the volume gain. The per-tone sum of peaks is not the bound: `arpeggio`'s four notes overlap with peaks 0.35,
+  but each has decayed far below that when the next starts (worst case about 0.4). Today's worst sum is `soft-bell`
+  at about 0.7.
+
 ### 3.7 Alerts (`notifier.ts`, `titleFlasher.ts`, `alarm.ts`)
 
 - `alarm.ring(timer)`: `audio.startLoop(settings.soundId, settings.volume)`, `titleFlasher.start(label)`, and if
@@ -363,6 +402,7 @@ or the in-memory map after a switch):
 | `key.encode` or `JSON.stringify` throws in `write` | The write is dropped: nothing stored, stored value and status unchanged, no memory-mode switch (a programming error, not a storage failure). Nothing is logged (ESLint `no-console`, T7); the caller's own tests catch the bug |
 | `activeKey.encode` given `{status:'idle'}` (confirmed, 1.3.0) | Throws a `TypeError`. Idle has no v1 payload (`ActiveTimerV1.state` is running, paused or ringing only); it is persisted by **removing** the key. `write` then drops it like any encode error. The timer controller must call `remove(activeKey)` for idle (3.3); F9's tests assert that stop leaves the key absent and that `write` is never called with idle. `activeKey.decode` never returns idle; an absent or invalid key reads as the fallback `{status:'idle'}` |
 | Recents guard (`recentsKey.decode`, confirmed and made exact in 1.3.0) | After the schema-level checks (at most 10 items, each item valid, every label equal to `normaliseLabel(label)`), in this order: **1. Order.** `lastUsedAtMs` must be non-increasing from index 0 (equal neighbours are allowed). Any item newer than the one before it rejects the **whole key** (fallback `[]`). The app always writes the list sorted, so an unsorted list means tampering or a bug, and re-sorting would guess. **2. Dedupe.** Walk the list from index 0 and drop any item whose `id` **or** merge key (`recentKey`: `toLocaleLowerCase('und')` label or `''`, plus `durationSeconds`) already appeared in an earlier item. Because the list is newest first, the newest of each duplicate survives; on equal `lastUsedAtMs` the lower index wins. Dedupe rather than reject, because `toLocaleLowerCase` can change between engine versions and turn a valid list into one with merge-key duplicates. The read doesn't write the deduped list back; the next store change persists it |
+| Running `endsAtMs` far in the future (1.5.0, F9 review) | `activeKey.decode` accepts any schema-valid `endsAtMs` (0 to 8.64e15) and stays clock-free. The now-dependent bound is applied after decoding, by `restoreTimer` at boot and on every adopted state: `endsAtMs - now > segmentMs + 1 000` rebases to `now + segmentMs` (3.2). The boot rebase is persisted; an adopted one is not written back (3.3) |
 | A listener (`onExternalChange` or `subscribeStatus`) throws | Caught and ignored; the remaining listeners still run; adapter state and status unchanged |
 | `storage` event for the key | Updates the last-known value (and, in memory mode, the map), then is decoded with the read rules and delivered to that key's `onExternalChange` listeners, also in memory mode |
 | `storage` event with a null key (another tab called `localStorage.clear()`) | All three keys become absent in last-known values (and the map in memory mode); every listener of every key receives its fallback |
@@ -470,7 +510,8 @@ unsorted list rejects the whole key) and then deduped on `id` and on merge key, 
 (exact order in 3.11); every label equals
 `normaliseLabel(label)` (so a stored bidi or other `\p{Cf}` character makes the whole key fall back). Conformance
 fixtures for these rules sit in `invalid-guard-only/`: schema-valid, and the guards must reject (or, for duplicates,
-dedupe) them. Each dedupe fixture has an `expected` sibling with the decoded list: a repeated id, a repeated merge key
+dedupe) them. One rule needs the clock and so is not a guard rule: a running `endsAtMs` more than `segmentMs + 1 000` ms
+ahead of now is rebased by `restoreTimer` after decoding (3.2, contract 1.5.0); such a value decodes unchanged. Each dedupe fixture has an `expected` sibling with the decoded list: a repeated id, a repeated merge key
 that differs only in label case, and a duplicate pair with equal `lastUsedAtMs` (lower index kept). One unsorted
 fixture expects the fallback `[]`.
 
@@ -551,10 +592,10 @@ bundled media and dependencies.
 | # | Risk | ASVS | Mitigation | Owner |
 |---|---|---|---|---|
 | T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`setHTMLUnsafe`/`Document.parseHTMLUnsafe`, `setAttribute`/`setAttributeNS` with `'srcdoc'` or an `on*` name (also through bracket or template-literal method names and template-literal attribute names), the JSX `srcDoc` attribute, and `document.write`/`writeln` (also `document['write']` and `window.document.write`), in `.ts`, `.tsx`, `.js` and `.jsx` alike (F0b, F0c). Still not caught after F0c (Low; devsecops decides whether to accept): computed names from variables, `Reflect.set`, `Object.assign(el, {innerHTML})`. React text rendering and the CSP are the backstop. Title and notification text go through `toDisplayLabel`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
-| T2 | Tampered, oversized or old-format localStorage crashes the app or injects unexpected fields | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data) | frontend |
+| T2 | Tampered, oversized or old-format localStorage crashes the app, injects unexpected fields, or silences the alarm by pushing a running timer's `endsAtMs` far into the future (devtools, an extension, another tab, or a clock set back; F9 review) | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data). Running timers (1.5.0): `endsAtMs - now > segmentMs + 1 000` is rebased to `now + segmentMs` in `restoreTimer` (boot, adoption) and the reducer's `tick`, so the ring is never more than `segmentMs` (at most 24 h) away; paused is bounded by the guard's `remainingMs <= segmentMs`; the deadline delay stays clamped to 2^31 - 1 ms (no busy loop) (3.2, 3.3; F9b) | frontend |
 | T3 | Hostile command bar input: ReDoS, huge strings, control characters, bidi and other invisible format characters (label spoofing, e.g. U+202E) | 5.1.3, 5.2.2 | Parser pre-check `input.length > 160` before any regex, then 80 code points; input `maxLength=160` as a typing aid only; anchored linear regexes; `normaliseLabel` strips `\p{Cc}` and `\p{Cf}` but keeps U+200D inside emoji sequences and well-formed emoji tag sequences; 40-code-point label cap; guards reject stored labels that aren't normalised; timing tests (10k characters and 80-code-point worst cases) | frontend |
 | T4 | Vulnerable or malicious dependency | 14.2.1, 10.3.2 | Committed lockfile, `npm ci`, `npm audit --audit-level=high` (blocking for prod deps), `npm audit signatures`, Dependabot, no CDN or remote code | devsecops |
-| T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json` (no sound host since 1.4.0); shipped sounds synth only (section 9 rule 8); re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
+| T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json` (no sound host since 1.4.0; since 1.5.0 `SoundOrigin` makes every sound `origin: "original"` with no `sourceUrl`, so a third-party sound fails the schema); shipped sounds synth only (section 9 rule 8); re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
 | T6 | Dependency licence incompatible | project rule | Production licence allowlist check in CI | devsecops |
 | T7 | Debug info or source exposure | 14.3.2, 14.3.3 | `build.sourcemap: false`; ESLint `no-console` (except `console.error` in ErrorBoundary); no test-only hooks in prod code (testids are inert attributes) | frontend; devsecops (dist check: no `.map` files) |
 | T8 | Clickjacking | 14.4.7 | `frame-ancestors 'none'` + `X-Frame-Options: DENY` as **HTTP headers** (meta CSP can't set these) | devsecops (hosting, Q2) |
@@ -588,7 +629,11 @@ devsecops to trial (D2). E2E fails on any `securitypolicyviolation` event.
   automated downloads, and the user chose synth-only over downloading packs by hand. So no sound host is approved and
   `src/assets/sounds/` stays empty. The schema keeps the `kind: "file"` sound type, dormant (contract 1.4.0): adding a
   file sound later needs a new user decision, a processing rule for audio here, and, if third-party, an approved host
-  (a contract change).
+  (a contract change). Since 1.5.0 (F6b review) the schema encodes "no sound host" directly: the `SoundOrigin` `$def`,
+  in both `FileSound` and `SynthSound`, requires `origin: "original"` and forbids `sourceUrl`. Decision: tighten the
+  schema rather than rely on rule 8 alone, so the contract states the user decision and a third-party sound fails at
+  rule 1; rule 8 stays (it also bans `kind: "file"` in the shipped manifest, which the schema still allows for an
+  original file).
 - **Photos**: Wikimedia Commons files whose file page carries `{{cc-zero}}` or a public-domain template, and NASA-produced
   imagery from images.nasa.gov or nasa.gov. NASA: only items credited to NASA (not ESA, JAXA or third parties), no NASA
   insignia, no identifiable people. Unsplash and Pexels licences are **not** CC0 and aren't allowed.
@@ -618,7 +663,8 @@ from code, and their ASSETS.md row says "Synthesised in code (src/audio/synthRec
 7. Every id is unique across sounds, backgrounds, fonts and icons (contract 1.2.0; JSON Schema can't express it).
 8. The **shipped** manifest's sounds are all `kind: "synth"` with `origin: "original"` (contract 1.4.0, user decision
    2026-12-10). This rule applies to `src/assets/manifest.json` only: the fixtures keep file sounds so rules 2 and 3
-   stay tested for the dormant file type.
+   stay tested for the dormant file type. Since 1.5.0 those fixture file sounds are `origin: "original"` with no
+   `sourceUrl` (F6h), because the schema (`SoundOrigin`) no longer accepts a third-party sound anywhere.
 
 ---
 
@@ -724,9 +770,19 @@ Contract 1.4.0 (synth-only sounds, user decision 2026-12-10) is carried by the F
 downloads anything. F7b is unchanged: its file-failure cases use a fake `fetchSound`, which keeps the dormant file path
 covered at 100%.
 
+Follow-ups from the F9 and F6b reviews (contract 1.5.0). Three small frontend tasks on disjoint files, all ∥ with each
+other. **F6h must land with (or right after) the 1.5.0 contract commit**: until it does, `tests/assets` fails on main,
+because the fixtures' third-party file sounds no longer pass `assets.schema.json`.
+
+| ID | Wave | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|---|
+| F9b ∥ | 4 | **Running-timer clock bound** (T2, ASVS 5.1.4; design 3.2, 3.3). Export `CLOCK_SKEW_TOLERANCE_MS = 1_000` from `timerMachine.ts`. `restoreTimer`: after the ended check, a running state with `endsAtMs - now > segmentMs + 1_000` returns a new running state with `endsAtMs = now + segmentMs` (same `timer`, same `segmentMs`), `missed: null`. `timerReducer` `tick` on running applies the same rebase when not ended. Controller code needs no change (boot already persists a restored state that differs; ticks persist; adoption doesn't write back); keep the `MAX_TIMEOUT_MS` clamp and early-fire re-arm. The rule lives in `timerMachine.ts` (F2's file, taken by the F9 owner for this task) because it is pure and shared by boot, adoption and ticks | `npx vitest run src/domain/timerMachine.test.ts src/timer/timerController.test.ts`. timerMachine: `restoreTimer` with `endsAt = now + seg + 1000` returns the same object (boundary); `+ 1001` and `8.64e15` return `endsAt = now + seg`, same timer and segment, `missed` null; `endsAt <= now` still rings or is missed (rebase never applies); paused with `remaining = seg` and ringing with a future `endedAt` return the same object; reducer `tick` at `endsAt - now = seg` returns the same object, at `seg + 1001` rebases, at `now >= endsAt` rings. Controller (segment 240 000): boot with stored `endsAtMs` 8.64e15: first deadline delay is 240 000, the backend's `chronograph.active` now has `endsAtMs = now + 240000`, and after advancing 240 000 ms `onRingStart` fires once; adoption of the same tampered value via a storage event: deadline delay 240 000 and `storage.write` not called by the adoption; in-memory clock set back 1 h after 60 s, then a wake: `endsAtMs = now + 240000` persisted, rings 240 000 ms later; clock set back 500 ms (inside tolerance) before the deadline fires: no rebase, deadline re-armed for the remainder (keeps the early-fire branch covered). 100% coverage holds | `src/domain/timerMachine.ts`, `src/domain/timerMachine.test.ts`, `src/timer/timerController.test.ts` (`src/timer/timerController.ts` only if a test exposes a gap) | F9 |
+| F6h ∥ | 4 | **Asset fixtures for `SoundOrigin`** (T5; section 9). The good fixture's file sounds `glass` and `bong` become `origin: "original"`, author "Chronograph contributors", CC0-1.0, no `sourceUrl`, no `modifications`; their `good/ASSETS.md` rows say source `original`. Every `bad/manifest-*.json` and `bad/ASSETS-*.md` copy gets the same change, so each still fails only for its own reason; `ASSETS-wrong-source.md` moves its wrong URL to a background row. `manifest-sound-host-removed.json` is renamed `manifest-sound-third-party.json` (file sound `origin: "third-party"` with a Commons `sourceUrl`). New `manifest-sound-source-url.json`: an original file sound that carries a Commons `sourceUrl`. The rule-8 test keeps its "must have origin original" cases on an inline manifest (the rule-8 function's input needn't pass the schema), so its origin branch stays covered | `npx vitest run tests/assets src/assets`: the real manifest and the good fixture pass; `manifest-sound-third-party.json` fails on `SoundOrigin` `origin`; `manifest-sound-source-url.json` fails on `SoundOrigin` `not`; `manifest-synth-third-party.json` still fails; every other bad fixture fails with its existing message only; the whole-schema walk (F6g) passes on the 1.5.0 schema; the rule-8 function reports `glass` and `bong` as "must be kind synth" on the good fixture; a test asserts that no sound in `good/manifest.json`, or in any bad fixture other than `manifest-sound-third-party.json` and `manifest-synth-third-party.json`, has `origin` `third-party` or a `sourceUrl` | `tests/assets/fixtures/good/manifest.json`, `tests/assets/fixtures/good/ASSETS.md`, `tests/assets/fixtures/bad/*`, `tests/assets/assets.test.ts`, `src/assets/assets.test.ts` (only if it schema-validates its inline manifest) | F6b, F6g |
+| F7c ∥ | 4 | **Synth bounds test** (3.6 Bounds). A recording fake offline context (records each oscillator's `frequency.value`, `start`/`stop` times, and each gain's `setValueAtTime` / `linearRampToValueAtTime` / `exponentialRampToValueAtTime` calls) and a test over **every** key of `synthRecipes`. No recipe change expected; if one fails, retune its peak inside the character in 3.6 | `npx vitest run src/audio/synth.test.ts`: for each recipe, every oscillator frequency is finite and in (0, 20000]; every ramp target (the tone `peak`) is finite and in (0, 1]; the summed envelope, evaluated from the recorded automation with the Web Audio linear and exponential ramp formulas at every 1 ms from 0 to `durationMs`, is at most 1. Negative controls in the same file: a test recipe at 20 001 Hz, one with peak 1.01, and two overlapping tones at peak 0.6 each are each reported. 100% coverage holds | `src/audio/synth.test.ts` (fake kept in the test file, or `src/test/fakes/RecordingOfflineContext.ts`) | F6b |
+
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
 (F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9, F0c, F6g, F7b in parallel, then F6e when the
-assets are in. Wave 5 = F13-F18 (6 in parallel). The rest is sequential. F6c is blocked on Q4 (photo approval), but
+assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside F12. Wave 5 = F13-F18 (6 in parallel). The rest is sequential. F6c is blocked on Q4 (photo approval), but
 nothing before F17 and F20 waits on it.
 
 ### Backend tasks

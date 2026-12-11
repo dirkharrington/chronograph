@@ -3,7 +3,7 @@
   "$id": "https://chronograph.local/contracts/storage.schema.json",
   "title": "Chronograph localStorage",
   "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions (checked against the stored value at each write; only the user's explicit 'Reset saved data' removes them), and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
-  "x-contract-version": "1.4.0",
+  "x-contract-version": "1.5.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -203,6 +203,7 @@
       ]
     },
     "RunningState": {
+      "description": "endsAtMs should be at most segmentMs + 1000 ms (CLOCK_SKEW_TOLERANCE_MS) after the reader's clock. Neither JSON Schema nor the clock-free activeKey guard can check this (it needs now), so a schema-valid value further out is not rejected: restoreTimer rebases it to now + segmentMs at boot and on adoption from another tab (contract 1.5.0), so the ring is never delayed by more than segmentMs.",
       "type": "object",
       "additionalProperties": false,
       "required": ["status", "endsAtMs", "segmentMs"],
@@ -213,6 +214,7 @@
       }
     },
     "PausedState": {
+      "description": "Clock-independent: remainingMs <= segmentMs is the whole bound (runtime guard), and resume sets endsAtMs = now + remainingMs.",
       "type": "object",
       "additionalProperties": false,
       "required": ["status", "remainingMs", "segmentMs"],
