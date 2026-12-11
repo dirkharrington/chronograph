@@ -6,6 +6,7 @@
 // Two scans: the staged/committed blobs (git ls-files -s + git cat-file --batch), which a local delete,
 // edit or skip-worktree cannot hide, and the working-tree copies for early feedback.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -25,8 +26,9 @@ const ascii = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
 const startsWith = (b: Buffer, sig: readonly number[], at = 0): boolean =>
   b.length >= at + sig.length && sig.every((v, i) => b[at + i] === v);
 
-// A media extension is skipped only when the leading bytes are that format's real signature, never by
-// name alone and never by a NUL-byte heuristic. Anything else with that extension is scanned as text.
+// A media extension is skipped only when the leading bytes are that format's real signature AND a NUL byte
+// appears in the first 8000 bytes (the rule of CI's `git grep -I`). Never by name alone, never by a
+// NUL byte alone. Anything else with that extension is scanned as text.
 const MEDIA_SIGNATURES: Readonly<Record<string, (b: Buffer) => boolean>> = {
   '.webp': (b) => startsWith(b, ascii('RIFF')) && startsWith(b, ascii('WEBP'), 8),
   '.wav': (b) => startsWith(b, ascii('RIFF')) && startsWith(b, ascii('WAVE'), 8),
@@ -35,12 +37,16 @@ const MEDIA_SIGNATURES: Readonly<Record<string, (b: Buffer) => boolean>> = {
   '.jpg': (b) => startsWith(b, [0xff, 0xd8, 0xff]),
   '.jpeg': (b) => startsWith(b, [0xff, 0xd8, 0xff]),
   '.gif': (b) => startsWith(b, ascii('GIF8')),
-  '.avif': (b) => startsWith(b, ascii('ftyp'), 4) && (startsWith(b, ascii('avif'), 8) || startsWith(b, ascii('avis'), 8)),
+  '.avif': (b) =>
+    startsWith(b, ascii('ftyp'), 4) &&
+    (startsWith(b, ascii('avif'), 8) || startsWith(b, ascii('avis'), 8)),
   '.woff': (b) => startsWith(b, ascii('wOFF')),
   '.woff2': (b) => startsWith(b, ascii('wOF2')),
   '.ttf': (b) => startsWith(b, [0, 1, 0, 0]) || startsWith(b, ascii('true')),
   '.otf': (b) => startsWith(b, ascii('OTTO')),
-  '.mp3': (b) => startsWith(b, ascii('ID3')) || (b.length >= 2 && b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0),
+  '.mp3': (b) =>
+    startsWith(b, ascii('ID3')) ||
+    (b.length >= 2 && b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0),
   '.ogg': (b) => startsWith(b, ascii('OggS')),
   '.m4a': (b) => startsWith(b, ascii('ftyp'), 4),
   '.mp4': (b) => startsWith(b, ascii('ftyp'), 4),
@@ -49,7 +55,7 @@ const MEDIA_SIGNATURES: Readonly<Record<string, (b: Buffer) => boolean>> = {
 
 function isRealMedia(path: string, bytes: Buffer): boolean {
   const check = MEDIA_SIGNATURES[extname(path).toLowerCase()];
-  return check !== undefined && check(bytes);
+  return check !== undefined && check(bytes) && bytes.subarray(0, 8000).includes(0);
 }
 
 /** 1-based line numbers (split on LF) of lines containing a bidi character. */
@@ -65,7 +71,8 @@ function findBidiLines(bytes: Buffer): number[] {
 }
 
 /** A UTF-16 BOM hides every bidi byte pattern from a byte scan, so text files must not start with one. */
-const hasUtf16Bom = (b: Buffer): boolean => startsWith(b, [0xff, 0xfe]) || startsWith(b, [0xfe, 0xff]);
+const hasUtf16Bom = (b: Buffer): boolean =>
+  startsWith(b, [0xff, 0xfe]) || startsWith(b, [0xfe, 0xff]);
 
 /** Findings ("label: reason" strings) for one file's bytes; empty for real media. */
 function scanBytes(label: string, path: string, bytes: Buffer): string[] {
@@ -75,13 +82,32 @@ function scanBytes(label: string, path: string, bytes: Buffer): string[] {
   return out;
 }
 
+/**
+ * Environment for every git call: no inherited GIT_* variable (GIT_DIR, GIT_INDEX_FILE and friends would
+ * redirect git to the real repository or its index), and no user or system config.
+ */
+function gitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_')) env[k] = v;
+  return { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+}
+
+function git(root: string, args: string[], input?: string): Buffer {
+  return execFileSync('git', args, {
+    cwd: root,
+    env: gitEnv(),
+    input,
+    maxBuffer: 1024 * 1024 * 1024,
+  });
+}
+
 interface IndexEntry {
   path: string;
   sha: string;
 }
 
 function indexEntries(root: string): IndexEntry[] {
-  const out = execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+  const out = git(root, ['ls-files', '-s', '-z']);
   const entries: IndexEntry[] = [];
   for (const rec of out.toString('utf8').split('\0')) {
     if (rec === '') continue;
@@ -92,13 +118,26 @@ function indexEntries(root: string): IndexEntry[] {
   return entries;
 }
 
+/** Blobs of HEAD's tree (empty before the first commit), so `git rm --cached` or a staged revert cannot hide them. */
+function headEntries(root: string): IndexEntry[] {
+  try {
+    git(root, ['rev-parse', '--verify', '-q', 'HEAD']);
+  } catch {
+    return [];
+  }
+  const entries: IndexEntry[] = [];
+  for (const rec of git(root, ['ls-tree', '-r', '-z', 'HEAD']).toString('utf8').split('\0')) {
+    if (rec === '') continue;
+    const tab = rec.indexOf('\t');
+    const [, type, sha = ''] = rec.slice(0, tab).split(' ');
+    if (type === 'blob') entries.push({ path: rec.slice(tab + 1), sha });
+  }
+  return entries;
+}
+
 /** Blob contents by sha, via one `git cat-file --batch` call. */
 function readBlobs(root: string, shas: string[]): Map<string, Buffer> {
-  const out = execFileSync('git', ['cat-file', '--batch'], {
-    cwd: root,
-    input: `${shas.join('\n')}\n`,
-    maxBuffer: 1024 * 1024 * 1024,
-  });
+  const out = git(root, ['cat-file', '--batch'], `${shas.join('\n')}\n`);
   const blobs = new Map<string, Buffer>();
   let pos = 0;
   for (const sha of shas) {
@@ -112,11 +151,14 @@ function readBlobs(root: string, shas: string[]): Map<string, Buffer> {
   return blobs;
 }
 
-/** Scan the staged/committed copy of every tracked file; a file missing on disk is still scanned. */
+/** Scan the staged and the HEAD copy of every tracked file; a file missing on disk is still scanned. */
 function scanIndex(root: string): string[] {
-  const entries = indexEntries(root);
-  const blobs = readBlobs(root, [...new Set(entries.map((e) => e.sha))]);
-  return entries.flatMap((e) => scanBytes(`${e.path} (index)`, e.path, blobs.get(e.sha) as Buffer));
+  const labelled = [
+    ...indexEntries(root).map((e) => ({ ...e, label: `${e.path} (index)` })),
+    ...headEntries(root).map((e) => ({ ...e, label: `${e.path} (HEAD)` })),
+  ];
+  const blobs = readBlobs(root, [...new Set(labelled.map((e) => e.sha))]);
+  return labelled.flatMap((e) => scanBytes(e.label, e.path, blobs.get(e.sha) as Buffer));
 }
 
 /** Scan the working-tree copy of every tracked file that exists on disk (the index scan covers the rest). */
@@ -139,12 +181,12 @@ const cp = (n: number): string => String.fromCodePoint(n);
 function withTempRepo(files: Record<string, Buffer>, body: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), 'bidi-test-'));
   try {
-    execFileSync('git', ['init', '-q'], { cwd: root });
+    git(root, ['init', '-q']);
     for (const [name, bytes] of Object.entries(files)) {
       mkdirSync(dirname(join(root, name)), { recursive: true });
       writeFileSync(join(root, name), bytes);
     }
-    execFileSync('git', ['add', '-A'], { cwd: root });
+    git(root, ['add', '-A']);
     body(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -203,10 +245,15 @@ describe('media skip requires a real signature', () => {
     'a.webm': Buffer.from([0x1a, 0x45, 0xdf, 0xa3]),
   };
 
-  it.each(Object.entries(real))('skips %s with a genuine header, scans it with a fake one', (name, header) => {
-    expect(scanBytes('f', name, Buffer.concat([header, Buffer.from('\n'), bidi]))).toEqual([]);
-    expect(scanBytes('f', name, Buffer.concat([Buffer.from('text '), bidi]))).toEqual(['f:1']);
-  });
+  it.each(Object.entries(real))(
+    'skips %s with a genuine header, scans it with a fake one',
+    (name, header) => {
+      expect(scanBytes('f', name, Buffer.concat([header, Buffer.from([0x0a, 0]), bidi]))).toEqual(
+        [],
+      );
+      expect(scanBytes('f', name, Buffer.concat([Buffer.from('text '), bidi]))).toEqual(['f:1']);
+    },
+  );
 
   it('rejects short, near-miss and extensionless inputs', () => {
     expect(isRealMedia('a.png', Buffer.from([0x89, 0x50]))).toBe(false);
@@ -214,7 +261,22 @@ describe('media skip requires a real signature', () => {
     expect(isRealMedia('a.mp3', Buffer.from([0xff, 0x10]))).toBe(false);
     expect(isRealMedia('a.webp', Buffer.from('RIFF....WEBX'))).toBe(false);
     expect(isRealMedia('README', Buffer.from('RIFF....WEBP'))).toBe(false);
-    expect(isRealMedia('a.PNG', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true);
+    expect(
+      isRealMedia('a.PNG', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])),
+    ).toBe(true);
+  });
+
+  it('requires a NUL byte in the first 8000 bytes as well as the signature', () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const text = Buffer.from(` ${cp(0x202e)}\n`, 'utf8');
+    const flagged = (name: string, head: Buffer) =>
+      scanBytes('f', name, Buffer.concat([head, text]));
+    expect(flagged('a.png', png)).toEqual(['f:3']); // the signature itself holds two LFs
+    expect(flagged('a.ttf', Buffer.from('true'))).toEqual(['f:1']);
+    expect(flagged('a.mp3', Buffer.from([0xff, 0xf0]))).toEqual(['f:1']);
+    const late = Buffer.concat([png, Buffer.alloc(8000), Buffer.from([0]), text]);
+    expect(isRealMedia('a.png', late)).toBe(false);
+    expect(isRealMedia('a.png', Buffer.concat([png, Buffer.from([0])]))).toBe(true);
   });
 
   it('flags a text file named .png in the index and on disk', () => {
@@ -227,13 +289,17 @@ describe('media skip requires a real signature', () => {
 
 describe('UTF-16 byte order mark', () => {
   it('fails text files that start with a BOM, in either order', () => {
-    expect(scanBytes('u', 'a.md', Buffer.from([0xff, 0xfe, 0x61, 0x00]))).toEqual(['u: UTF-16 byte order mark']);
-    expect(scanBytes('u', 'a.md', Buffer.from([0xfe, 0xff, 0x00, 0x61]))).toEqual(['u: UTF-16 byte order mark']);
+    expect(scanBytes('u', 'a.md', Buffer.from([0xff, 0xfe, 0x61, 0x00]))).toEqual([
+      'u: UTF-16 byte order mark',
+    ]);
+    expect(scanBytes('u', 'a.md', Buffer.from([0xfe, 0xff, 0x00, 0x61]))).toEqual([
+      'u: UTF-16 byte order mark',
+    ]);
   });
 
   it('allows a UTF-8 BOM and does not apply to real media', () => {
     expect(scanBytes('u', 'a.md', Buffer.from([0xef, 0xbb, 0xbf, 0x61]))).toEqual([]);
-    expect(scanBytes('u', 'a.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xfe]))).toEqual([]);
+    expect(scanBytes('u', 'a.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0]))).toEqual([]);
   });
 });
 
@@ -250,7 +316,7 @@ describe('index scan cannot be dodged locally', () => {
 
   it('scans the staged blob when the disk copy was cleaned and skip-worktree is set', () => {
     withTempRepo({ 'a.ts': dirty }, (root) => {
-      execFileSync('git', ['update-index', '--skip-worktree', 'a.ts'], { cwd: root });
+      git(root, ['update-index', '--skip-worktree', 'a.ts']);
       writeFileSync(join(root, 'a.ts'), 'clean\n');
       expect(scanDisk(root)).toEqual([]);
       expect(scanIndex(root)).toEqual(['a.ts (index):1']);
@@ -263,6 +329,58 @@ describe('index scan cannot be dodged locally', () => {
       expect(scanIndex(root)).toEqual([]);
       expect(scanDisk(root)).toEqual(['a.ts (working tree):1']);
     });
+  });
+
+  it('scans HEAD blobs after git rm --cached or a staged clean revert', () => {
+    const commit = (root: string) =>
+      git(root, [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@t',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-q',
+        '-m',
+        'x',
+      ]);
+    withTempRepo({ 'a.ts': dirty, 'b.ts': dirty }, (root) => {
+      commit(root);
+      git(root, ['rm', '--cached', '-q', 'a.ts']);
+      writeFileSync(join(root, 'b.ts'), 'clean\n');
+      git(root, ['add', 'b.ts']);
+      expect(scanIndex(root).sort()).toEqual(['a.ts (HEAD):1', 'b.ts (HEAD):1']);
+    });
+  });
+
+  it('ignores inherited GIT_* variables: the real index is untouched', () => {
+    const realDir = git(ROOT, ['rev-parse', '--absolute-git-dir']).toString().trim();
+    const realIndex = git(ROOT, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
+      .toString()
+      .trim();
+    const digest = () => createHash('sha256').update(readFileSync(realIndex)).digest('hex');
+    const before = digest();
+    const saved = { dir: process.env.GIT_DIR, index: process.env.GIT_INDEX_FILE };
+    process.env.GIT_DIR = realDir;
+    process.env.GIT_INDEX_FILE = realIndex;
+    try {
+      withTempRepo({ 'a.ts': dirty }, (root) => {
+        expect(scanIndex(root)).toEqual(['a.ts (index):1']);
+        expect(gitEnv().GIT_DIR).toBeUndefined();
+        expect(gitEnv().GIT_INDEX_FILE).toBeUndefined();
+        expect(gitEnv().GIT_CONFIG_NOSYSTEM).toBe('1');
+      });
+    } finally {
+      for (const [k, v] of [
+        ['GIT_DIR', saved.dir],
+        ['GIT_INDEX_FILE', saved.index],
+      ] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+    expect(digest()).toBe(before);
   });
 
   it('reads identical blobs once and skips non-blob entries cleanly', () => {
@@ -289,7 +407,9 @@ describe('tracked files', () => {
   });
 
   it('scans the text fixtures that carry media names', () => {
-    const fixtures = indexEntries(ROOT).filter((e) => e.path.startsWith('tests/assets/fixtures/good/'));
+    const fixtures = indexEntries(ROOT).filter((e) =>
+      e.path.startsWith('tests/assets/fixtures/good/'),
+    );
     expect(fixtures.length).toBeGreaterThan(0);
     for (const e of fixtures) {
       const bytes = readFileSync(resolve(ROOT, e.path));
