@@ -4,10 +4,11 @@
 - [Open security notes](open_security_notes.md) — accepted risks from F0: eslint plugin overrides (not yet user-accepted), dev-only licences
 - [Synth bounds review](synth_bounds_review.md) — F7c envelope model assumes tone() shape; raw-node recipes and sub-ms starts are residual gaps
 - [Background CSS sink review](background_css_sink_review.md) — F13 --bg-image via setProperty is manifest-only; re-review if custom backgrounds land
-- [TimesUpAlert review](times_up_alert_review.md) — F18 935ff6a + F18b 668ef50 PASS WITH NOTES; unmount residual to check when App mounts the alert
-- [Bidi local test review](bidi_local_test_review.md) — tests/lint/bidi.test.ts PASS WITH NOTES; reads worktree not blobs (rm/skip-worktree bypass), media allow-list skips text
+- [TimesUpAlert review](times_up_alert_review.md) — F18 935ff6a + F18b 668ef50 PASS WITH NOTES; unmount residual closed by F19 root mount
+- [Bidi local test review](bidi_local_test_review.md) — 6710035 PASS WITH NOTES: blob scan closes rm/skip-worktree; open: GIT_* env leak, index-vs-HEAD, header+text
 - [Bidi CI step review](bidi_ci_step_review.md) — nosemgrep bypass fixed at 38c2fa0; vendored rule hash verified; git grep -I binary-skip residual
 - [Background photos review](background_photos_review.md) — F6c photo provenance/metadata method; F6e WebP dims test (VP8X flags, truncation residuals)
 - [Recents UI review](recents_ui_review.md) — F16 BLOCK at a376672 (bidi literal), PASS WITH NOTES at 912b8eb
 - [Settings dialog review](settings_dialog_review.md) — F17 PASS WITH NOTES; safeHref probe results, store validation, hostile-scheme test gap
 - [Breakpoint scanner review](breakpoint_scanner_review.md) — F10c tokens-usage rules 1-6: non-evasive gaps (numeric style, range syntax, @MEDIA case, vw/ch), probe harness
+- [App assembly review](app_assembly_review.md) — F19 319eab5 PASS WITH NOTES; open Medium: audio unlock never retries (touch pointerdown); toast Reload while running

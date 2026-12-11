@@ -1,6 +1,6 @@
 ---
 name: times-up-alert-review
-description: F18 TimesUpAlert (935ff6a) and F18b (668ef50) reviews, PASS WITH NOTES; onClose reopen and cancel->stop hold; unmount residual open
+description: F18 TimesUpAlert (935ff6a) and F18b (668ef50) reviews, PASS WITH NOTES; onClose reopen and cancel->stop hold; unmount residual closed by F19
 metadata:
   type: project
 ---
@@ -11,8 +11,8 @@ Fixed at 935ff6a (re-reviewed 2026-12-11): onClose reopens with showModal() when
 
 F18b (668ef50, reviewed 2026-12-11, PASS WITH NOTES). It dropped the mount-time `restored` useState latch, so "Ended at" now comes only from view.lateRing and renders as JSX text inside the ringing branch. onClose and onCancel are unchanged. createHarness(stored?) writes chronograph.active only in src/test/fakes. The eslint no-restricted-imports `**/test/**` ban stops non-test src from importing it, and git grep found no production importer. All 5 scanners ran with 0 findings.
 
-Open Low (owner: ux-frontend):
-- No effect cleanup on unmount. When the App wiring task mounts the alert, it must be unconditional at the root, never behind a route or condition.
+Closed at F19 (319eab5, 2026-12-11): App mounts TimesUpAlert unconditionally at the root, and the ErrorBoundary sits outside AppServicesProvider, so a render crash does not dispose the timer or drop a ring. See [[app-assembly-review]].
+- Historical: there is still no effect cleanup on unmount, so any future route or conditional mount must be rejected.
 
 **Why:** alarm reliability is an availability asset (design section 8, goal 2). There is no ASVS L1 ID for it.
 **How to apply:** when you review the App/composition task that mounts TimesUpAlert, check the mount is unconditional and whether onClose was added. Related: [[timer-controller-review]]
