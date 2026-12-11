@@ -1,5 +1,24 @@
 # Contract changelog
 
+## 1.4.0 (2026-12-10)
+User decision: bundled sounds are synth only, no third-party sound files (the planned CC0 pack host blocks automated
+downloads, and the user chose synth-only over downloading packs by hand). No module signature, export or persisted shape
+changes. Minor, not major: the asset schema narrows (two hosts removed), but its only producer is this repo's
+`manifest.json`, which has no entry on either host, so nothing shipped stops validating. Test fixtures that used the
+removed host are updated in F6b.
+- `assets.schema.json` `ThirdPartySourceUrl`: `kenney.nl` and `freesound.org` removed from the approved hosts (they were
+  there only for sounds). Wikimedia Commons, NASA, GitHub and Google Fonts stay.
+- `assets.schema.json` `sounds`: description no longer asks for at least 1 file sound (it was never machine-checked);
+  it states the shipped manifest is synth only, which the asset test now checks (design section 9 rule 8).
+- `assets.schema.json` `FileSound`: **kept**, marked dormant. The audio service's file path and the 1.3.0 `startLoop`
+  fallback are built and tested, `SoundAsset.source` keeps its `'file'` variant, and dropping the type would mean removing
+  tested code and the fixtures that exercise asset rules 2-3 for sounds; keeping it is the smaller change. Its example
+  is now an `origin: "original"` file with no third-party source. `Provenance.modifications` example no longer mentions
+  sound transcoding.
+- `modules.md`: `synthRecipes` lists its 7 keys (`chime`, `soft-bell`, `beeper`, `pulse`, plus new `arpeggio`,
+  `wood-block`, `marimba`); `SoundAsset` and `fetchSound` note that the file path is dormant. Signatures unchanged.
+- `storage.schema.json`: version number only.
+
 ## 1.3.0 (2026-12-10)
 Compatible: no signature, export or persisted shape changes. Minor rather than patch because `AudioService.startLoop`
 gains a behavioural guarantee (fallback sound). From the wave-2 builder and devsecops notes:

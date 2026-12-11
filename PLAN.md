@@ -21,7 +21,7 @@ Mockups: https://claude.ai/artifact/Gtu3nXoMkn6MRghugL4j15
 |---|---|---|
 | R1 | Quick time entry | One parser accepts `5m`, `1:30`, `90s`, `1h15m`, `tea 4m`; preset chips; keyboard-first (Enter starts, Space pauses, Esc stops) |
 | R2 | Sound when the timer ends | Web Audio playback, loops until Stop; audio unlocked on the first user gesture; tab title flashes; optional system notification |
-| R3 | Several free sounds | 6–8 sounds, CC0 only (e.g. Kenney audio packs), plus a few tones synthesised in code. Preview and volume in settings |
+| R3 | Several free sounds | 7 sounds, all synthesised in code (no third-party audio files; decided 2026-12-10). Preview and volume in settings |
 | R4 | Works offline | Installable PWA; service worker precaches the app, every sound and every background |
 | R5 | Last 10 timers | Stored on the device (localStorage), newest first, duplicates merged, one tap to restart, delete one |
 | R6 | Selectable background | 6–8 bundled CC0 / public-domain photos (Wikimedia Commons CC0, NASA), resized to WebP, plus a plain option |

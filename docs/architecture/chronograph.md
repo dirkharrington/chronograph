@@ -2,7 +2,7 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.3.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.4.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`
 
 ---
@@ -15,7 +15,8 @@ even when the tab is in the background, and it should work with no network and n
 **Goals**
 1. One command bar takes a name and a duration together (`tea 4m`, `focus 25`, `1:30`, `90s`, `1h30`, `1h 15m`) and shows a live preview of how it was read (R1).
 2. Rings on time: Web Audio loop until Stop, tab title flash, optional system notification (R2). Accurate through throttling, sleep and reload (ADR 0002).
-3. 6-8 CC0, public-domain or code-synthesised sounds with preview and volume (R3).
+3. 7 code-synthesised sounds (origin `original`, CC0-1.0) with preview and volume (R3). User decision 2026-12-10: no
+   third-party sound files (section 9).
 4. Fully offline and installable once loaded (R4, ADR 0004).
 5. Last 10 timers on the device: newest first, duplicates merged, restart with one click or Alt+1-0, delete one (R5).
 6. 6-8 bundled CC0 or public-domain background photos plus Plain (R6). Light, Dark and System theme from tokens (R7).
@@ -265,14 +266,19 @@ pause, resume and +1 min.
 - The `AudioContext` is created lazily inside `unlock()`. `App` calls `unlock()` from one-time capture listeners for
   `pointerdown` and `keydown` (autoplay policy). Until then the status is `locked`.
 - Every sound becomes an `AudioBuffer`:
-  - **file**: `fetchSound(url)` (same-origin, from the SW precache), then `decodeAudioData`. Cached per id.
-  - **synth**: `recipe.render(offlineCtx)` with oscillators and gain envelopes, then `startRendering()`. Cached per id.
+  - **synth** (every shipped sound since 1.4.0): `recipe.render(offlineCtx)` with oscillators and gain envelopes, then
+    `startRendering()`. Cached per id.
+  - **file** (dormant: the manifest format still accepts it, the shipped manifest has none): `fetchSound(url)`
+    (same-origin, from the SW precache), then `decodeAudioData`. Cached per id. Kept, with its tests, so a later
+    decision to add file sounds needs no audio-service change.
 - **Loop**: build one buffer of sound + `loopGapMs` of silence, then play it through an `AudioBufferSourceNode` with
   `loop = true` into a `GainNode` (volume/100 on a perceptual curve `v^2`). It needs no JS timers, so it keeps playing in
   background tabs. Stop = `source.stop()` and disconnect.
 - `startLoop` while locked remembers the request, and `unlock()` starts it. `preview` while locked unlocks first (preview is
   always a gesture).
-- **Fallback to the default sound** (contract 1.3.0). The alarm must never be silent because one file is bad. When
+- **Fallback to the default sound** (contract 1.3.0). The alarm must never be silent because one sound is bad. With a
+  synth-only manifest the live trigger is an unknown id or a missing recipe; the file branches guard the dormant file
+  path. When
   `startLoop(soundId, volume)` can't get a buffer for `soundId` (the id is unknown, `fetchSound` rejects, or
   `decodeAudioData` rejects), it loops `manifest.defaults.soundId` instead, at the same volume and with that sound's own
   `loopGapMs`. The default is always a synth sound (asset schema, section 9 rule 6), so it needs no fetch or decode. Rules:
@@ -286,8 +292,22 @@ pause, resume and +1 min.
     different sound under the chosen sound's name.
   - A load that never settles isn't covered: a same-origin fetch from the precache resolves or rejects. If a hang is
     ever seen, add a timeout then.
-- Proposed sounds (7; final list at sourcing, F6b): synth `chime` (default), `soft-bell`, `beeper`, `pulse`; Kenney files
-  for 3 more (for example a glass "ding", a marimba-like "bong", a digital "confirmation").
+- **Sounds** (7, all synth, origin `original`, CC0-1.0; manifest id = recipe key). All recipes use the existing
+  `tone()` primitive (one oscillator, 10 ms attack, exponential decay), so they need no new synth code. The first four
+  exist (F7); F6b adds the last three:
+
+  | id (title) | Character | Recipe | `durationMs` | `loopGapMs` |
+  |---|---|---|---|---|
+  | `chime` (Chime), **default** | Two soft sine notes, a rising fifth, overlapping | 880 Hz, 1318.5 Hz at 0.18 s | 1200 | 800 |
+  | `soft-bell` (Soft bell) | One bell strike, long decay | 523.25 Hz + inharmonic 1407 Hz partial | 1600 | 900 |
+  | `beeper` (Beeper) | Kitchen-timer beeps | 3 square 1000 Hz beeps, 0.15 s, every 0.25 s | 800 | 500 |
+  | `pulse` (Pulse) | Two soft round pulses | 2 triangle 660 Hz, 0.25 s, 0.3 s apart | 700 | 600 |
+  | `arpeggio` (Rising arpeggio) **new** | Four quick notes climbing a major chord; brighter and more insistent than `chime` | Triangle C5 523.25, E5 659.25, G5 783.99, C6 1046.5 Hz at 0, 0.12, 0.24, 0.36 s, each 0.4 s, peak 0.35 (last note ends 0.76 s) | 900 | 700 |
+  | `wood-block` (Wood block) **new** | Dry tick-tock knock, no sustain; the only percussive sound | Tick at 0 s: sine 1250 Hz 0.05 s peak 0.5 + sine 3400 Hz 0.02 s peak 0.12. Tock at 0.45 s: sine 830 Hz 0.06 s peak 0.5 + sine 2250 Hz 0.02 s peak 0.12 (ends 0.51 s) | 600 | 600 |
+  | `marimba` (Marimba) **new** | Gentle, warm three-note roll, lower than every other sound | Per note: sine fundamental 0.7 s peak 0.45 + sine at 4x the fundamental 0.15 s peak 0.08 (the marimba bar's first overtone). G4 392, B4 493.88, D5 587.33 Hz at 0, 0.18, 0.36 s (ends 1.06 s) | 1100 | 1000 |
+
+  Frequencies and timings are the starting point; the builder may tune peaks by ear, keeping each note's end inside
+  `durationMs` (tested) and the character above.
 
 ### 3.7 Alerts (`notifier.ts`, `titleFlasher.ts`, `alarm.ts`)
 
@@ -316,7 +336,9 @@ pause, resume and +1 min.
 
 - `manifest.json` (validated by `contracts/assets.schema.json`) is the source of truth. `assets.ts` maps its `file` paths to
   hashed URLs with `import.meta.glob('./sounds/*.mp3' | './backgrounds/**/*.webp', { eager: true, query: '?url', import: 'default' })`
-  and exposes the `AssetManifest` shape from the contract, including `credits` for the Settings > Credits list.
+  and exposes the `AssetManifest` shape from the contract, including `credits` for the Settings > Credits list. The
+  `sounds/*.mp3` glob matches nothing while sounds are synth only (it yields an empty map) and stays for the dormant
+  file path.
 - `ASSETS.md` at the repo root is for people: one table row per manifest entry with `id`, title, author, source URL,
   licence and modifications. The asset test keeps both in step (section 9).
 
@@ -466,7 +488,8 @@ agree. The schema examples are also checked to validate.
 
 ## 6. Offline
 
-See ADR 0004. Summary: `generateSW`, precache everything (HTML, JS, CSS, WebP, MP3, woff2, icons, manifest), no runtime
+See ADR 0004. Summary: `generateSW`, precache everything (HTML, JS, CSS, WebP, woff2, icons, manifest; the ADR's glob
+also lists `mp3`, which matches nothing while sounds are synth only, and is harmless), no runtime
 caching, `registerType: 'prompt'`, no inline registration, precache budget 5 MB, update toast never shown while ringing.
 
 ---
@@ -521,7 +544,8 @@ bundled media and dependencies.
 1. User input (command bar) to parser and render.
 2. localStorage to app. The data can be stale, written by another app version, corrupted, or edited by extensions or devtools.
 3. npm registry to build (supply chain).
-4. Third-party asset sources (Kenney, Wikimedia Commons, NASA) to repo.
+4. Third-party asset sources (Wikimedia Commons and NASA for photos; the font's npm package) to repo. Sounds don't cross
+   this boundary: they are synthesised in code.
 5. Hosting/CDN to browser to SW cache (whatever is served first is cached).
 
 | # | Risk | ASVS | Mitigation | Owner |
@@ -530,16 +554,16 @@ bundled media and dependencies.
 | T2 | Tampered, oversized or old-format localStorage crashes the app or injects unexpected fields | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data) | frontend |
 | T3 | Hostile command bar input: ReDoS, huge strings, control characters, bidi and other invisible format characters (label spoofing, e.g. U+202E) | 5.1.3, 5.2.2 | Parser pre-check `input.length > 160` before any regex, then 80 code points; input `maxLength=160` as a typing aid only; anchored linear regexes; `normaliseLabel` strips `\p{Cc}` and `\p{Cf}` but keeps U+200D inside emoji sequences and well-formed emoji tag sequences; 40-code-point label cap; guards reject stored labels that aren't normalised; timing tests (10k characters and 80-code-point worst cases) | frontend |
 | T4 | Vulnerable or malicious dependency | 14.2.1, 10.3.2 | Committed lockfile, `npm ci`, `npm audit --audit-level=high` (blocking for prod deps), `npm audit signatures`, Dependabot, no CDN or remote code | devsecops |
-| T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json`; re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
+| T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json` (no sound host since 1.4.0); shipped sounds synth only (section 9 rule 8); re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
 | T6 | Dependency licence incompatible | project rule | Production licence allowlist check in CI | devsecops |
 | T7 | Debug info or source exposure | 14.3.2, 14.3.3 | `build.sourcemap: false`; ESLint `no-console` (except `console.error` in ErrorBoundary); no test-only hooks in prod code (testids are inert attributes) | frontend; devsecops (dist check: no `.map` files) |
 | T8 | Clickjacking | 14.4.7 | `frame-ancestors 'none'` + `X-Frame-Options: DENY` as **HTTP headers** (meta CSP can't set these) | devsecops (hosting, Q2) |
-| T9 | Transport and header hardening | 9.1.1, 14.4.1, 14.4.4, 14.4.5, 14.4.6 | HTTPS-only hosting, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, correct `Content-Type` for `.webmanifest`, `.mp3`, `.webp`, `.woff2` | devsecops (Q2) |
+| T9 | Transport and header hardening | 9.1.1, 14.4.1, 14.4.4, 14.4.5, 14.4.6 | HTTPS-only hosting, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, correct `Content-Type` for `.webmanifest`, `.webp`, `.woff2`, `.svg`, `.png` (no audio files ship) | devsecops (Q2) |
 | T10 | Malicious or stale SW update | 10.3.1 | SW and precache served same-origin over HTTPS; revision hashes; no `importScripts` from other origins; prompt-to-update | frontend (config); devsecops (review) |
 | T11 | Privacy: data leaving the device, excessive permissions | 8.2.2 (also 10.2.1/10.2.2, L2, noted) | No telemetry, `connect-src 'self'`; notification permission requested only from the explicit toggle; nothing sensitive stored | frontend |
 | T12 | Unneeded features shipped | 14.2.2 | No dev or test code in the bundle (ESLint bans importing `src/test/**` from production files, `.ts`/`.tsx`/`.js`/`.jsx`); the PWA dev SW is disabled in prod | frontend |
 | T13 | Subdomain takeover of the host | 10.3.3 | DNS hygiene for the chosen domain | devsecops (Q2) |
-| T14 | Alarm silent because the chosen file sound fails to fetch or decode (availability of the core function; devsecops wave-2 note) | - (availability, goal 2; no ASVS L1 requirement) | `startLoop` falls back to `manifest.defaults.soundId`, always a synth sound (3.6); failed loads not cached; title flash and notification run independently of audio | frontend (F7b) |
+| T14 | Alarm silent because the chosen sound can't be built: unknown id or missing recipe today, or a file that fails to fetch or decode if file sounds return (availability of the core function; devsecops wave-2 note) | - (availability, goal 2; no ASVS L1 requirement) | `startLoop` falls back to `manifest.defaults.soundId`, always a synth sound (3.6); failed loads not cached; title flash and notification run independently of audio | frontend (F7b) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
 **Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
@@ -559,8 +583,12 @@ devsecops to trial (D2). E2E fails on any `securitypolicyviolation` event.
 ## 9. Asset sourcing
 
 **Approved sources** (encoded in `assets.schema.json` `ThirdPartySourceUrl`):
-- **Sounds**: Kenney audio packs (kenney.nl: "Interface Sounds", "UI Audio", "Digital Audio", "Impact Sounds"), all CC0-1.0.
-  Freesound only for files explicitly marked CC0. Plus synth recipes written in this repo (origin `original`, CC0-1.0).
+- **Sounds**: synth recipes written in this repo only (`src/audio/synthRecipes.ts`, origin `original`, CC0-1.0; the 7
+  are listed in 3.6). **User decision 2026-12-10**: no third-party sound files. The CC0 pack host that was planned blocks
+  automated downloads, and the user chose synth-only over downloading packs by hand. So no sound host is approved and
+  `src/assets/sounds/` stays empty. The schema keeps the `kind: "file"` sound type, dormant (contract 1.4.0): adding a
+  file sound later needs a new user decision, a processing rule for audio here, and, if third-party, an approved host
+  (a contract change).
 - **Photos**: Wikimedia Commons files whose file page carries `{{cc-zero}}` or a public-domain template, and NASA-produced
   imagery from images.nasa.gov or nasa.gov. NASA: only items credited to NASA (not ESA, JAXA or third parties), no NASA
   insignia, no identifiable people. Unsplash and Pexels licences are **not** CC0 and aren't allowed.
@@ -572,9 +600,9 @@ floor, misty mountains, coastline, alpine lake, desert dunes, autumn leaves, Ear
 Final picks need the user's approval (Q4).
 
 **Processing**: photos resized to 1920 px long edge, WebP quality about 75, metadata stripped, at most 500 kB, plus a
-320 px thumbnail of at most 40 kB. Sounds trimmed and transcoded to MP3 128 kbps (decodes everywhere), at most 200 kB.
-Tool: `cwebp`/`ffmpeg` if installed, otherwise `sharp` as a devDependency in `scripts/` (not shipped). The exact steps go
-in each entry's `modifications`.
+320 px thumbnail of at most 40 kB. Tool: `cwebp` if installed, otherwise `sharp` as a devDependency in `scripts/` (not
+shipped). The exact steps go in each entry's `modifications`. Sounds need no processing: they are rendered at runtime
+from code, and their ASSETS.md row says "Synthesised in code (src/audio/synthRecipes.ts)".
 
 **Enforcement** (`tests/assets/assets.test.ts`, part of `npm run test:ci`):
 1. `src/assets/manifest.json` validates against `contracts/assets.schema.json`. The test's own minimal 2020-12 checker
@@ -588,6 +616,9 @@ in each entry's `modifications`.
 5. Every synth entry's `recipe` exists in `synthRecipes` (checked in the audio test).
 6. `defaults.soundId` is a synth sound. `defaults.backgroundId` is `plain` or an existing background.
 7. Every id is unique across sounds, backgrounds, fonts and icons (contract 1.2.0; JSON Schema can't express it).
+8. The **shipped** manifest's sounds are all `kind: "synth"` with `origin: "original"` (contract 1.4.0, user decision
+   2026-12-10). This rule applies to `src/assets/manifest.json` only: the fixtures keep file sounds so rules 2 and 3
+   stay tested for the dormant file type.
 
 ---
 
@@ -599,7 +630,7 @@ in each entry's `modifications`.
 | Unit (injected) | Vitest + fakes (`src/test/fakes/`: FakeClock, ManualScheduler, FakeVisibility, MemoryBackend, FakeAudioContext, FakeOfflineContext, FakeNotification) | controller scheduling, wake, restore, cross-tab; storage failures; audio lock, loop and preview; notifier fallback |
 | Component | RTL + user-event, jsdom (`<dialog>` shim in `src/test/setup.ts` if jsdom lacks `showModal`) | each component in each state from section 2.2; keyboard paths; focus management |
 | Contract | Vitest + Ajv | storage fixtures against schema and guards; manifest against asset schema |
-| E2E | Playwright `desktop` and `phone` projects against `vite preview`; `page.clock` for time; `@axe-core/playwright` in each state (empty, running, paused, ringing, settings open, recents sheet open, dark theme) | smoke: type `tea 4m`, Enter, fast-forward, alert shows, Stop, card appears first; Alt+1 restarts (desktop); reload mid-run restores; offline: wait for SW, `context.setOffline(true)`, reload, app + background + sound file load; zero `securitypolicyviolation` events |
+| E2E | Playwright `desktop` and `phone` projects against `vite preview`; `page.clock` for time; `@axe-core/playwright` in each state (empty, running, paused, ringing, settings open, recents sheet open, dark theme) | smoke: type `tea 4m`, Enter, fast-forward, alert shows, Stop, card appears first; Alt+1 restarts (desktop); reload mid-run restores; offline: wait for SW, `context.setOffline(true)`, reload, app and background load and a sound preview plays (synth, no fetch); zero `securitypolicyviolation` events |
 
 Coverage: 100% statements, branches, functions and lines over `src/**/*.{ts,tsx}`. Exclusions, each with a reason in the
 Vitest config: `src/**/*.d.ts` (type-only), `src/platform/types.ts` (type-only), `src/test/**` (test helpers). Generated
@@ -634,10 +665,10 @@ the task-specific proof. **Wave** = earliest wave it can start in. Tasks in the 
 | F5 ∥ | 3 | `createSettingsStore` + `DEFAULT_SETTINGS` (repair, clamp) | `npx vitest run src/settings` | `src/settings/settingsStore.ts`, test | F3b, F6a |
 | F9 ∥ | 3 | `createTimerController` (deadline, display tick, wake, persist, restore, cross-tab, ring callbacks) | `npx vitest run src/timer/timerController.test.ts` | `src/timer/timerController.ts`, test | F2, F3b |
 | F7 ∥ | 2 | `synthRecipes` (4 recipes) + `createAudioService` (unlock, decode, render, loop buffer, preview, volume, pending loop) | `npx vitest run src/audio` (includes "every synth manifest entry has a recipe") | `src/audio/audioService.ts`, `src/audio/synth.ts`, `src/audio/synthRecipes.ts`, tests | F3, F6a |
-| F6b | 2 | Source 3-4 Kenney CC0 sounds; manifest entries + ASSETS.md rows; synth entries complete (7 sounds total) | `npx vitest run tests/assets` | `src/assets/sounds/*.mp3`, `src/assets/manifest.json`, `ASSETS.md` | F6a |
+| F6b | 2 | **Add 3 synth recipes + manifest entries + ASSETS.md rows (origin original)**, contract 1.4.0: recipes `arpeggio`, `wood-block`, `marimba` as specified in 3.6 (existing `tone()` only, no `synth.ts` change); manifest entries `kind: "synth"`, `recipe` = id, `loopGapMs` 700 / 600 / 1000, author "Chronograph contributors", CC0-1.0, giving 7 synth sounds; one ASSETS.md row each (source `original`, modifications "Synthesised in code (src/audio/synthRecipes.ts)"). Also: rule 8 of section 9 (shipped sounds synth only) as a function plus a test on the real manifest; asset fixtures and the inline test manifest move their file sounds' `sourceUrl` off the removed host to `https://commons.wikimedia.org/wiki/File:<id>.ogg` (author "Example Recordist"), so the good fixture still validates and rules 2-3 stay tested for file sounds | `npx vitest run src/audio src/assets tests/assets && ! grep -rqiE 'kenney' src tests ASSETS.md`. The tests prove: `synthRecipes` keys equal exactly the 7 ids of 3.6; each new recipe renders at least one oscillator and every oscillator stops after it starts and within `durationMs`; every synth manifest entry has a recipe; the real manifest has 7 sounds, all synth and original, with the `loopGapMs` above; ASSETS.md matches the manifest (rule 4); the good fixture passes; new bad fixture `manifest-sound-host-removed.json` (a file sound with `sourceUrl` `https://freesound.org/s/1/`) fails on the `sourceUrl` pattern; the rule-8 function given the good fixture (which has file sounds) reports both file ids | `src/audio/synthRecipes.ts`, `src/audio/synth.test.ts` (holds the recipe tests), `src/assets/manifest.json`, `ASSETS.md`, `src/assets/assets.test.ts` (inline manifest URL), `tests/assets/assets.test.ts` (rule 8, updated wrong-source expectation, new bad case), `tests/assets/fixtures/good/manifest.json`, `tests/assets/fixtures/good/ASSETS.md`, `tests/assets/fixtures/bad/*` (host replaced in the copies, new `manifest-sound-host-removed.json`) | F6a, F7 |
 | F6c | 2 | Source 6-8 approved photos (after Q4) + thumbnails; manifest + ASSETS.md | `npx vitest run tests/assets` | `src/assets/backgrounds/*.webp`, `src/assets/backgrounds/thumbs/*.webp`, `src/assets/manifest.json`, `ASSETS.md` | F6b, Q4 |
 | F6d | 2 | App icons (original SVG + 192/512/maskable PNG + favicon) and font entry | `npx vitest run tests/assets` | `public/icons/*`, `src/assets/manifest.json`, `ASSETS.md` | F6a (run before F6b or after F6c: shares manifest.json and ASSETS.md) |
-| F6e | 3 | Asset completeness: full-manifest schema validation incl. counts (6-8 sounds, 6-8 backgrounds, at least 3 icons) | `npx vitest run tests/assets/complete.test.ts` | `tests/assets/complete.test.ts` | F6b, F6c, F6d |
+| F6e | 3 | Asset completeness: full-manifest schema validation incl. counts (7 sounds, all synth, within the schema's 6-8; 6-8 backgrounds; at least 3 icons) and `src/assets/sounds/` absent or empty | `npx vitest run tests/assets/complete.test.ts` | `tests/assets/complete.test.ts` | F6b, F6c, F6d |
 | F12 | 4 | `createAlarm` + composition root `createBrowserServices`, `AppServicesProvider`, `useServices`, `useTimer`, `useTimerActions`, `useRecents`, `useSettings`, `usePwaStatus`, `useOnlineStatus`, `useGlobalShortcuts`, LiveAnnouncer | `npx vitest run src/app src/alerts/alarm.test.ts src/pwa src/input` | `src/alerts/alarm.ts`, `src/app/services.tsx`, `src/app/createBrowserServices.ts`, `src/timer/useTimer.ts`, `src/recents/useRecents.ts`, `src/settings/useSettings.ts`, `src/pwa/*.ts`, `src/input/useGlobalShortcuts.ts`, `src/components/LiveAnnouncer/*`, tests | F4, F5, F7, F8, F9, F10, F11 |
 | F13 ∥ | 5 | `Background` + `TopBar` + `StatusChips` (offline, not saving) | `npx vitest run src/components/Background src/components/TopBar` | `src/components/Background/*`, `src/components/TopBar/*` | F12 |
 | F14 ∥ | 5 | `CountdownBlock` + `ProgressBar` + `MissedNote` (idle, running, paused, missed) + document title while running/paused | `npx vitest run src/components/CountdownBlock` | `src/components/CountdownBlock/*` | F12 |
@@ -688,6 +719,10 @@ Confirmed from Builder A's F3b choices (no extra task; F3b and F9 carry them in 
   The conformance fixtures add the `expected` siblings from section 5.
 - **F9**: idle uses `storage.remove(activeKey)`. Check adds: after `stop()` the backend has no `chronograph.active`, and
   a spy on `storage.write` never receives an idle state.
+
+Contract 1.4.0 (synth-only sounds, user decision 2026-12-10) is carried by the F6b and F6e rows above. F6b no longer
+downloads anything. F7b is unchanged: its file-failure cases use a fake `fetchSound`, which keeps the dormant file path
+covered at 100%.
 
 Parallelism summary: wave 1 = F1, F2, F3, F6a, F8, F10, F11 (7 in parallel). Wave 2 = F0b ∥ F1b ∥ F10b ∥ F6f ∥ F7 ∥
 (F1b then F8b and F3b) ∥ (F6d, F6b, F6c in sequence, because all three edit `manifest.json` and `ASSETS.md`). Wave 3 = F4, F5, F9, F0c, F6g, F7b in parallel, then F6e when the

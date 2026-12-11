@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://chronograph.local/contracts/assets.schema.json",
   "title": "Chronograph asset manifest",
-  "description": "Schema for src/assets/manifest.json: every bundled sound, background photo, font and app icon, plus every code-synthesised sound. The asset test (task F6a) validates the manifest against this schema, checks that every file under src/assets/sounds, src/assets/backgrounds and public/icons has exactly one entry and vice versa, that sha256 and bytes match the file on disk, and that ASSETS.md has a row with the same id, title, author, sourceUrl and licence for every entry. Every id is unique across the whole manifest (sounds, backgrounds, fonts and icons together), which JSON Schema cannot express, so the asset test checks it. File paths are relative to the repository root.",
-  "x-contract-version": "1.3.0",
+  "description": "Schema for src/assets/manifest.json: every bundled sound (since 1.4.0 all code-synthesised), background photo, font and app icon. The asset test (task F6a) validates the manifest against this schema, checks that every file under src/assets/sounds, src/assets/backgrounds and public/icons has exactly one entry and vice versa, that sha256 and bytes match the file on disk, and that ASSETS.md has a row with the same id, title, author, sourceUrl and licence for every entry. Every id is unique across the whole manifest (sounds, backgrounds, fonts and icons together), which JSON Schema cannot express, so the asset test checks it. File paths are relative to the repository root.",
+  "x-contract-version": "1.4.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "defaults", "sounds", "backgrounds", "fonts", "icons"],
@@ -15,7 +15,7 @@
       "required": ["soundId", "backgroundId"],
       "properties": {
         "soundId": {
-          "description": "Must be the id of a sound with kind 'synth', so the default works even before any file decodes.",
+          "description": "Must be the id of a sound with kind 'synth', so the default (and the startLoop fallback) needs no fetch or decode.",
           "$ref": "#/$defs/AssetId",
           "x-data-class": "public"
         },
@@ -28,7 +28,7 @@
       "x-data-class": "public"
     },
     "sounds": {
-      "description": "6 to 8 sounds in total, at least 2 of them synth and at least 1 a file.",
+      "description": "6 to 8 sounds in total, at least 2 of them synth. The format still accepts kind 'file' (FileSound), but the shipped manifest is synth only (user decision 2026-12-10; the asset test checks the shipped manifest has no file sound). Adding a file sound needs a new user decision and a contract change.",
       "type": "array",
       "minItems": 6,
       "maxItems": 8,
@@ -76,9 +76,9 @@
       "maxLength": 300
     },
     "ThirdPartySourceUrl": {
-      "description": "Page the asset was taken from, on an approved source. Adding a host is a contract change.",
+      "description": "Page the asset was taken from, on an approved source: Wikimedia Commons and NASA (photos), GitHub and Google Fonts (fonts). No sound host is approved since 1.4.0 (bundled sounds are synth only). Adding a host is a contract change.",
       "type": "string",
-      "pattern": "^https://(www\\.)?(kenney\\.nl|commons\\.wikimedia\\.org|images\\.nasa\\.gov|([a-z0-9-]+\\.)?nasa\\.gov|freesound\\.org|github\\.com|fonts\\.google\\.com)/",
+      "pattern": "^https://(www\\.)?(commons\\.wikimedia\\.org|images\\.nasa\\.gov|([a-z0-9-]+\\.)?nasa\\.gov|github\\.com|fonts\\.google\\.com)/",
       "maxLength": 2048
     },
     "Provenance": {
@@ -92,7 +92,7 @@
         "licence": { "$ref": "#/$defs/MediaLicence", "x-data-class": "public" },
         "licenceUrl": { "$ref": "#/$defs/LicenceUrl", "x-data-class": "public" },
         "modifications": {
-          "description": "What was changed from the source, e.g. 'transcoded OGG to MP3 128 kbps, trimmed to 1.2 s' or 'resized to 1920 px long edge, WebP q75, metadata stripped'.",
+          "description": "What was changed from the source, e.g. 'resized to 1920 px long edge, WebP q75, metadata stripped'.",
           "type": "string",
           "maxLength": 300,
           "x-data-class": "public"
@@ -121,6 +121,7 @@
       }
     },
     "FileSound": {
+      "description": "Dormant since 1.4.0: kept because the audio service's file path and the startLoop fallback (T14) are built and tested, but the shipped manifest has no file sound and no sound host is approved. The example is illustrative only.",
       "allOf": [{ "$ref": "#/$defs/SoundCommon" }, { "$ref": "#/$defs/Provenance" }],
       "type": "object",
       "unevaluatedProperties": false,
@@ -145,12 +146,10 @@
           "sha256": "3f0a9c1d2e4b5a6978c0d1e2f3a4b5c6d7e8f90112233445566778899aabbccd",
           "bytes": 24000,
           "loopGapMs": 700,
-          "origin": "third-party",
-          "author": "Kenney",
-          "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+          "origin": "original",
+          "author": "Chronograph contributors",
           "licence": "CC0-1.0",
-          "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-          "modifications": "transcoded OGG to MP3 128 kbps, trimmed to 1.1 s"
+          "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
         }
       ]
     },

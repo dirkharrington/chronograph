@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.3.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.4.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -351,6 +351,11 @@ export interface SoundAsset {
   readonly id: string;
   readonly title: string;
   readonly loopGapMs: number;
+  /**
+   * Since 1.4.0 every shipped sound is 'synth' (7 recipes, design 3.6). The 'file' variant stays in the type because the
+   * manifest format still accepts it (assets.schema.json FileSound, dormant) and the audio service's file path and
+   * startLoop fallback are kept and tested. UI code must not assume either variant is absent.
+   */
   readonly source: { readonly kind: 'file'; readonly url: string } | { readonly kind: 'synth'; readonly recipe: string };
 }
 export interface BackgroundAsset {
@@ -426,12 +431,16 @@ export interface OfflineAudioContextLike {
   createGain(): GainNode;
   startRendering(): Promise<AudioBuffer>;
 }
+/**
+ * Keys (1.4.0): 'chime', 'soft-bell', 'beeper', 'pulse', 'arpeggio', 'wood-block', 'marimba' (design 3.6 describes each).
+ * Every synth manifest entry's recipe is a key here (audio test); every recipe's notes end within its durationMs.
+ */
 export const synthRecipes: Readonly<Record<string, SynthRecipe>>;
 
 export function createAudioService(deps: {
   createContext: () => AudioContextLike | null;                       // null -> 'unsupported'
   createOfflineContext: (lengthFrames: number, sampleRate: number) => OfflineAudioContextLike;
-  fetchSound: (url: string) => Promise<ArrayBuffer>;                   // same-origin, served from SW precache
+  fetchSound: (url: string) => Promise<ArrayBuffer>;                   // same-origin, served from SW precache; unused while the manifest is synth only
   manifest: AssetManifest;
   recipes: Readonly<Record<string, SynthRecipe>>;
 }): AudioService;
