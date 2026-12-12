@@ -102,6 +102,25 @@
   color-scheme: dark;
 }
 
+/* Text and marks that sit directly on the page (not inside a card, panel, button or dialog). Plain: the theme colours.
+   Under a photo (App sets data-bg="photo") they switch to the on-photo colours, which the scrim keeps at AA. */
+:root {
+  --color-text-direct: var(--color-text);
+  --color-text-direct-muted: var(--color-text-muted);
+  --color-focus-direct: var(--color-focus);
+  --color-track-direct: var(--color-border);
+  --color-fill-direct: var(--color-accent);
+}
+
+[data-bg='photo'] {
+  --color-text-on-photo-muted: #eef1ea;
+  --color-text-direct: var(--color-text-on-photo);
+  --color-text-direct-muted: var(--color-text-on-photo-muted);
+  --color-focus-direct: var(--color-text-on-photo);
+  --color-track-direct: rgb(255 255 255 / 0.4);
+  --color-fill-direct: var(--color-text-on-photo);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-fast: 0ms;

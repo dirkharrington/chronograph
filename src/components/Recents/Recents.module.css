@@ -8,21 +8,25 @@
   margin: 0;
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-medium);
-  color: var(--color-text);
+  color: var(--color-text-direct);
 }
 
 .heading:focus-visible,
 .chip:focus-visible,
-.restart:focus-visible,
-.delete:focus-visible,
 .handle:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus-direct);
+  outline-offset: var(--focus-width);
+}
+
+.restart:focus-visible,
+.delete:focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-width);
 }
 
 .hint {
   margin: 0;
-  color: var(--color-text-muted);
+  color: var(--color-text-direct-muted);
   font-size: var(--font-size-sm);
 }
 

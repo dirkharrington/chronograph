@@ -1,0 +1,142 @@
+import { readFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, openApp, startTimer, test } from './fixtures';
+import type { Page } from '@playwright/test';
+
+interface Photo {
+  readonly id: string;
+  readonly tone: 'light' | 'dark';
+}
+const manifest = JSON.parse(
+  readFileSync(new URL('../src/assets/manifest.json', import.meta.url), 'utf8'),
+) as { backgrounds: Photo[] };
+const PHOTOS = manifest.backgrounds;
+
+const toLinear = (c: number): number => {
+  const v = c / 255;
+  return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+const lum = (r: number, g: number, b: number): number =>
+  0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+
+/** Contrast of white text against the brightest 5% of the pixels (by luminance) in the screenshot region. */
+async function worstRatio(page: Page, selector: string): Promise<number> {
+  // Text is hidden so only photo + scrim remain; the region is the element's box (Playwright clips to it).
+  // CSSOM writes (not a style attribute or injected sheet) so the app's CSP stays satisfied.
+  await page.evaluate(
+    `document.querySelector(${JSON.stringify(selector)}).style.setProperty('color', 'transparent')`,
+  );
+  const png = await page.locator(selector).screenshot();
+  await page.evaluate(
+    `document.querySelector(${JSON.stringify(selector)}).style.removeProperty('color')`,
+  );
+  // The app's CSP blocks data: images, so decode in a throwaway about:blank page of the same context.
+  const scratch = await page.context().newPage();
+  const decoded = await scratch.evaluate<number[]>(`(async () => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,${png.toString('base64')}';
+    await img.decode();
+    const canvas = new OffscreenCanvas(img.width, img.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return Array.from(ctx.getImageData(0, 0, img.width, img.height).data);
+  })()`);
+  await scratch.close();
+  const lums: number[] = [];
+  for (let i = 0; i < decoded.length; i += 4)
+    lums.push(lum(decoded[i] as number, decoded[i + 1] as number, decoded[i + 2] as number));
+  lums.sort((a, b) => b - a);
+  const top = lums.slice(0, Math.max(1, Math.ceil(lums.length * 0.05)));
+  const brightest = top.reduce((a, b) => a + b, 0) / top.length;
+  return 1.05 / (brightest + 0.05);
+}
+
+test.describe('text on photo backgrounds', () => {
+  test.beforeEach(() => {
+    test.skip(
+      test.info().project.name !== 'desktop',
+      'colour check is layout-independent; desktop only',
+    );
+  });
+  for (const photo of PHOTOS) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`${photo.id} (${photo.tone}) in the ${theme} theme`, async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await openApp(page, {
+          seed: {
+            'chronograph.settings': {
+              version: 1,
+              soundId: 'chime',
+              volume: 70,
+              backgroundId: photo.id,
+              theme,
+              notificationsEnabled: false,
+            },
+          },
+        });
+        await expect(page.getByTestId('background-photo')).toBeVisible();
+        // Let the decoded photo paint before sampling.
+        await page.waitForFunction(
+          `getComputedStyle(document.querySelector('[data-testid="background-photo"]')).backgroundImage !== 'none'`,
+        );
+        await page.evaluate('document.fonts.ready');
+        await page.waitForTimeout(300);
+
+        const onPhoto = await page.evaluate<string>(`(() => {
+          const probe = document.createElement('span');
+          probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--color-text-on-photo').trim();
+          document.body.append(probe);
+          const value = getComputedStyle(probe).color;
+          probe.remove();
+          return value;
+        })()`);
+        // A running timer shows the digits at full strength (idle and paused dim them to the muted on-photo colour).
+        await startTimer(page, 'tea 5m');
+        await expect(page.getByTestId('countdown-digits')).toHaveText('5:00');
+        const label = page.locator('#timer-label');
+        const digits = page.getByTestId('countdown-digits');
+        const recent = page.locator('#recents-heading');
+        const name = page.locator('header span').first();
+        for (const el of [label, digits, recent, name])
+          await expect(el).toHaveCSS('color', onPhoto);
+
+        const ratios = {
+          label: await worstRatio(page, '#timer-label'),
+          digits: await worstRatio(page, '[data-testid="countdown-digits"]'),
+          recent: await worstRatio(page, '#recents-heading'),
+        };
+        test.info().annotations.push({
+          type: 'ratios',
+          description: `label ${ratios.label.toFixed(2)}, digits ${ratios.digits.toFixed(2)}, recent ${ratios.recent.toFixed(2)}`,
+        });
+        expect(ratios.label, 'label >= 3').toBeGreaterThanOrEqual(3);
+        expect(ratios.digits, 'digits >= 3').toBeGreaterThanOrEqual(3);
+        expect(ratios.recent, 'recent >= 4.5').toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
+
+  test('has no axe violations (other than contrast, measured above) on a photo in the light theme', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+      },
+    });
+    await expect(page.getByTestId('background-photo')).toBeVisible();
+    // axe leaves position:fixed layers out of its background stack, so it would measure the text against the plain
+    // page colour. color-contrast on photos is covered by the pixel measurements above; every other rule runs here.
+    await page.clock.resume();
+    const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+    expect(results.violations).toEqual([]);
+  });
+});
