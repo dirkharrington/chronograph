@@ -277,6 +277,20 @@ describe('e2e specs import the guarded test from ./fixtures (F21)', () => {
       await restricted("import { test as base } from '@playwright/test';\nvoid base;\n", SPEC),
     ).toHaveLength(1);
   });
+  it('reports the default import and the playwright/test subpath', async () => {
+    expect(
+      await restricted("import test from '@playwright/test';\nvoid test;\n", SPEC),
+    ).toHaveLength(1);
+    expect(
+      await restricted("import { test } from 'playwright/test';\nvoid test;\n", SPEC),
+    ).toHaveLength(1);
+    expect(
+      await restricted("import test from 'playwright/test';\nvoid test;\n", SPEC),
+    ).toHaveLength(1);
+    expect(
+      await restricted("import * as pw from '@playwright/test';\nvoid pw;\n", SPEC),
+    ).toHaveLength(1);
+  });
   it('allows ./fixtures, type-only and expect imports', async () => {
     expect(await restricted("import { test } from './fixtures';\nvoid test;\n", SPEC)).toEqual([]);
     expect(

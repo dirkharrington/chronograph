@@ -65,6 +65,8 @@ test('installs the service worker at the base scope and the app reloads offline'
       page.evaluate<boolean>('Array.from(document.images).every((image) => image.complete)'),
     )
     .toBe(true);
+  // And no request is still in flight anywhere in the context (frames and workers included).
+  await page.waitForLoadState('networkidle');
   expect(unexpected).toEqual([]);
 
   // Timers still work offline.
