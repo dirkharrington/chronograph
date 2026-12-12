@@ -21,12 +21,23 @@
 // Usage, from the repository root:
 //   node .github/scripts/check-dist.mjs [dist-dir]   check a build (default: dist); exit 0 pass, 1 fail
 //   node .github/scripts/check-dist.mjs --self-test  run every fixture in .github/scripts/fixtures: each `good*`
-//                                                    must pass, and each `<rule>--<case>` must fail on <rule> only
+//                                                    must pass, and each `<rule>--<case>` must fail on <rule> only;
+//                                                    plus a UTF-16-with-BOM SVG generated in a temp dir (a BOM
+//                                                    can't be committed: tests/lint/bidi.test.ts)
 //
 // Plain Node, no dependencies. Every output line starts with "check-dist" so nothing read from dist can start a
 // GitHub Actions workflow command; values from dist are printed through JSON.stringify.
 
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import {
+  cpSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -318,7 +329,7 @@ export function checkDist(distDir) {
     ['<script', /<\s*(?:[\w.-]+:)?script\b/i],
     ['<foreignObject', /<\s*(?:[\w.-]+:)?foreignObject\b/i],
     ['an on...= attribute', /[\s"'/](?:[\w.-]+:)?on[a-z0-9_.-]*\s*=/i],
-    ['javascript:', /javascript:/i],
+    ['a javascript: URL', /javascript:/i],
     ['an entity declaration', /<!ENTITY/i],
   ];
   for (const svg of svgs) {
@@ -419,6 +430,27 @@ function selfTest() {
   if (!names.some((n) => n.startsWith('good'))) {
     out('FAIL no good* fixture');
     bad += 1;
+  } else {
+    // UTF-16 SVG with a byte order mark. tests/lint/bidi.test.ts bans a BOM in tracked files, so this case is
+    // written to a temporary copy of the good fixture at run time instead of being committed.
+    const tmp = mkdtempSync(join(tmpdir(), 'check-dist-'));
+    try {
+      const dir = join(tmp, 'svg--utf16-bom');
+      cpSync(join(FIXTURES, 'good'), dir, { recursive: true });
+      const svg = readFileSync(join(dir, 'icons', 'icon.svg'), 'utf8');
+      writeFileSync(
+        join(dir, 'icons', 'icon.svg'),
+        Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(svg, 'utf16le')]),
+      );
+      const rules = [...new Set(checkDist(dir).failures.map((f) => f.rule))].join(', ');
+      const passed = rules === 'svg';
+      out(
+        `${passed ? 'ok  ' : 'FAIL'} generated svg--utf16-bom: expected svg, got ${rules || 'pass'}`,
+      );
+      if (!passed) bad += 1;
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   }
   for (const rule of RULES.filter((r) => r !== 'structure' && !covered.has(r))) {
     out(`FAIL no passing bad fixture for rule ${rule}`);
