@@ -1,3 +1,4 @@
 - [devsecops memory location](reference_devsecops_memory_location.md) — read devsecops notes from the main checkout; worktree copies lag
 - [Worktree paths](feedback_worktree_paths.md) — write only under the root the task names; never a builder's worktree; guard checks neither
 - [Follow-ups may not land](project_followups_may_not_land.md) — section-11 bullet follow-ups lack checks; grep main before relying on them
+- [Negative checks need a positive control](feedback_negative_checks_positive_control.md) — "X never happens" checks must prove X could happen (F21 setContent Medium)

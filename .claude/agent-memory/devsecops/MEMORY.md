@@ -15,4 +15,6 @@
 - [App assembly review](app_assembly_review.md) — F19 319eab5 + 37914d3 PASS WITH NOTES; unlock retry and idle-only toast fixed; F20 needRefresh checks
 - [Timing test de-flake review](timing_test_deflake_review.md) — f457169 ratio-based ReDoS checks: probe results, measured ratios, macOS sleep stall cause
 - [Frame guard review](frame_guard_review.md) — F20b abd0947 PASS WITH NOTES; base-URL href correct, sandbox/ACAO probe, LNA flag, F21 asks
-- [Lint .mjs extension review](lint_mjs_extension_review.md) — 1fa5fa3 PASS WITH NOTES; .mts/.cts skip security rules (Low, open); config-diff harness
+- [F21 E2E review](f21_e2e_review.md) — 9862e5c PASS WITH NOTES; setContent framer is not a secure context (SW checks vacuous), CSP guard silenceable
+- [D2 build-output gate review](d2_build_output_gate_review.md) — 8fcd941 PASS WITH NOTES; ISO-2022-JP SVG bypass (Medium), HTML comment/quote gaps, probes
+- [Lint .mjs extension review](lint_mjs_extension_review.md) — 1fa5fa3 PASS WITH NOTES; .mts/.cts/.cjs Low closed at 558e0bc (PASS); config-diff harness
