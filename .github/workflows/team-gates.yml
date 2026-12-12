@@ -41,8 +41,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Workflow hygiene (pinned actions, least-privilege permissions)
-        run: pipx run zizmor==1.33.1 --offline .github/workflows
+      # dependabot.yml too (D3): zizmor's dependabot-cooldown and dependabot-execution audits fail if the
+      # cooldown is dropped or external code execution is allowed.
+      - name: Workflow and Dependabot hygiene (pinned actions, least-privilege permissions, update cooldown)
+        run: pipx run zizmor==1.33.1 --offline .github/workflows .github/dependabot.yml
 
       - name: SAST (fails on findings)
         run: >-

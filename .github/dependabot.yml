@@ -1,0 +1,77 @@
+# D3 (docs/architecture/chronograph.md section 11; T4, ASVS 14.2.1 and 10.3.2): Dependabot version updates for npm
+# and GitHub Actions. Dependabot only proposes; a person reviews and merges. Every merge to main deploys through
+# pages.yml (D7), so a Dependabot PR must pass ci and team-gates on its pull_request run like any other PR. Don't
+# turn on auto-merge for these PRs.
+#
+# What a Dependabot PR can do in CI: workflows triggered by Dependabot get a read-only GITHUB_TOKEN and no Actions
+# secrets (only Dependabot secrets, and this repository defines none). ci.yml and team-gates.yml already ask for
+# `contents: read` only, use no secrets and have no pull_request_target, so nothing changes for them.
+#
+# Choices (the design row names only the two ecosystems; these follow ADR 0001 and T4):
+# - Weekly on Monday: github-actions at 06:00 UTC, npm at 06:30 UTC.
+# - cooldown: a release must be 7 days old (14 for an npm major; the default is 3) before Dependabot proposes it, so
+#   a compromised release that is yanked within days never reaches a PR. Security updates ignore cooldown (GitHub
+#   docs, options reference).
+# - Minor and patch updates are grouped into one PR per group; majors come one per PR, to be read on their own.
+#   Security updates for npm come as one grouped PR (the `security` group); they need Dependabot alerts and security
+#   updates turned on in the repository settings, which this file can't do.
+# - npm keeps exact versions in package.json (versioning-strategy: increase rewrites the pinned version; the lock
+#   file holds the integrity hashes). npm ci in CI installs from the lock file with --ignore-scripts.
+# - ADR 0001: eslint-plugin-react and eslint-plugin-jsx-a11y run on ESLint 10 through npm overrides. Their updates
+#   come as separate PRs, outside every group, because each one is the trigger to check whether the overrides can go
+#   (and whether the lint canary still passes).
+# - Actions stay pinned by full commit SHA: Dependabot rewrites the SHA and the trailing `# vX.Y.Z` comment. It does
+#   not see the trivy image digest or the pipx versions in team-gates.yml; bump those by hand (see that header).
+# - Labels: the defaults (`dependencies` plus the ecosystem label), which Dependabot creates if missing. A custom
+#   label that doesn't exist in the repository is dropped silently, so none is set here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Etc/UTC
+    cooldown:
+      # The semver-*-days keys don't apply to github-actions (options reference), so one value for all.
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    groups:
+      actions-minor-patch:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:30'
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    groups:
+      production-minor-patch:
+        applies-to: version-updates
+        dependency-type: production
+        update-types: [minor, patch]
+      development-minor-patch:
+        applies-to: version-updates
+        dependency-type: development
+        update-types: [minor, patch]
+        exclude-patterns:
+          - eslint-plugin-react
+          - eslint-plugin-jsx-a11y
+      security:
+        applies-to: security-updates
+        patterns: ['*']
