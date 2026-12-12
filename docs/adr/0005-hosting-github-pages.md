@@ -1,9 +1,12 @@
 # ADR 0005: Hosting on GitHub Pages (project site, build-time base, Actions deploy, meta-only headers)
 
-- Status: Accepted (hosting: user, 2026-12-11). Project site vs custom domain and the repo details are open (Q14, Q15).
+- Status: Accepted (hosting: user, 2026-12-11). Q14 and Q15 answered by the user 2026-12-11: a public repo named
+  `chronograph` with Pages source "GitHub Actions" (Q14), and the project site on `<user>.github.io`, T16 accepted (Q15).
 - Date: 2026-12-11
 - Amends: ADR 0004 (manifest `start_url`/`scope`, last consequence)
 - Amended 2026-12-11 (contract 1.9.1): base `/` restricted to a dedicated origin (Decision, Consequences)
+- Amended 2026-12-11 (D7 as built, main 60bdeeb): Deploy decision updated to the merged `pages.yml` (`$/` reusable
+  workflow calls, concurrency, main-only deploy, Pages settings order); no contract change
 
 ## Context
 
@@ -55,11 +58,18 @@ Clickjacking (14.4.7) without headers
   fallback but leaves a root-scope SW controlling sibling pages, and adds a base-dependent branch to the SW config;
   the restriction needs no app change. Enforced before the build by `.github/scripts/check-base.sh` in D7 (D2 can't:
   `dist/` doesn't know its host); D7b's manifest-scope check catches a project site wrongly built at `/`.
-- **Deploy**: `.github/workflows/pages.yml` on push to `main` calls `ci.yml` and `team-gates.yml` as reusable workflows,
-  then builds, runs the D2 dist gate, uploads the artifact and deploys with `actions/deploy-pages` in the `github-pages`
-  environment. Workflow `permissions: {}`; `contents: read` on the gate and build jobs; `pages: write` and
-  `id-token: write` only on `deploy`. Actions pinned by SHA. A `verify` job with no permissions checks the live site.
-  Owned by devsecops (D7, D7b).
+- **Deploy** (built and merged as D7, main 60bdeeb): `.github/workflows/pages.yml` on push to `main` (and
+  `workflow_dispatch`) calls `ci.yml` and `team-gates.yml` through `workflow_call` on the same commit, with the
+  self-repository syntax `uses: $/.github/workflows/<file>` (GitHub's recommended form, resolving to the caller's
+  commit; zizmor flags `./` as `self-repository`). `build` needs both: base guard (`check-base.sh`, which fails closed
+  if `tr` or the runner's repository values are missing), build, D2 dist gate, Pages artifact. `deploy` needs `build`,
+  runs only when `github.ref == 'refs/heads/main'`, and deploys with `actions/deploy-pages` in the `github-pages`
+  environment, whose deployment branches are restricted to `main`. Workflow `permissions: {}`; `contents: read` on the
+  gate and build jobs; `pages: write` and `id-token: write` only on `deploy`. Concurrency: workflow group
+  `pages-${{ github.ref }}`, deploy job group `pages-deploy`, both `cancel-in-progress: false`. Actions pinned by SHA.
+  Set the Pages source to "GitHub Actions" before the first push of `pages.yml`; otherwise the `github-pages`
+  environment is auto-created with no branch rule. A `verify` job with no permissions checks the live site (D7b; not
+  built yet, the first deploy was checked by one-off curl checks). Owned by devsecops (D7, D7b).
 - **Headers**: the build-time meta CSP is the only CSP (string unchanged, no `frame-ancestors`/reporting/`sandbox`);
   `<meta name="referrer" content="no-referrer">`; frame guard for framing; HSTS, `nosniff`, CORS and Permissions-Policy
   are what Pages sends, recorded by D7b and accepted with the rationale in design 8.1.
