@@ -77,13 +77,13 @@ describe('RecentsArea list', () => {
     ]);
     const cards = screen.getAllByTestId('recent-card');
     expect(cards).toHaveLength(3);
-    const restart = screen.getByRole('button', { name: 'Restart tea, 4 min' });
+    const restart = screen.getByRole('button', { name: 'Restart tea 4 min' });
     expect(restart).toHaveAttribute('aria-keyshortcuts', 'Alt+1');
     expect(screen.getByRole('button', { name: 'Restart 1 min' })).toHaveAttribute(
       'aria-keyshortcuts',
       'Alt+2',
     );
-    expect(screen.getByRole('button', { name: 'Restart ab, 1 min 30 s' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart ab 1 min 30 s' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete 1 min' })).toBeInTheDocument();
   });
 
@@ -93,7 +93,7 @@ describe('RecentsArea list', () => {
       h,
       Array.from({ length: 10 }, (_, i): [string, number] => [`t${i}`, 60 + i]),
     );
-    expect(screen.getByRole('button', { name: 'Restart t9, 1 min 9 s' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Restart t9 1 min 9 s' })).toHaveAttribute(
       'aria-keyshortcuts',
       'Alt+0',
     );
@@ -102,7 +102,7 @@ describe('RecentsArea list', () => {
   it('restarts a card', async () => {
     const { h } = setup();
     seed(h, [['tea', 240]]);
-    await userEvent.click(screen.getByRole('button', { name: 'Restart tea, 4 min' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart tea 4 min' }));
     expect(h.services.timer.getSnapshot().state).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },
@@ -117,9 +117,9 @@ describe('RecentsArea list', () => {
       ['c', 180],
     ]);
     await userEvent.click(screen.getByRole('button', { name: 'Delete b, 2 min' }));
-    expect(screen.getByRole('button', { name: 'Restart c, 3 min' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Restart c 3 min' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Delete c, 3 min' }));
-    expect(screen.getByRole('button', { name: 'Restart a, 1 min' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Restart a 1 min' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Delete a, 1 min' }));
     expect(screen.getByRole('heading', { name: 'Recent' })).toHaveFocus();
     expect(screen.getByText('Your last 10 timers will appear here')).toBeInTheDocument();
@@ -132,11 +132,11 @@ describe('RecentsArea phone sheet', () => {
     seed(h, [['tea', 240]]);
     const handle = screen.getByRole('button', { name: 'Recent (1)' });
     expect(handle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Restart tea, 4 min' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restart tea 4 min' })).toBeNull();
     await userEvent.click(handle);
     expect(handle).toHaveAttribute('aria-expanded', 'true');
     expect(handle.getAttribute('aria-controls')).toBe(screen.getByRole('list').parentElement?.id);
-    expect(screen.getByRole('button', { name: 'Restart tea, 4 min' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Restart tea 4 min' })).toBeVisible();
     await userEvent.click(handle);
     expect(handle).toHaveAttribute('aria-expanded', 'false');
   });
