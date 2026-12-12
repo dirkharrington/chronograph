@@ -10,15 +10,21 @@
 //              (ASVS 14.4.6).
 //   base       the base is dist/manifest.webmanifest `scope` (a path like /name/ or /), and `id` and
 //              `start_url` equal it (design 6.1).
-//   links      every URL in dist/index.html (href, src, xlink:href, poster, action, formaction, object data,
-//              each srcset and imagesrcset candidate, meta refresh) is a path that resolves under the base. An
-//              absolute URL (any scheme, which covers same-origin URLs outside the base) or an undecoded `&`
-//              fails (design 6.1).
-//   svg        every dist/**/*.svg is UTF-8 (no UTF-16 BOM, no control byte other than tab, LF and CR, valid
-//              UTF-8), declares no encoding other than UTF-8, has no `<?` other than a leading XML declaration
-//              and no DOCTYPE, and holds no <script, on...= attribute, javascript: or <foreignObject, raw or after
-//              character references are decoded. .svgz fails (a meta CSP doesn't protect an SVG opened directly;
-//              design 8).
+//   links      every element in dist/index.html is on HTML_ELEMENTS (what the build emits), so no element can
+//              hide markup from this check (noscript, template, svg, math, textarea and so on fail); and every
+//              URL (href, src, xlink:href, poster, action, formaction, object data, each srcset and imagesrcset
+//              candidate, meta refresh) is a path that resolves under the base. An absolute URL (any scheme,
+//              which covers same-origin URLs outside the base) or an undecoded `&` fails (design 6.1).
+//   svg        an allowlist (design 8: a meta CSP doesn't protect an SVG opened directly). Every dist/**/*.svg is
+//              UTF-8 (no UTF-16 BOM, no control byte other than tab, LF and CR, valid UTF-8), declares no
+//              encoding other than UTF-8, has no `<?` other than a leading XML declaration, no DOCTYPE, comment
+//              or CDATA, and no character or entity reference at all (decoded until stable, the text must equal
+//              the raw text, and no `&` may remain). Its markup is well formed, the root is one <svg> with
+//              xmlns exactly the SVG namespace, every element is on SVG_ELEMENTS with only its listed
+//              attributes (no prefix, no other namespace, no on*, href, xlink:*, style or srcdoc), attribute
+//              values hold only letters, digits, space and `#.,%-`, and only <title> holds text. The lists are
+//              exactly what public/icons/*.svg use. The old <script / on...= / javascript: / <foreignObject
+//              patterns still run as a second line. .svgz fails.
 //   sourcemap  no *.map file, and no sourceMappingURL in any .js or .css file (T7, ASVS 14.3.2).
 //   precache   the unique URLs in the Workbox precache manifest in dist/sw.js total at most 5 MB, 5 000 000
 //              bytes (ADR 0004). URLs are unique by path and query, which is what the service worker fetches.
@@ -79,6 +85,21 @@ const RAW_TEXT = new Set([
   'noembed',
   'noframes',
 ]);
+// Every element dist/index.html may hold: exactly what the build emits at /chronograph/ and at / (2026-12-11).
+const HTML_ELEMENTS = new Set(['html', 'head', 'meta', 'title', 'link', 'script', 'body', 'div']);
+// SVG allowlist: exactly the elements and attributes public/icons/favicon.svg and icon.svg use (2026-12-11).
+// Extending it is a security change: add only plain geometry or presentation attributes, with a review.
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const SVG_PRESENTATION = ['fill', 'stroke', 'stroke-width', 'stroke-linecap'];
+const SVG_ELEMENTS = new Map([
+  ['svg', new Set(['xmlns', 'viewBox', 'width', 'height'])],
+  ['title', new Set()],
+  ['rect', new Set(['width', 'height', 'rx', ...SVG_PRESENTATION])],
+  ['path', new Set(['d', ...SVG_PRESENTATION])],
+  ['circle', new Set(['cx', 'cy', 'r', ...SVG_PRESENTATION])],
+]);
+// Attribute values: numbers, path data, colours and keywords only. No ( : / ' " so no url(), scheme or reference.
+const SVG_VALUE = /^[A-Za-z0-9 #.,%-]*$/;
 const URL_ATTRIBUTES = ['href', 'src', 'xlink:href', 'poster', 'action', 'formaction'];
 const SRCSET_ATTRIBUTES = ['srcset', 'imagesrcset'];
 
@@ -364,6 +385,89 @@ const SVG_PATTERNS = [
   ['an entity declaration', /<!ENTITY/i],
 ];
 
+/** Decodes references until nothing changes, so double encoding such as `&amp;#x61;` is fully unwrapped. */
+function decodeUntilStable(text) {
+  let current = text;
+  for (;;) {
+    const next = decodeReferences(current);
+    if (next === current) return current;
+    current = next;
+  }
+}
+
+/**
+ * Problems with an SVG's markup against the allowlist (empty when it passes). `text` is the file after the BOM and
+ * any leading XML declaration. Reads XML strictly: quoted attribute values, matching end tags, one root.
+ */
+function svgAllowlistProblems(text) {
+  const problems = [];
+  if (decodeUntilStable(text) !== text || text.includes('&')) {
+    problems.push('a character or entity reference (none are allowed)');
+  }
+  const tagPattern = /<(\/?)([^\s/>]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/y;
+  const stack = [];
+  let rootSeen = false;
+  let i = 0;
+  while (i < text.length) {
+    const lt = text.indexOf('<', i);
+    const chunk = text.slice(i, lt < 0 ? text.length : lt);
+    if (chunk.trim() !== '' && stack.at(-1) !== 'title') {
+      problems.push(`text outside <title>: ${show(chunk.trim().slice(0, 40))}`);
+    }
+    if (lt < 0) break;
+    if (text.startsWith('<!', lt) || text.startsWith('<?', lt)) {
+      problems.push('a comment, CDATA section, declaration or processing instruction');
+      return problems; // can't read past it safely
+    }
+    tagPattern.lastIndex = lt;
+    const m = tagPattern.exec(text);
+    if (m === null) {
+      problems.push(`markup at offset ${lt} that isn't a well-formed tag`);
+      return problems;
+    }
+    i = tagPattern.lastIndex;
+    const [, closing, name, attrText, selfClosing] = m;
+    if (closing === '/') {
+      if (attrText !== '' || selfClosing !== '' || stack.pop() !== name) {
+        problems.push(`end tag </${name}> doesn't close the open element`);
+        return problems;
+      }
+      continue;
+    }
+    const allowed = SVG_ELEMENTS.get(name);
+    if (allowed === undefined) problems.push(`element <${name}> is not on the SVG allowlist`);
+    if (!rootSeen) {
+      rootSeen = true;
+      if (name !== 'svg') problems.push(`the root element is <${name}>, not <svg>`);
+    } else if (stack.length === 0) problems.push(`a second root element <${name}>`);
+    else if (name === 'svg') problems.push('a nested <svg>');
+    if (stack.at(-1) === 'title') problems.push(`element <${name}> inside <title>`);
+    const seen = new Set();
+    for (const a of attrText.matchAll(/([^\s=/>]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/g)) {
+      const attr = a[1];
+      const value = a[2] ?? a[3];
+      if (seen.has(attr)) problems.push(`<${name}> repeats attribute ${attr}`);
+      seen.add(attr);
+      if (allowed !== undefined && !allowed.has(attr)) {
+        problems.push(`<${name}> attribute ${show(attr)} is not on the SVG allowlist`);
+      } else if (attr === 'xmlns') {
+        if (value !== SVG_NAMESPACE) problems.push(`xmlns ${show(value)} is not the SVG namespace`);
+      } else if (!SVG_VALUE.test(value)) {
+        problems.push(
+          `<${name} ${attr}=${show(value)}> holds a character outside [A-Za-z0-9 #.,%-]`,
+        );
+      }
+    }
+    if (name === 'svg' && stack.length === 0 && !seen.has('xmlns')) {
+      problems.push('the root <svg> has no xmlns');
+    }
+    if (selfClosing !== '/') stack.push(name);
+  }
+  if (!rootSeen) problems.push('no <svg> root element');
+  if (stack.length > 0) problems.push(`unclosed <${stack.at(-1)}>`);
+  return problems;
+}
+
 // ---------- The checks ----------
 
 /**
@@ -488,6 +592,14 @@ export function checkDist(distDir, { policyDoc = POLICY_DOC } = {}) {
   }
 
   // links
+  if (tags !== null) {
+    // Allowlist first: an element whose content a browser parses differently (noscript, template, svg, math,
+    // textarea, plaintext...) could hide a script or URL from the checks below.
+    for (const name of new Set(tags.map((t) => t.name))) {
+      if (!HTML_ELEMENTS.has(name))
+        fail('links', `<${name}> is not on the index.html element allowlist`);
+    }
+  }
   if (tags !== null && base !== null) {
     let count = 0;
     const checkUrl = (tag, attr, raw) => {
@@ -550,9 +662,11 @@ export function checkDist(distDir, { policyDoc = POLICY_DOC } = {}) {
         fail('svg', `${show(svg.rel)} declares encoding ${show(encoding[2])}`);
       }
     }
-    if (raw.slice(decl === null ? 0 : decl[0].length).includes('<?')) {
+    const body = raw.slice(decl === null ? 0 : decl[0].length);
+    if (body.includes('<?')) {
       fail('svg', `${show(svg.rel)} holds <? other than a leading XML declaration`);
     }
+    for (const p of svgAllowlistProblems(body)) fail('svg', `${show(svg.rel)}: ${p}`);
     const decoded = decodeReferences(raw).replace(/[\t\n\r]/g, ' ');
     const compact = decodeReferences(raw).replace(/[\t\n\r]/g, '');
     for (const [label, pattern] of SVG_PATTERNS) {
@@ -694,6 +808,71 @@ const RUNTIME_CASES = [
       writeFileSync(join(dir, '..', 'csp.md'), `# Policy\n\n\`\`\`text\n${policy}\n\`\`\`\n`);
     },
     policyDoc: (dir) => join(dir, '..', 'csp.md'),
+  },
+  // D2 re-review of 1bb232f, Medium: references decoded once let a double-encoded javascript: URL through an
+  // XHTML iframe srcdoc; the inner frame ran with the site's origin in Chromium.
+  {
+    name: 'svg--srcdoc-double-encoding',
+    rule: 'svg',
+    message: /reference|not on the SVG allowlist/,
+    edit: writeBytes(
+      'icons/icon.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml" viewBox="0 0 9 9">' +
+        '<h:iframe srcdoc="&lt;iframe src=&quot;jav&amp;#x61;script:parent.console.log(1)&quot;&gt;&lt;/iframe&gt;"/></svg>\n',
+    ),
+  },
+  // The XHTML namespace URI spelled with a character reference, on an unprefixed element.
+  {
+    name: 'svg--namespace-uri-reference',
+    rule: 'svg',
+    message: /reference|not on the SVG allowlist/,
+    edit: writeBytes(
+      'icons/icon.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg"><iframe xmlns="http://www.w3.org/1999/xht&#x6d;l" ' +
+        'srcdoc="&lt;iframe src=&quot;jav&amp;#x61;script:1&quot;&gt;&lt;/iframe&gt;"/></svg>\n',
+    ),
+  },
+  // D2 re-review, Low: content a browser parses differently hid a script from the links rule.
+  {
+    name: 'links--noscript-attribute',
+    rule: 'links',
+    message: /<noscript> is not on the index.html element allowlist/,
+    edit: replaceIn(
+      'index.html',
+      '</body>',
+      '<noscript><a title="</noscript><script type=module src=/other-app/x.js></script>"></a></noscript></body>',
+    ),
+  },
+  {
+    name: 'links--svg-title-script',
+    rule: 'links',
+    message: /<svg> is not on the index.html element allowlist/,
+    edit: replaceIn(
+      'index.html',
+      '</body>',
+      '<svg><title><script type=module src=/other-app/x.js></script></title></svg></body>',
+    ),
+  },
+  {
+    name: 'links--svg-textarea-script',
+    rule: 'links',
+    message: /<textarea> is not on the index.html element allowlist/,
+    edit: replaceIn(
+      'index.html',
+      '</body>',
+      '<svg><textarea><script href=/other-app/x.js></script></textarea></svg></body>',
+    ),
+  },
+  // The absolute-URL branch on an allowed element (the committed fixture uses <img>, which the allowlist also fails).
+  {
+    name: 'links--absolute-url-on-link',
+    rule: 'links',
+    message: /is an absolute URL/,
+    edit: replaceIn(
+      'index.html',
+      'href="/fixture-app/icons/icon.svg"',
+      'href="https://user.github.io/other-app/icon.svg"',
+    ),
   },
 ];
 
