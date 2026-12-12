@@ -86,6 +86,19 @@ describe('App landmarks and structure', () => {
   });
 });
 
+describe('text-on-photo switch', () => {
+  it('marks the shell data-bg=photo only while a photo background is active', () => {
+    const h = createHarness();
+    const { container } = mount(h);
+    const shell = container.querySelector('[data-bg]');
+    expect(shell).toHaveAttribute('data-bg', 'plain');
+    act(() => {
+      h.services.settings.update({ backgroundId: 'mavora-lake' });
+    });
+    expect(shell).toHaveAttribute('data-bg', 'photo');
+  });
+});
+
 describe('TimesUpAlert is always mounted', () => {
   it('is in the first commit while idle, and the same element persists through ring and stop', () => {
     const h = createHarness();

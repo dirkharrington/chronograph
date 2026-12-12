@@ -9,6 +9,7 @@ import { Toasts, type PwaStatus } from '../components/Toasts/Toasts';
 import { TopBar } from '../components/TopBar/TopBar';
 import { useGlobalShortcuts } from '../input/useGlobalShortcuts';
 import { useSettings } from '../settings/useSettings';
+import { findBackground } from '../assets/assets';
 import { useTheme } from '../theme/useTheme';
 import styles from './App.module.css';
 import { useServices } from './services';
@@ -49,14 +50,17 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const pwa = usePwa();
-  useTheme(useSettings().settings.theme); // keeps data-theme in step with the setting and the system
+  const { settings } = useSettings();
+  const { manifest } = useServices();
+  const onPhoto = findBackground(manifest, settings.backgroundId) !== undefined;
+  useTheme(settings.theme); // keeps data-theme in step with the setting and the system
   useGlobalShortcuts();
   useAudioUnlock();
 
   return (
     <>
       <Background />
-      <div className={styles['shell']}>
+      <div className={styles['shell']} data-bg={onPhoto ? 'photo' : 'plain'}>
         <TopBar
           settingsButtonRef={settingsButtonRef}
           onOpenSettings={() => {
