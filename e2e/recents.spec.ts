@@ -35,21 +35,21 @@ test.describe('recents', () => {
     const cards = page.getByTestId('recent-card');
     await expect(cards).toHaveCount(10);
     await expect(
-      cards.first().getByRole('button', { name: /^Restart kilo, 1 min$/ }),
+      cards.first().getByRole('button', { name: /^Restart kilo 1 min$/ }),
     ).toBeVisible();
     await expect(
-      cards.last().getByRole('button', { name: /^Restart bravo, 1 min$/ }),
+      cards.last().getByRole('button', { name: /^Restart bravo 1 min$/ }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: /Restart alpha/ })).toHaveCount(0); // the 11th fell off
 
     // Restart the oldest card: it runs again and becomes the first card.
-    await page.getByRole('button', { name: 'Restart bravo, 1 min' }).click();
+    await page.getByRole('button', { name: 'Restart bravo 1 min' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'bravo' })).toBeVisible();
     await expect(page.getByTestId('countdown-digits')).toHaveText('1:00');
     await showRecents(page);
     await expect(cards).toHaveCount(10);
     await expect(
-      cards.first().getByRole('button', { name: /^Restart bravo, 1 min$/ }),
+      cards.first().getByRole('button', { name: /^Restart bravo 1 min$/ }),
     ).toBeVisible();
 
     // They persist across a reload.
@@ -57,7 +57,7 @@ test.describe('recents', () => {
     await showRecents(page);
     await expect(cards).toHaveCount(10);
     await expect(
-      cards.first().getByRole('button', { name: /^Restart bravo, 1 min$/ }),
+      cards.first().getByRole('button', { name: /^Restart bravo 1 min$/ }),
     ).toBeVisible();
   });
 
@@ -68,7 +68,7 @@ test.describe('recents', () => {
     await showRecents(page);
     await page.getByRole('button', { name: 'Delete tea, 4 min' }).click();
     await expect(page.getByTestId('recent-card')).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Restart nap, 20 min' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Restart nap 20 min' })).toBeVisible();
   });
 
   test('Alt+1 and Alt+0 restart the first and tenth cards; Alt+9 with no card does nothing', async ({

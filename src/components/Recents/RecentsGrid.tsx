@@ -31,11 +31,13 @@ export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
               type="button"
               id={`recent-restart-${item.id}`}
               className={styles.restart}
-              aria-label={`Restart ${name}`}
               aria-keyshortcuts={shortcutFor(index)}
               onClick={() => recents.restart(index)}
             >
+              <span className={styles.srOnly}>Restart</span>
+              {' '}
               {label !== null && <span className={styles.cardLabel}>{label}</span>}
+              {' '}
               <span className={styles.cardTime}>{length}</span>
             </button>
             <button

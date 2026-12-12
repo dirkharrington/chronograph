@@ -34,7 +34,7 @@ test.describe('timer flow', () => {
     await showRecents(page);
     const cards = page.getByTestId('recent-card');
     await expect(cards).toHaveCount(1);
-    await expect(cards.first().getByRole('button', { name: 'Restart tea, 4 min' })).toBeVisible();
+    await expect(cards.first().getByRole('button', { name: 'Restart tea 4 min' })).toBeVisible();
   });
 
   test('Esc on the ringing alert stops it', async ({ page }) => {
