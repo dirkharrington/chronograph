@@ -119,7 +119,7 @@ attr() {
 # A meta tag whose <name> attribute equals <value>, quoted or not: "${meta}name${eq}value${end}".
 meta="<meta[[:space:]](.*[[:space:]])?"
 eq="[[:space:]]*=[[:space:]]*[\"$q]?"
-end="([\"$q[:space:]/]|\$)"
+end="([\"${q}[:space:]/]|\$)"
 
 # --- (b) CSP meta ---------------------------------------------------------------------------------------------------
 csp_re="${meta}http-equiv${eq}content-security-policy${end}"
@@ -191,11 +191,13 @@ under_base() {
   done
 }
 {
+  # shellcheck disable=SC2020 # deliberate: both quote characters become newlines
   tr '"'"$q" '\n\n' <"$tmp/index.body" | grep -E "$path_re" | under_base
   if [ "$manifest_json" = yes ]; then
     jq -r '.icons[]?.src? // empty | strings' "$tmp/manifest.body" 2>/dev/null | grep -E "$path_re" \
       | grep -Ev '^/' | sed "s|^|$base|" || true
   fi
+  # shellcheck disable=SC2020 # deliberate: both quote characters become newlines
   tr '"'"$q" '\n\n' <"$tmp/sw.body" | grep -E "$path_re" | grep -Ev '^/' | sed "s|^|$base|" || true
 } | grep -Ev '(^|/)\.\.?(/|$)|//' >"$tmp/candidates"
 
