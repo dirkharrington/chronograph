@@ -19,10 +19,11 @@
 //              UTF-8 (no UTF-16 BOM, no control byte other than tab, LF and CR, valid UTF-8), declares no
 //              encoding other than UTF-8, has no `<?` other than a leading XML declaration, no DOCTYPE, comment
 //              or CDATA, and no character or entity reference at all (decoded until stable, the text must equal
-//              the raw text, and no `&` may remain). Its markup is well formed, the root is one <svg> with
-//              xmlns exactly the SVG namespace, every element is on SVG_ELEMENTS with only its listed
-//              attributes (no prefix, no other namespace, no on*, href, xlink:*, style or srcdoc), attribute
-//              values hold only letters, digits, space and `#.,%-`, and only <title> holds text. The lists are
+//              the raw text, and no `&` may remain). Its markup is well formed (names match [A-Za-z][A-Za-z-]*,
+//              whitespace is only space, tab, CR and LF), the root is one <svg> with xmlns exactly the SVG
+//              namespace, every element is on SVG_ELEMENTS with only its listed attributes (no prefix, no other
+//              namespace, no on*, href, xlink:*, style or srcdoc), attribute values hold only letters, digits,
+//              space and `#.,%-`, and only <title> holds text. The lists are
 //              exactly what public/icons/*.svg use. The old <script / on...= / javascript: / <foreignObject
 //              patterns still run as a second line. .svgz fails.
 //   sourcemap  no *.map file, and no sourceMappingURL in any .js or .css file (T7, ASVS 14.3.2).
@@ -100,6 +101,16 @@ const SVG_ELEMENTS = new Map([
 ]);
 // Attribute values: numbers, path data, colours and keywords only. No ( : / ' " so no url(), scheme or reference.
 const SVG_VALUE = /^[A-Za-z0-9 #.,%-]*$/;
+// SVG element and attribute names, and XML whitespace (S: space, tab, CR, LF). Not JS \s or [^\s/>]: those treat
+// U+1680, U+FEFF and other Unicode spaces as separators, where XML reads them as name characters, so `<title\u1680>`
+// would pass as <title> while a browser builds an unknown element (D2 review, Info).
+const SVG_NAME = '[A-Za-z][A-Za-z-]*';
+const XML_S = '[ \\t\\r\\n]';
+const SVG_TAG = new RegExp(
+  `<(\\/?)(${SVG_NAME})((?:${XML_S}+${SVG_NAME}${XML_S}*=${XML_S}*(?:"[^"<]*"|'[^'<]*'))*)${XML_S}*(\\/?)>`,
+  'y',
+);
+const SVG_ATTRIBUTE = new RegExp(`(${SVG_NAME})${XML_S}*=${XML_S}*(?:"([^"<]*)"|'([^'<]*)')`, 'g');
 const URL_ATTRIBUTES = ['href', 'src', 'xlink:href', 'poster', 'action', 'formaction'];
 const SRCSET_ATTRIBUTES = ['srcset', 'imagesrcset'];
 
@@ -404,14 +415,14 @@ function svgAllowlistProblems(text) {
   if (decodeUntilStable(text) !== text || text.includes('&')) {
     problems.push('a character or entity reference (none are allowed)');
   }
-  const tagPattern = /<(\/?)([^\s/>]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/y;
+  const tagPattern = SVG_TAG;
   const stack = [];
   let rootSeen = false;
   let i = 0;
   while (i < text.length) {
     const lt = text.indexOf('<', i);
     const chunk = text.slice(i, lt < 0 ? text.length : lt);
-    if (chunk.trim() !== '' && stack.at(-1) !== 'title') {
+    if (/[^ \t\r\n]/.test(chunk) && stack.at(-1) !== 'title') {
       problems.push(`text outside <title>: ${show(chunk.trim().slice(0, 40))}`);
     }
     if (lt < 0) break;
@@ -443,7 +454,7 @@ function svgAllowlistProblems(text) {
     else if (name === 'svg') problems.push('a nested <svg>');
     if (stack.at(-1) === 'title') problems.push(`element <${name}> inside <title>`);
     const seen = new Set();
-    for (const a of attrText.matchAll(/([^\s=/>]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/g)) {
+    for (const a of attrText.matchAll(SVG_ATTRIBUTE)) {
       const attr = a[1];
       const value = a[2] ?? a[3];
       if (seen.has(attr)) problems.push(`<${name}> repeats attribute ${attr}`);
@@ -862,6 +873,26 @@ const RUNTIME_CASES = [
       '</body>',
       '<svg><textarea><script href=/other-app/x.js></script></textarea></svg></body>',
     ),
+  },
+  // D2 review, Info: XML reads U+1680 and U+FEFF as name characters, so `<title U+1680>` is an unknown element to a
+  // browser, and JS \s would have read it as <title>. Built from escapes: no tracked file holds either character.
+  {
+    name: 'svg--u1680-after-element-name',
+    rule: 'svg',
+    message: /isn't a well-formed tag/,
+    edit: replaceIn('icons/icon.svg', '<title>', '<title\u1680>'),
+  },
+  {
+    name: 'svg--ufeff-before-attribute',
+    rule: 'svg',
+    message: /isn't a well-formed tag/,
+    edit: replaceIn('icons/icon.svg', '<rect width=', '<rect\ufeffwidth='),
+  },
+  {
+    name: 'svg--u1680-text-outside-title',
+    rule: 'svg',
+    message: /text outside <title>/,
+    edit: replaceIn('icons/icon.svg', '</svg>', '\u1680</svg>'),
   },
   // The absolute-URL branch on an allowed element (the committed fixture uses <img>, which the allowlist also fails).
   {

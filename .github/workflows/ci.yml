@@ -4,8 +4,10 @@
 # Security scanners live in team-gates.yml.
 #
 # Every action is pinned to a full commit SHA; the trailing comment is the release tag it was
-# resolved from (git ls-remote and gh api, 2026-12-10). Dependabot (D3) is not on main yet; until it
-# lands, bump pins by hand and re-resolve each SHA from its tag.
+# resolved from (git ls-remote and gh api, 2026-12-10). Dependabot (D3, .github/dependabot.yml) proposes
+# action and npm updates weekly, keeping the SHA pins and rewriting the tag comment. Its PRs run this
+# workflow through pull_request with a read-only token and no Actions secrets. A pin bumped by hand
+# must still be re-resolved from its tag.
 name: ci
 
 # On main this runs only as part of pages.yml (D7), which deploys after it passes; pull requests run it
