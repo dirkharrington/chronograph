@@ -1,4 +1,4 @@
-- [Scanner quirks](scanner_quirks.md) — team scan usage, semgrep parity, CI bidi step (vendored rule, --disable-nosem, git grep), lint gaps, shell guard
+- [Scanner quirks](scanner_quirks.md) — team scan, semgrep parity, bidi step, zizmor self-repository ($/) vs actionlint, runner tool versions, lint gaps
 - [Asset schema checker](asset_schema_checker.md) — tests/assets checker; walk residuals (Low); rule 8 guards shipped sounds; F6h loose toContain (origin vs original)
 - [Timer controller review](timer_controller_review.md) — F9/F9b/F12 closed; F9c lateRing view-only; F18b render note closed 668ef50; stored-ringing age gap
 - [Open security notes](open_security_notes.md) — accepted risks from F0: eslint plugin overrides (not yet user-accepted), dev-only licences
@@ -18,3 +18,4 @@
 - [F21 E2E review](f21_e2e_review.md) — 9862e5c, 4da3384, 365adb2 PASS WITH NOTES; import-ban residuals (dynamic/helper), networkidle no-op
 - [D2 build-output gate review](d2_build_output_gate_review.md) — a200dc3 PASS (SVG + index.html allowlists); earlier Medium/Lows closed; U+1680 name Info
 - [Lint .mjs extension review](lint_mjs_extension_review.md) — 1fa5fa3 PASS WITH NOTES; .mts/.cts/.cjs Low closed at 558e0bc (PASS); config-diff harness
+- [D7 Pages deploy review](d7_pages_deploy_review.md) — 9bdc671 PASS WITH NOTES; check-base tr fail-open (Low), set Pages source before first push
