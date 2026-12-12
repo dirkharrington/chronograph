@@ -314,7 +314,6 @@ describe('e2e specs import the guarded test from ./fixtures (F21)', () => {
   it.each([
     "import { createRequire } from 'node:module';\nvoid createRequire(import.meta.url)('@playwright/test');\n",
     "import { createRequire } from 'node:module';\nvoid createRequire(import.meta.url)(`playwright/test`);\n",
-    "import module from 'node:module';\nvoid module.createRequire(import.meta.url)('playwright/lib/x');\n",
     "declare const require: (id: string) => unknown;\nvoid require('@playwright/test');\n",
   ])('reports require: %s', async (code) => {
     expect(await syntaxBans(code, SPEC)).toEqual([expect.stringMatching(/require of Playwright/)]);
@@ -328,9 +327,37 @@ describe('e2e specs import the guarded test from ./fixtures (F21)', () => {
     expect(await syntaxBans(code, SPEC)).toEqual([]);
   });
   it('still applies the earlier syntax bans in e2e', async () => {
-    expect(await syntaxBans('document.write(x);\n', SPEC)).toEqual([
-      expect.stringMatching(/document\.write/),
+    expect(await syntaxBans("el.setAttribute('onclick', x);\n", SPEC)).toEqual([
+      expect.stringMatching(SET_ATTR),
     ]);
+  });
+  it.each([
+    "import { createRequire } from 'node:module';\nvoid createRequire;\n",
+    "import { createRequire as cr } from 'module';\nvoid cr;\n",
+    "import * as m from 'node:module';\nvoid m;\n",
+    "import m from 'node:module';\nvoid m;\n",
+    "export { createRequire } from 'node:module';\n",
+  ])('bans importing createRequire: %s', async (code) => {
+    expect(await restricted(code, SPEC)).toHaveLength(1);
+  });
+  it.each([
+    "import * as m from 'node:module';\nvoid m.createRequire;\n",
+    "const m = process.getBuiltinModule('module');\nvoid m;\n",
+    "const m = process['getBuiltinModule']('module');\nvoid m;\n",
+    'const { createRequire } = { createRequire: 1 };\nvoid createRequire;\n',
+  ])('bans the require factory names: %s', async (code) => {
+    expect(
+      (await syntaxBans(code, SPEC)).some((m) => /createRequire and getBuiltinModule/.test(m)),
+    ).toBe(true);
+  });
+  it('applies the e2e bans to every source extension but not fixtures.ts', async () => {
+    for (const ext of ['ts', 'tsx', 'mts', 'cts', 'js', 'mjs', 'cjs']) {
+      const config = (await eslint.calculateConfigForFile(`e2e/helper.${ext}`)) as unknown as {
+        rules: Record<string, unknown[]>;
+      };
+      expect(JSON.stringify(config.rules['no-restricted-imports'])).toContain('@playwright/test');
+      expect(JSON.stringify(config.rules['no-restricted-syntax'])).toContain('ImportExpression');
+    }
   });
   it('allows fixtures.ts to import dynamically', async () => {
     expect(
