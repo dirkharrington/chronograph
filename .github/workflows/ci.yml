@@ -1,21 +1,26 @@
 # D1 (docs/architecture/chronograph.md section 11): lint, typecheck, 100% coverage gate, build and
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
+# D7: tests for the deploy's base guard (check-base.sh) and the permission shape of pages.yml.
 # Security scanners live in team-gates.yml.
 #
 # Every action is pinned to a full commit SHA; the trailing comment is the release tag it was
-# resolved from (git ls-remote and gh api, 2026-12-10). Dependabot (D3) keeps them current.
+# resolved from (git ls-remote and gh api, 2026-12-10). Dependabot (D3) is not on main yet; until it
+# lands, bump pins by hand and re-resolve each SHA from its tag.
 name: ci
 
+# On main this runs only as part of pages.yml (D7), which deploys after it passes; pull requests run it
+# directly.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A literal name: in a called workflow github.workflow is the caller's name, so ci and team-gates would
+  # share one group under pages.yml and cancel each other (D7).
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -63,6 +68,29 @@ jobs:
 
       - name: Build-output gate (CSP and referrer meta, base, links, SVG, source maps, precache budget)
         run: node .github/scripts/check-dist.mjs dist
+
+      # D7: the pre-build base guard pages.yml runs before every deploy (design 6.1, contract 1.9.1).
+      # shellcheck and mikefarah yq v4 ship on the ubuntu-latest runner image.
+      - name: Base guard (shellcheck and exit-code tests for check-base.sh)
+        run: |
+          shellcheck .github/scripts/check-base.sh .github/scripts/check-base.test.sh
+          bash .github/scripts/check-base.test.sh
+
+      # D7: pages.yml grants nothing at workflow level, and pages/id-token appear only on the deploy job.
+      - name: Pages workflow permissions (pages and id-token only on the deploy job)
+        shell: bash
+        run: |
+          set -euo pipefail
+          wf=.github/workflows/pages.yml
+          top="$(yq -o=json -I=0 '.permissions' "$wf")"
+          maps="$(yq '[.. | select(tag == "!!map" and (has("pages") or has("id-token")))] | length' "$wf")"
+          deploy="$(yq -o=json -I=0 '.jobs.deploy.permissions' "$wf")"
+          echo "workflow permissions: $top; maps with pages or id-token: $maps; deploy: $deploy"
+          if [ "$top" != "{}" ] || [ "$maps" != "1" ] \
+            || [ "$deploy" != '{"pages":"write","id-token":"write"}' ]; then
+            echo "::error::pages.yml permissions must be {} at workflow level and exactly pages: write, id-token: write on deploy."
+            exit 1
+          fi
 
       - name: Install Playwright Chromium
         run: npx --no-install playwright install --with-deps chromium
