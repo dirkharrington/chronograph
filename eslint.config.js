@@ -149,11 +149,11 @@ export default tseslint.config(
         'error',
         {
           paths: [
-            {
-              name: '@playwright/test',
-              importNames: ['test'],
+            ...['@playwright/test', 'playwright/test'].map((name) => ({
+              name,
+              importNames: ['test', 'default'],
               message: "Import test from './fixtures': it fails the test on a CSP violation.",
-            },
+            })),
           ],
         },
       ],
