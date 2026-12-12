@@ -46,6 +46,39 @@ const restrictedSyntax = [
     ),
   ),
 ];
+// Ways to reach Playwright without a static import: import(), require() and createRequire(...)(). The source may be
+// a string literal or a template literal.
+const playwrightSource = '/^(@playwright\\/test|playwright)(\\/|$)/';
+const sourceMatches = (path) => [
+  `[${path}.value=${playwrightSource}]`,
+  `[${path}.type='TemplateLiteral'][${path}.quasis.0.value.raw=${playwrightSource}]`,
+];
+// createRequire and process.getBuiltinModule('module') can be aliased, so the names themselves are banned.
+const requireFactorySelectors = [
+  'MemberExpression[computed=false][property.name=/^(createRequire|getBuiltinModule)$/]',
+  'MemberExpression[computed=true][property.value=/^(createRequire|getBuiltinModule)$/]',
+  'Property[key.name=/^(createRequire|getBuiltinModule)$/]',
+].map((selector) => ({
+  selector,
+  message: 'createRequire and getBuiltinModule can load Playwright without the guard.',
+}));
+const playwrightSourceSelectors = [
+  ...requireFactorySelectors,
+  ...sourceMatches('source').map((match) => ({
+    selector: `ImportExpression${match}`,
+    message: "Dynamic import of Playwright skips the guard: import test from './fixtures'.",
+  })),
+  ...sourceMatches('arguments.0').flatMap((match) =>
+    [
+      "[callee.type='CallExpression'][callee.callee.name='createRequire']",
+      "[callee.type='CallExpression'][callee.callee.property.name='createRequire']",
+      "[callee.name='require']",
+    ].map((callee) => ({
+      selector: `CallExpression${callee}${match}`,
+      message: "require of Playwright skips the guard: import test from './fixtures'.",
+    })),
+  ),
+];
 const ajvPattern = {
   group: ['ajv', 'ajv/*'],
   message: 'ajv compiles schemas with new Function; do not import it in production code.',
@@ -142,8 +175,11 @@ export default tseslint.config(
     },
   },
   {
-    // E2E specs must use the `test` from ./fixtures, which carries the CSP-violation guard.
-    files: ['e2e/**/*.spec.ts'], // e2e/fixtures.ts is outside the glob: it builds `test` from Playwright's
+    // Everything under e2e/ except fixtures.ts must get `test` from ./fixtures, which carries the CSP-violation
+    // guard. The block covers helpers too (a re-export from e2e/helper.ts would hand a spec the raw test), and
+    // bans the routes around a static import: dynamic import(), require and createRequire(...)().
+    files: ['e2e/**/*.{ts,tsx,mts,cts,js,mjs,cjs}'],
+    ignores: ['e2e/fixtures.ts'], // fixtures.ts builds `test` from Playwright's
     rules: {
       'no-restricted-imports': [
         'error',
@@ -154,9 +190,23 @@ export default tseslint.config(
               importNames: ['test', 'default'],
               message: "Import test from './fixtures': it fails the test on a CSP violation.",
             })),
+            ...['module', 'node:module'].map((name) => ({
+              name,
+              importNames: ['createRequire', 'default'],
+              message:
+                'createRequire can load Playwright without the guard: import test from ./fixtures.',
+            })),
+          ],
+          patterns: [
+            {
+              group: ['playwright/lib/*', 'playwright/lib/**', '@playwright/test/lib/*'],
+              message:
+                "Playwright internals expose an unguarded test: import test from './fixtures'.",
+            },
           ],
         },
       ],
+      'no-restricted-syntax': ['error', ...restrictedSyntax, ...playwrightSourceSelectors],
     },
   },
   {

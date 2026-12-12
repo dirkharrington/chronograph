@@ -12,16 +12,16 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx,mts,cts}', 'tests/**/*.test.{ts,tsx,mts,cts}'],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx,mts,cts}'],
       exclude: [
         'src/main.tsx', // entry/bootstrap: mounts React into #root, no logic
-        'src/**/*.d.ts', // type-only declarations
+        'src/**/*.d.{ts,mts,cts}', // type-only declarations
         'src/platform/types.ts', // type-only
         'src/test/**', // test helpers
-        'src/**/*.test.{ts,tsx}', // the tests themselves
+        'src/**/*.test.{ts,tsx,mts,cts}', // the tests themselves
       ],
       reporter: ['text', 'html'],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
