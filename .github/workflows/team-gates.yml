@@ -15,16 +15,19 @@
 # - trivy: image digest for aquasec/trivy:0.77.0, identical on Docker Hub and ghcr.io/aquasecurity/trivy.
 name: team-gates
 
+# On main this runs only as part of pages.yml (D7), which deploys after it passes; pull requests run it
+# directly.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A literal name: in a called workflow github.workflow is the caller's name, so ci and team-gates would
+  # share one group under pages.yml and cancel each other (D7).
+  group: team-gates-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
