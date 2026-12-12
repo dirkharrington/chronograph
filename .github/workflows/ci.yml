@@ -91,13 +91,15 @@ jobs:
 
       # D7: the pre-build base guard pages.yml runs before every deploy (design 6.1, contract 1.9.1).
       # shellcheck and mikefarah yq v4 ship on the ubuntu-latest runner image.
-      - name: Base guard (shellcheck and exit-code tests for check-base.sh)
+      # check-pages.sh (D7b) runs only in pages.yml's verify job, against the live site; here it is only linted.
+      - name: Base guard and live-site check (shellcheck; exit-code tests for check-base.sh)
         run: |
-          shellcheck .github/scripts/check-base.sh .github/scripts/check-base.test.sh
+          shellcheck .github/scripts/check-base.sh .github/scripts/check-base.test.sh .github/scripts/check-pages.sh
           bash .github/scripts/check-base.test.sh
 
       # D7: pages.yml grants nothing at workflow level, and pages/id-token appear only on the deploy job.
-      - name: Pages workflow permissions (pages and id-token only on the deploy job)
+      # D7b: the verify job holds no permissions.
+      - name: Pages workflow permissions (pages and id-token only on the deploy job, none on verify)
         shell: bash
         run: |
           set -euo pipefail
@@ -105,10 +107,11 @@ jobs:
           top="$(yq -o=json -I=0 '.permissions' "$wf")"
           maps="$(yq '[.. | select(tag == "!!map" and (has("pages") or has("id-token")))] | length' "$wf")"
           deploy="$(yq -o=json -I=0 '.jobs.deploy.permissions' "$wf")"
-          echo "workflow permissions: $top; maps with pages or id-token: $maps; deploy: $deploy"
+          verify="$(yq -o=json -I=0 '.jobs.verify.permissions' "$wf")"
+          echo "workflow permissions: $top; maps with pages or id-token: $maps; deploy: $deploy; verify: $verify"
           if [ "$top" != "{}" ] || [ "$maps" != "1" ] \
-            || [ "$deploy" != '{"pages":"write","id-token":"write"}' ]; then
-            echo "::error::pages.yml permissions must be {} at workflow level and exactly pages: write, id-token: write on deploy."
+            || [ "$deploy" != '{"pages":"write","id-token":"write"}' ] || [ "$verify" != "{}" ]; then
+            echo "::error::pages.yml permissions: {} at workflow level and on verify, pages/id-token write only on deploy."
             exit 1
           fi
 
