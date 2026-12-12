@@ -158,6 +158,20 @@ function readTag(html, start) {
   }
 }
 
+/** Index of the first `</name` (any case) at or after `from` that is followed by whitespace, '/' or '>'; -1 if none. */
+function endTagIndex(html, name, from) {
+  for (let k = html.indexOf('</', from); k >= 0; k = html.indexOf('</', k + 2)) {
+    const after = html[k + 2 + name.length] ?? '';
+    if (
+      html.slice(k + 2, k + 2 + name.length).toLowerCase() === name &&
+      (isSpace(after) || after === '/' || after === '>')
+    ) {
+      return k;
+    }
+  }
+  return -1;
+}
+
 /** Start tags in document order, with lower-cased names and attributes (first occurrence wins, values decoded). */
 function startTags(html) {
   const tags = [];
@@ -196,18 +210,13 @@ function startTags(html) {
       tags.push({ name: tag.name, attrs: tag.attrs });
       i = tag.end;
       if (RAW_TEXT.has(tag.name)) {
-        const close = new RegExp(`</${tag.name}[\\t\\n\\f\\r />]`, 'gi');
-        close.lastIndex = i;
-        const m = close.exec(html);
-        if (m === null)
+        const close = endTagIndex(html, tag.name, i);
+        if (close < 0)
           throw new Error(`unclosed <${tag.name}>: the rest of the page would be its text`);
-        if (
-          (tag.name === 'script' || tag.name === 'style') &&
-          html.slice(i, m.index).trim() !== ''
-        ) {
+        if ((tag.name === 'script' || tag.name === 'style') && html.slice(i, close).trim() !== '') {
           throw new Error(`inline <${tag.name}> content`);
         }
-        i = m.index;
+        i = close;
       }
     } else {
       i += 1; // a '<' that is text
