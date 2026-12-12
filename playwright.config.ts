@@ -5,11 +5,19 @@ const base = resolveBase(process.env);
 
 export default defineConfig({
   testDir: './e2e',
+  // Only *.spec.ts files are specs, so the lint rule on e2e/**/*.spec.ts covers every one that runs.
+  testMatch: '**/*.spec.ts',
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 2 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
-  use: { baseURL: `http://localhost:4173${base}`, trace: 'on-first-retry' },
+  use: {
+    baseURL: `http://localhost:4173${base}`,
+    trace: 'on-first-retry',
+    // Fixed zone and locale so "Ended at HH:MM" and titles are the same on every machine.
+    timezoneId: 'UTC',
+    locale: 'en-GB',
+  },
   webServer: {
     command: 'npm run build && npm run preview -- --strictPort',
     url: `http://localhost:4173${base}`,

@@ -247,3 +247,68 @@ describe('no-eval covers every source extension', () => {
     expect(await ruleIds('eval("1");\n', `src/x.${ext}`)).toContain('no-eval');
   });
 });
+
+describe('e2e specs import the guarded test from ./fixtures (F21)', () => {
+  // A virtual spec path is not in the TS project, so type-aware parsing would fail: the resolved config is checked
+  // for e2e/x.spec.ts, and the code is linted under real files (an existing spec, and e2e/fixtures.ts).
+  const SPEC = 'e2e/shell.spec.ts';
+  const restricted = async (code: string, filePath: string): Promise<string[]> => {
+    const [result] = await eslint.lintText(code, { filePath });
+    return (result?.messages ?? [])
+      .filter((m) => m.ruleId === 'no-restricted-imports')
+      .map((m) => m.message);
+  };
+
+  it('applies the import ban to e2e/x.spec.ts and not to e2e/fixtures.ts', async () => {
+    const rule = async (file: string) =>
+      (
+        (await eslint.calculateConfigForFile(file)) as unknown as {
+          rules: Record<string, unknown[]>;
+        }
+      ).rules['no-restricted-imports'];
+    expect(JSON.stringify(await rule('e2e/x.spec.ts'))).toContain('@playwright/test');
+    expect(await rule('e2e/fixtures.ts')).toBeUndefined();
+  });
+  it('reports test and an aliased test from @playwright/test', async () => {
+    const plain = await restricted("import { test } from '@playwright/test';\nvoid test;\n", SPEC);
+    expect(plain).toHaveLength(1);
+    expect(plain[0]).toMatch(/Import test from '\.\/fixtures'/);
+    expect(
+      await restricted("import { test as base } from '@playwright/test';\nvoid base;\n", SPEC),
+    ).toHaveLength(1);
+  });
+  it('reports the default import and the playwright/test subpath', async () => {
+    expect(
+      await restricted("import test from '@playwright/test';\nvoid test;\n", SPEC),
+    ).toHaveLength(1);
+    expect(
+      await restricted("import { test } from 'playwright/test';\nvoid test;\n", SPEC),
+    ).toHaveLength(1);
+    expect(
+      await restricted("import test from 'playwright/test';\nvoid test;\n", SPEC),
+    ).toHaveLength(1);
+    expect(
+      await restricted("import * as pw from '@playwright/test';\nvoid pw;\n", SPEC),
+    ).toHaveLength(1);
+  });
+  it('allows ./fixtures, type-only and expect imports', async () => {
+    expect(await restricted("import { test } from './fixtures';\nvoid test;\n", SPEC)).toEqual([]);
+    expect(
+      await restricted(
+        "import type { Page } from '@playwright/test';\nexport type P = Page;\n",
+        SPEC,
+      ),
+    ).toEqual([]);
+    expect(
+      await restricted("import { expect } from '@playwright/test';\nvoid expect;\n", SPEC),
+    ).toEqual([]);
+  });
+  it('allows fixtures.ts itself to import test', async () => {
+    expect(
+      await restricted(
+        "import { test as base } from '@playwright/test';\nvoid base;\n",
+        'e2e/fixtures.ts',
+      ),
+    ).toEqual([]);
+  });
+});
