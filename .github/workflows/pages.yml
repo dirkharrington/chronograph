@@ -24,9 +24,10 @@ on:
 
 permissions: {}
 
-# One deploy at a time, never cancelled half way: a newer run waits, and a newer pending run replaces an older one.
+# One run per ref, never cancelled half way: a newer run on the same ref waits, and a newer pending run replaces an
+# older one. A manual run on another branch doesn't queue behind main; the deploy job has its own group below.
 concurrency:
-  group: pages-deploy
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -95,6 +96,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # One Pages deployment at a time across all refs, never cancelled half way.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     permissions:
       pages: write # create the Pages deployment
       id-token: write # OIDC token that proves the deployment comes from this workflow and ref

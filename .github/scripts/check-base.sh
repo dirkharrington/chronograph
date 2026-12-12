@@ -43,7 +43,16 @@ fi
 # tr, not ${var,,}: macOS ships bash 3.2. The C locale keeps the mapping ASCII-only.
 lower() { printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'; }
 
-if [ "$(lower "$name")" = "$(lower "$owner").github.io" ]; then
+# Lower-case into variables first: a command substitution inside `[ ]` doesn't trip set -e, so a missing or failing
+# tr would compare empty strings and fail open. Both inputs passed the regexes above, so an empty result is a failure.
+lower_name="" lower_owner=""
+if ! lower_name="$(lower "$name")" || ! lower_owner="$(lower "$owner")" \
+  || [ -z "$lower_name" ] || [ -z "$lower_owner" ]; then
+  echo "::error title=check-base::CHRONOGRAPH_BASE is / but the repository name couldn't be lower-cased (tr failed), so the user-site rule can't be checked (design 6.1)."
+  exit 1
+fi
+
+if [ "$lower_name" = "$lower_owner.github.io" ]; then
   echo "::error title=check-base::CHRONOGRAPH_BASE is / on the account's user site (<owner>.github.io). Its service worker would take over every other Pages site of the account. Use /<repo>/ or a custom domain on this repository (design 6.1, contract 1.9.1)."
   exit 1
 fi

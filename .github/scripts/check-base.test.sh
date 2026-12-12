@@ -65,6 +65,22 @@ expect 1 "base /, repository name with a slash" \
 expect 1 "base /, owner with a character GitHub doesn't allow" \
   GITHUB_REPOSITORY_OWNER='Me*' CHRONOGRAPH_BASE=/ GITHUB_REPOSITORY='Me*/chronograph'
 
+# Fail closed without tr: only bash itself is reachable (absolute path, PATH points nowhere). Both the user site and
+# a project repository must be refused with the guard's own error, never the pass line.
+bash_bin="$(command -v bash)"
+for repo in Me/me.github.io Me/chronograph; do
+  total=$((total + 1))
+  got=0
+  out="$(env -i PATH=/nonexistent GITHUB_REPOSITORY_OWNER=Me CHRONOGRAPH_BASE=/ GITHUB_REPOSITORY="$repo" \
+    "$bash_bin" "$script" 2>&1)" || got=$?
+  if [ "$got" -eq 1 ] && [[ "$out" == *'::error title=check-base::'* ]] && [[ "$out" != *'check-base: base '* ]]; then
+    echo "ok   base / with no tr on PATH, $repo (exit $got)"
+  else
+    echo "FAIL base / with no tr on PATH, $repo: want exit 1 and no pass line, got $got"
+    failures=$((failures + 1))
+  fi
+done
+
 # The guard echoes no environment value: a hostile value must not reach the output.
 total=$((total + 1))
 output="$(env -i PATH="$PATH" GITHUB_REPOSITORY_OWNER=Me CHRONOGRAPH_BASE=/ \
