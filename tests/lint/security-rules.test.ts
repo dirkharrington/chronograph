@@ -232,3 +232,18 @@ describe('.mjs scripts under .github/scripts (D2)', () => {
     expect(config.languageOptions.globals).toHaveProperty('process');
   });
 });
+
+describe('no-eval covers every source extension', () => {
+  const EXTS = ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts'] as const;
+  // Type-aware files must exist in the TS project to be parsed, so a virtual src/x.ts reports a fatal parse
+  // error. The resolved config is checked for those; the plain-JS family is also linted for real.
+  it.each(EXTS)('applies no-eval as an error to src/x.%s', async (ext) => {
+    const config = (await eslint.calculateConfigForFile(`src/x.${ext}`)) as unknown as {
+      rules: Record<string, unknown[]>;
+    };
+    expect(config.rules['no-eval']?.[0]).toBe(2);
+  });
+  it.each(['js', 'jsx', 'mjs', 'cjs'])('reports eval in src/x.%s', async (ext) => {
+    expect(await ruleIds('eval("1");\n', `src/x.${ext}`)).toContain('no-eval');
+  });
+});
