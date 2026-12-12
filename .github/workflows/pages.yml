@@ -2,9 +2,10 @@
 # GitHub Pages (source "GitHub Actions"), only after CI and the team security gate pass on the same commit.
 #
 # Order: ci and gates (reusable workflows, same commit) -> build (base guard, build, D2 dist gate, Pages artifact)
-# -> deploy (deploy-pages in the github-pages environment). ci.yml and team-gates.yml no longer run on push to main
-# themselves; this workflow runs them there. workflow_run is not used (zizmor dangerous-triggers: it runs with the
-# default branch's workflow and secrets against another run's output).
+# -> deploy (deploy-pages in the github-pages environment) -> verify (D7b: check-pages.sh on the live site).
+# ci.yml and team-gates.yml no longer run on push to main themselves; this workflow runs them there. workflow_run is
+# not used (zizmor dangerous-triggers: it runs with the default branch's workflow and secrets against another run's
+# output).
 #
 # Repository settings this relies on (see the D7 handoff):
 # - Settings > Pages > Source: "GitHub Actions".
@@ -112,3 +113,34 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # D7b (design 8.1 and section 11; T8, T9, T13, T16): check the live site after every deploy on main.
+  #
+  # No checkout and no token. The script is fetched from raw.githubusercontent.com at this run's commit (GITHUB_SHA,
+  # immutable and content-addressed, the same bytes ci.yml shellchecked in this run). Chosen over:
+  # - actions/checkout (sparse, persist-credentials: false): needs contents: read for its token, and this job holds
+  #   no permissions at all;
+  # - an artifact handed over from the build job: two more pinned actions (upload-artifact, download-artifact) for
+  #   one file.
+  # The fetch needs the repository to be public (it is, Q14). If it goes private the fetch fails and the job goes red
+  # (fail closed); switch to the sparse checkout then and grant contents: read on this job.
+  verify:
+    name: Verify the live site
+    needs: deploy
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      # GITHUB_REPOSITORY and GITHUB_SHA are the runner's own variables; nothing is interpolated into the script.
+      - name: Fetch check-pages.sh at this commit (no checkout, no token)
+        run: >-
+          curl -q --proto '=https' --tlsv1.2 -fsS --connect-timeout 10 --max-time 60 --retry 3 --retry-delay 5
+          -o "$RUNNER_TEMP/check-pages.sh"
+          "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/.github/scripts/check-pages.sh"
+
+      # (a)-(g) of design section 11 D7b; exits 1 if any assertion fails. The URL reaches the script through env only.
+      - name: Check the live site (index, CSP and referrer meta, manifest, sw.js, http 301, asset types)
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: sh "$RUNNER_TEMP/check-pages.sh" "$PAGE_URL"
