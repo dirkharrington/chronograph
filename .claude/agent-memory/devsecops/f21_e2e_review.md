@@ -1,6 +1,6 @@
 ---
 name: f21-e2e-review
-description: F21 E2E suite 9862e5c PASS WITH NOTES (2026-12-11); setContent framer makes SW checks vacuous (not a secure context), CSP guard probe results, open Lows
+description: F21 E2E suite 9862e5c then 4da3384 PASS WITH NOTES (2026-12-11); setContent Medium closed by same-origin host, guard probes, import-ban bypass Low
 metadata:
   type: project
 ---
@@ -17,6 +17,12 @@ Probe results (Playwright 1.65.2 library run from the scratchpad with a node htt
 - Offline sound-preview check is a denylist (fetch/xhr/media plus audio extensions) on page only, checked right after the click; misses script/other/ping. Low; CSP connect-src 'self' plus the guard bound the impact.
 - Seeds match storage.schema 1.9.0 ActiveTimerV1/RunningState; drift fails loudly (expected state never appears).
 - clock.resume() before axe runs after the state assertions; it only lets the axe snapshot drift (Info; setFixedTime is an option). reducedMotion: only the decorative .ring pulse and the photo fade-in go unaudited; no photo background is axe-audited (contrast over images is "incomplete", not violations).
+
+Re-review 4da3384 (2026-12-11): PASS WITH NOTES; the Medium and all three Lows are closed. Probe harness: /private/tmp/claude-502/s/605663917683/scratchpad/f21rr/ (probe.cjs, probe2.cjs, lintprobe.mjs). It copies the worktree to the scratchpad with node_modules symlinked, builds dist-guard and dist-noguard (isFramed patched to `return false && ...`) with `npx vite build --outDir`, serves them under /chronograph/ with a node server and drives the worktree's playwright library.
+- Same-origin host, guard removed: 1 registration, 4 sw/workbox requests, 1 worker. With the guard: 0/0/0, and isSecureContext and the SW API are both true. So the framed checks are real now.
+- The context-level guard reports: top page after window+document capture swallowers; an about:blank child where the page added a swallower first (the init script still runs first); srcdoc; a same-origin URL popup; an about:blank popup (3/3 runs); a blocked blob worker. With no binding the event goes to __cspMisses, which page script can't redefine. Not covered: violations inside a worker global (the app has none); misses in pages already closed at teardown.
+- New Low: the import ban misses `import test from '@playwright/test'` (the default export is test), `import { test } from 'playwright/test'`, and e2e `*.test.ts`, `.spec.mts` and `.spec.js` files. Playwright's default testMatch runs those, but the lint glob doesn't cover them. Fix: importNames ['test','default'], ban the playwright/test path too, set testMatch to *.spec.ts. Namespace imports and `export {test} from` ARE caught.
+- __host.html and __probe.html exist only as page.route handlers in framed.spec. Neither name appears in src, public or either dist build.
 
 **Why:** F21 is the evidence for the T8/ASVS 14.4.7 frame guard and the design-10 CSP gate. Later reviews will rely on it.
 **How to apply:** at re-review, check the framer is a secure context and the shell spec uses fixtures. Main moved to 7e3beae (lint config changes), so rerun lint on the merge result. Related: [[frame-guard-review]], [[f20-pwa-csp-review]].
