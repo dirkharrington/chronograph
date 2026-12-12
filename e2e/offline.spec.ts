@@ -47,21 +47,25 @@ test('installs the service worker at the base scope and the app reloads offline'
   );
   expect(status).toBe(200);
 
-  // A sound preview plays from the synth: no network request at all.
-  const requests: string[] = [];
-  // Thumbnails in the dialog are lazy images served by the SW; a sound would be a fetch, XHR or media request.
-  page.on('request', (request) => {
-    if (
-      ['fetch', 'xhr', 'media'].includes(request.resourceType()) ||
-      /\.(mp3|ogg|wav)$/.test(request.url())
-    ) {
-      requests.push(request.url());
-    }
+  // A sound preview plays from the synth. Allowlist: the only requests the page may make are same-origin images under
+  // the base (the lazy thumbnails in the dialog, served by the SW). Anything else, a fetch, XHR, media or another
+  // origin, is a violation. Counted at context level so no frame or worker is missed.
+  const base = baseURL ?? '';
+  const unexpected: string[] = [];
+  context.on('request', (request) => {
+    const allowed = request.resourceType() === 'image' && request.url().startsWith(base);
+    if (!allowed) unexpected.push(`${request.resourceType()} ${request.url()}`);
   });
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Preview Chime' }).click();
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
-  expect(requests).toEqual([]);
+  // Settled: every image in the dialog has finished loading (no timed wait).
+  await expect
+    .poll(() =>
+      page.evaluate<boolean>('Array.from(document.images).every((image) => image.complete)'),
+    )
+    .toBe(true);
+  expect(unexpected).toEqual([]);
 
   // Timers still work offline.
   await page.keyboard.press('Escape');

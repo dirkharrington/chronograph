@@ -13,26 +13,42 @@ interface CspViolation {
 }
 
 /**
- * `test` with an automatic CSP guard: every frame of the page reports `securitypolicyviolation` events through a
- * binding, and the test fails afterwards if there was any (design section 10).
+ * `test` with an automatic CSP guard. The init script runs in every frame and popup of the context before page
+ * script, and listens on `window` in the capture phase, so a page listener that calls `stopImmediatePropagation()`
+ * cannot hide an event from it. It keeps its own reference to the binding. If the binding is missing the event is
+ * parked in `window.__cspMisses` and the teardown fails the test on it (a miss is recorded, never dropped).
  */
 export const test = base.extend<{ csp: CspViolation[] }>({
   csp: [
-    async ({ page }, use) => {
+    async ({ context }, use) => {
       const violations: CspViolation[] = [];
-      await page.exposeBinding('__reportCsp', (_source, violation: CspViolation) => {
+      await context.exposeBinding('__reportCsp', (_source, violation: CspViolation) => {
         violations.push(violation);
       });
       // A string, not a function: e2e is compiled without the DOM lib (tsconfig.node.json).
-      await page.addInitScript({
-        content: `document.addEventListener('securitypolicyviolation', (event) => {
-          if (typeof window.__reportCsp === 'function') {
-            window.__reportCsp({ directive: event.effectiveDirective, blocked: event.blockedURI, source: event.sourceFile });
-          }
-        });`,
+      await context.addInitScript({
+        content: `(() => {
+          const report = window.__reportCsp;
+          const misses = [];
+          Object.defineProperty(window, '__cspMisses', { get: () => misses.slice() });
+          window.addEventListener('securitypolicyviolation', (event) => {
+            const detail = { directive: event.effectiveDirective, blocked: event.blockedURI, source: event.sourceFile };
+            if (typeof report === 'function') report(detail); else misses.push(detail);
+          }, true);
+        })();`,
       });
       await use(violations);
-      expect(violations, 'securitypolicyviolation events').toEqual([]);
+      const misses: CspViolation[] = [];
+      for (const page of context.pages()) {
+        for (const frame of page.frames()) {
+          try {
+            misses.push(...(await frame.evaluate<CspViolation[]>('window.__cspMisses || []')));
+          } catch {
+            // A frame that is gone or has no script context has nothing to report.
+          }
+        }
+      }
+      expect([...violations, ...misses], 'securitypolicyviolation events').toEqual([]);
     },
     { auto: true },
   ],

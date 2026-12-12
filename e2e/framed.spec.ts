@@ -1,22 +1,41 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
-function frameHtml(baseURL: string, sandbox: boolean): string {
+const HOST = '__host.html';
+const PROBE = '__probe.html';
+
+/**
+ * The host page is served from the app's own origin (a secure context, unlike `page.setContent`, which leaves the top
+ * page at an opaque about:blank where `navigator.serviceWorker` is undefined and a missing registration proves nothing).
+ */
+async function serveHost(
+  page: Page,
+  baseURL: string,
+  frameSrc: string,
+  sandbox: boolean,
+): Promise<void> {
   const attr = sandbox ? ' sandbox="allow-scripts"' : '';
-  return `<!doctype html><title>host</title><iframe title="framed"${attr} src="${baseURL}" width="800" height="600"></iframe>`;
+  const html = `<!doctype html><title>host</title><iframe title="framed"${attr} src="${frameSrc}" width="800" height="600"></iframe>`;
+  await page.route(`${baseURL}${HOST}`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: html }),
+  );
 }
 
-/** Once the frame has settled (network idle), nothing asked for a service worker script and none is running. */
-async function expectNoServiceWorker(
-  page: Page,
-  swRequests: readonly string[],
-  context: BrowserContext,
-) {
-  const frames = page.frames().filter((f) => f !== page.mainFrame());
-  expect(frames).toHaveLength(1);
-  await frames[0]?.waitForLoadState('networkidle');
-  expect(swRequests).toEqual([]);
-  expect(context.serviceWorkers()).toEqual([]);
+function watchServiceWorkerRequests(context: BrowserContext): string[] {
+  const urls: string[] = [];
+  context.on('request', (request) => {
+    if (/sw\.js|workbox/.test(request.url())) urls.push(request.url());
+  });
+  return urls;
+}
+
+/** The single child frame, once it has settled (network idle). */
+async function settledChild(page: Page) {
+  await expect.poll(() => page.frames().length).toBe(2);
+  const child = page.frames().find((f) => f !== page.mainFrame());
+  if (child === undefined) throw new Error('no child frame');
+  await child.waitForLoadState('networkidle');
+  return child;
 }
 
 test.describe('frame guard (design 3.12)', () => {
@@ -26,12 +45,10 @@ test.describe('frame guard (design 3.12)', () => {
     baseURL,
   }) => {
     const url = baseURL ?? '';
-    const swRequests: string[] = [];
-    context.on('request', (request) => {
-      if (/sw\.js|workbox/.test(request.url())) swRequests.push(request.url());
-    });
+    const swRequests = watchServiceWorkerRequests(context);
+    await serveHost(page, url, url, false);
+    await page.goto(`./${HOST}`);
 
-    await page.setContent(frameHtml(url, false));
     const frame = page.frameLocator('iframe[title="framed"]');
     const notice = frame.getByTestId('framed-notice');
     await expect(notice).toBeVisible();
@@ -44,7 +61,42 @@ test.describe('frame guard (design 3.12)', () => {
     await expect(frame.getByRole('form', { name: 'New timer' })).toHaveCount(0);
     await expect(frame.getByRole('textbox')).toHaveCount(0);
 
-    await expectNoServiceWorker(page, swRequests, context);
+    // Positive controls: the frame could have registered a worker (secure context, API present), and did not.
+    const child = await settledChild(page);
+    expect(await child.evaluate<boolean>('isSecureContext')).toBe(true);
+    expect(await child.evaluate<boolean>("'serviceWorker' in navigator")).toBe(true);
+    expect(
+      await child.evaluate<number>(
+        'navigator.serviceWorker.getRegistrations().then((r) => r.length)',
+      ),
+    ).toBe(0);
+    expect(swRequests).toEqual([]);
+    expect(context.serviceWorkers()).toEqual([]);
+  });
+
+  test('the harness does see a service worker registered from a frame (negative control)', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const url = baseURL ?? '';
+    const swRequests = watchServiceWorkerRequests(context);
+    // A framed page with no guard that registers the app's worker: the checks above must be able to catch this.
+    await page.route(`${url}${PROBE}`, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: "<!doctype html><title>probe</title><script>navigator.serviceWorker.register('sw.js');</script>",
+      }),
+    );
+    await serveHost(page, url, `${url}${PROBE}`, false);
+    await page.goto(`./${HOST}`);
+
+    await expect.poll(() => swRequests.length).toBeGreaterThan(0);
+    await expect.poll(() => context.serviceWorkers().length).toBe(1);
+    const child = await settledChild(page);
+    expect(await child.evaluate<string>('navigator.serviceWorker.ready.then((r) => r.scope)')).toBe(
+      url,
+    );
   });
 
   test('a sandboxed frame (opaque origin) still shows the notice once the module requests carry ACAO', async ({
@@ -53,12 +105,10 @@ test.describe('frame guard (design 3.12)', () => {
     baseURL,
   }) => {
     const url = baseURL ?? '';
-    const swRequests: string[] = [];
-    context.on('request', (request) => {
-      if (/sw\.js|workbox/.test(request.url())) swRequests.push(request.url());
-    });
+    const swRequests = watchServiceWorkerRequests(context);
     // Locally `vite preview` sends no CORS header, and a sandboxed frame has an opaque origin, so its module and CSS
     // fetches are cross-origin. GitHub Pages sends `Access-Control-Allow-Origin: *` on every file; emulate that.
+    // Registered first, so the host route below (registered later) wins for the host page.
     await page.route(`${url}**`, async (route) => {
       const response = await route.fetch();
       await route.fulfill({
@@ -66,8 +116,9 @@ test.describe('frame guard (design 3.12)', () => {
         headers: { ...response.headers(), 'access-control-allow-origin': '*' },
       });
     });
+    await serveHost(page, url, url, true);
+    await page.goto(`./${HOST}`);
 
-    await page.setContent(frameHtml(url, true));
     const frame = page.frameLocator('iframe[title="framed"]');
     await expect(frame.getByTestId('framed-notice')).toBeVisible();
     await expect(frame.getByRole('link', { name: 'Open Chronograph' })).toHaveAttribute(
@@ -75,6 +126,9 @@ test.describe('frame guard (design 3.12)', () => {
       url,
     );
     await expect(frame.getByRole('form', { name: 'New timer' })).toHaveCount(0);
-    await expectNoServiceWorker(page, swRequests, context);
+
+    await settledChild(page);
+    expect(swRequests).toEqual([]);
+    expect(context.serviceWorkers()).toEqual([]);
   });
 });
