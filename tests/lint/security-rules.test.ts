@@ -259,7 +259,7 @@ describe('e2e specs import the guarded test from ./fixtures (F21)', () => {
       .map((m) => m.message);
   };
 
-  it('applies the import ban to e2e/x.spec.ts and not to e2e/fixtures.ts', async () => {
+  it('applies the import ban to every e2e .ts file but fixtures.ts', async () => {
     const rule = async (file: string) =>
       (
         (await eslint.calculateConfigForFile(file)) as unknown as {
@@ -267,7 +267,75 @@ describe('e2e specs import the guarded test from ./fixtures (F21)', () => {
         }
       ).rules['no-restricted-imports'];
     expect(JSON.stringify(await rule('e2e/x.spec.ts'))).toContain('@playwright/test');
+    expect(JSON.stringify(await rule('e2e/helper.ts'))).toContain('@playwright/test');
+    expect(JSON.stringify(await rule('e2e/lib/deep/helper.ts'))).toContain('@playwright/test');
     expect(await rule('e2e/fixtures.ts')).toBeUndefined();
+  });
+  it('applies the syntax bans to a non-spec helper and not to fixtures.ts', async () => {
+    const selectors = async (file: string) =>
+      JSON.stringify(
+        (
+          (await eslint.calculateConfigForFile(file)) as unknown as {
+            rules: Record<string, unknown[]>;
+          }
+        ).rules['no-restricted-syntax'],
+      );
+    expect(await selectors('e2e/helper.ts')).toContain('ImportExpression');
+    expect(await selectors('e2e/fixtures.ts')).not.toContain('ImportExpression');
+  });
+  it('reports a re-export of test from a helper-style statement', async () => {
+    expect(await restricted("export { test } from '@playwright/test';\n", SPEC)).toHaveLength(1);
+    expect(
+      await restricted("export { default as test } from 'playwright/test';\n", SPEC),
+    ).toHaveLength(1);
+    expect(await restricted("export * from '@playwright/test';\n", SPEC)).toHaveLength(1);
+  });
+  it('reports playwright/lib paths', async () => {
+    for (const spec of ['playwright/lib/index', 'playwright/lib/common/testType']) {
+      expect(await restricted(`import * as t from '${spec}';\nvoid t;\n`, SPEC)).toHaveLength(1);
+      expect(await restricted(`export * from '${spec}';\n`, SPEC)).toHaveLength(1);
+    }
+  });
+  const syntaxBans = async (code: string, filePath: string): Promise<string[]> => {
+    const [result] = await eslint.lintText(code, { filePath });
+    return (result?.messages ?? [])
+      .filter((m) => m.ruleId === 'no-restricted-syntax')
+      .map((m) => m.message);
+  };
+  it.each([
+    "const m = await import('@playwright/test');\nvoid m;\n",
+    "const m = await import('playwright/test');\nvoid m;\n",
+    "const m = await import('playwright/lib/index');\nvoid m;\n",
+    'const m = await import(`@playwright/test`);\nvoid m;\n',
+    "const m = await import('playwright');\nvoid m;\n",
+  ])('reports dynamic import: %s', async (code) => {
+    expect(await syntaxBans(code, SPEC)).toEqual([expect.stringMatching(/Dynamic import/)]);
+  });
+  it.each([
+    "import { createRequire } from 'node:module';\nvoid createRequire(import.meta.url)('@playwright/test');\n",
+    "import { createRequire } from 'node:module';\nvoid createRequire(import.meta.url)(`playwright/test`);\n",
+    "import module from 'node:module';\nvoid module.createRequire(import.meta.url)('playwright/lib/x');\n",
+    "declare const require: (id: string) => unknown;\nvoid require('@playwright/test');\n",
+  ])('reports require: %s', async (code) => {
+    expect(await syntaxBans(code, SPEC)).toEqual([expect.stringMatching(/require of Playwright/)]);
+  });
+  it.each([
+    "const m = await import('./fixtures');\nvoid m;\n",
+    "const m = await import('playwright-extra');\nvoid m;\n",
+    "const m = await import('@playwright/testing');\nvoid m;\n",
+    "import { createRequire } from 'node:module';\nvoid createRequire(import.meta.url)('node:fs');\n",
+  ])('allows an unrelated dynamic import or require: %s', async (code) => {
+    expect(await syntaxBans(code, SPEC)).toEqual([]);
+  });
+  it('still applies the earlier syntax bans in e2e', async () => {
+    expect(await syntaxBans('document.write(x);\n', SPEC)).toEqual([
+      expect.stringMatching(/document\.write/),
+    ]);
+  });
+  it('allows fixtures.ts to import dynamically', async () => {
+    expect(
+      await syntaxBans("const m = await import('@playwright/test');\nvoid m;\n", 'e2e/fixtures.ts'),
+    ).toEqual([]);
   });
   it('reports test and an aliased test from @playwright/test', async () => {
     const plain = await restricted("import { test } from '@playwright/test';\nvoid test;\n", SPEC);

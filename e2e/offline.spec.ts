@@ -65,8 +65,8 @@ test('installs the service worker at the base scope and the app reloads offline'
       page.evaluate<boolean>('Array.from(document.images).every((image) => image.complete)'),
     )
     .toBe(true);
-  // And no request is still in flight anywhere in the context (frames and workers included).
-  await page.waitForLoadState('networkidle');
+  // The allowlist is checked against the requests seen once the dialog has settled; a request issued after this
+  // point is outside the window. (networkidle is not used: it has already fired and only covers the page.)
   expect(unexpected).toEqual([]);
 
   // Timers still work offline.
