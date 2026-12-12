@@ -40,7 +40,9 @@ this policy contains `unsafe-`, `frame-ancestors`, `report-uri`, `report-to` or 
 
 - `'self'` is the whole origin, `https://<user>.github.io`, not the base path. CSP can't narrow it (T16).
 - A meta CSP doesn't apply to a file opened directly, such as an SVG. check-dist fails on any SVG under `dist/` that
-  holds `<script`, an `on…=` attribute, `javascript:` or `<foreignObject`.
+  holds `<script`, an `on…=` attribute, `javascript:` or `<foreignObject`, and on any SVG that isn't plain UTF-8
+  (a control byte, a non-UTF-8 encoding declaration such as ISO-2022-JP, whose escape bytes can split a tag name), has
+  a `<?` other than a leading XML declaration, or has a DOCTYPE. Only index.html and known asset types may ship.
 - The meta CSP doesn't cover the service worker script, which is Workbox-generated with same-origin imports only (T10).
 - Trusted Types (`require-trusted-types-for 'script'`) is an optional trial (D2) and not part of this policy. Adding it
   changes the policy, so it goes through the architect first.

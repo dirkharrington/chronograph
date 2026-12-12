@@ -1,32 +1,42 @@
 // D2 build-output gate (docs/architecture/chronograph.md section 11; design 6.1, 8 and 8.1; ADR 0005).
 //
 // Checks the built site, not the source, so a plugin or config change that alters what ships is caught:
-//   csp        dist/index.html has exactly one CSP meta, before any element other than meta and title, whose
-//              content equals the policy in docs/security/csp.md; neither holds unsafe-, frame-ancestors,
-//              report-uri, report-to or sandbox (ASVS 14.4.3).
-//   referrer   exactly one referrer meta, content no-referrer, before any element other than meta and title
+//   csp        dist/index.html parses unambiguously (HTML tokenizer rules for comments, raw text and attributes;
+//              a quote in an attribute name, inline script or style content, `<?` or a `<!` other than a leading
+//              doctype or a comment fails) and has exactly one CSP meta, preceded only by html, head, meta and
+//              title, whose content equals the policy in docs/security/csp.md; neither holds unsafe-,
+//              frame-ancestors, report-uri, report-to or sandbox (ASVS 14.4.3).
+//   referrer   exactly one referrer meta, content no-referrer, preceded only by html, head, meta and title
 //              (ASVS 14.4.6).
 //   base       the base is dist/manifest.webmanifest `scope` (a path like /name/ or /), and `id` and
 //              `start_url` equal it (design 6.1).
-//   links      every href and src in dist/index.html without a scheme (root-absolute, scheme-relative or
-//              relative) resolves on the page's origin to a path under the base (design 6.1).
-//   svg        no dist/**/*.svg holds <script, an on...= attribute, javascript: or <foreignObject, raw or after
-//              character references are decoded; DOCTYPE entities, UTF-16 and NUL bytes fail too (a meta CSP
-//              doesn't protect an SVG opened directly; design 8).
-//   sourcemap  no *.map file anywhere in dist (T7, ASVS 14.3.2).
+//   links      every URL in dist/index.html (href, src, xlink:href, poster, action, formaction, object data,
+//              each srcset and imagesrcset candidate, meta refresh) is a path that resolves under the base. An
+//              absolute URL (any scheme, which covers same-origin URLs outside the base) or an undecoded `&`
+//              fails (design 6.1).
+//   svg        every dist/**/*.svg is UTF-8 (no UTF-16 BOM, no control byte other than tab, LF and CR, valid
+//              UTF-8), declares no encoding other than UTF-8, has no `<?` other than a leading XML declaration
+//              and no DOCTYPE, and holds no <script, on...= attribute, javascript: or <foreignObject, raw or after
+//              character references are decoded. .svgz fails (a meta CSP doesn't protect an SVG opened directly;
+//              design 8).
+//   sourcemap  no *.map file, and no sourceMappingURL in any .js or .css file (T7, ASVS 14.3.2).
 //   precache   the unique URLs in the Workbox precache manifest in dist/sw.js total at most 5 MB, 5 000 000
 //              bytes (ADR 0004). URLs are unique by path and query, which is what the service worker fetches.
-//   structure  dist is readable and holds no symlinks (they aren't followed, so they would escape every check).
+//              Exactly one precacheAndRoute([...]) literal and no other precache( call.
+//   structure  dist is readable, holds no symlinks (not followed, so they would escape every check) or special
+//              files, and every file is index.html at the root or has an extension on the allowlist below
+//              (.map and .svgz are left to their own rules). Anything else, such as another .html, .xhtml or
+//              .xml file, ships with no checks, so it fails.
 //
 // Usage, from the repository root:
 //   node .github/scripts/check-dist.mjs [dist-dir]   check a build (default: dist); exit 0 pass, 1 fail
-//   node .github/scripts/check-dist.mjs --self-test  run every fixture in .github/scripts/fixtures: each `good*`
-//                                                    must pass, and each `<rule>--<case>` must fail on <rule> only;
-//                                                    plus a UTF-16-with-BOM SVG generated in a temp dir (a BOM
-//                                                    can't be committed: tests/lint/bidi.test.ts)
+//   node .github/scripts/check-dist.mjs --self-test  every fixture in .github/scripts/fixtures (each `good*` must
+//                                                    pass, each `<rule>--<case>` must fail on <rule> only), then
+//                                                    the RUNTIME_CASES below, written to a temp copy of `good`
+//                                                    because a committed file would trip repo tests or scanners
 //
-// Plain Node, no dependencies. Every output line starts with "check-dist" so nothing read from dist can start a
-// GitHub Actions workflow command; values from dist are printed through JSON.stringify.
+// Plain Node, no dependencies. Every output line starts with "check-dist": values from dist and error messages go
+// through JSON.stringify, and out() replaces any line break, so nothing can start a GitHub Actions workflow command.
 
 import {
   cpSync,
@@ -35,6 +45,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,13 +62,30 @@ const PRECACHE_BUDGET_BYTES = 5_000_000;
 // Same shape as config/base.ts VALID_BASE, kept as an independent copy so the gate doesn't trust the code it checks.
 const VALID_BASE = /^\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*$/;
 const FORBIDDEN_CSP = /unsafe-|frame-ancestors|report-uri|report-to|sandbox/i;
+// What the build may ship besides index.html (ADR 0004 precache glob, minus html; sw.js and workbox-*.js are .js).
+const ALLOWED_EXTENSIONS = /\.(?:js|css|webp|png|svg|woff2|ico|mp3|webmanifest)$/i;
 // Placeholder origin used only to resolve URLs; never fetched.
 const ORIGIN = 'https://check-dist.invalid';
 // Elements allowed before the CSP and referrer metas: a meta CSP only governs what the parser meets after it.
 const HEAD_PREAMBLE = new Set(['html', 'head', 'meta', 'title']);
+// HTML raw-text and escapable raw-text elements: their content is not markup.
+const RAW_TEXT = new Set([
+  'script',
+  'style',
+  'textarea',
+  'title',
+  'xmp',
+  'iframe',
+  'noembed',
+  'noframes',
+]);
+const URL_ATTRIBUTES = ['href', 'src', 'xlink:href', 'poster', 'action', 'formaction'];
+const SRCSET_ATTRIBUTES = ['srcset', 'imagesrcset'];
 
-const out = (line) => process.stdout.write(`check-dist ${line}\n`);
+const out = (line) =>
+  process.stdout.write(`check-dist ${line.replace(/[\r\n\u2028\u2029]/g, ' ')}\n`);
 const show = (value) => JSON.stringify(value);
+const errorText = (e) => show(e instanceof Error ? e.message : String(e));
 
 // ---------- HTML and XML helpers (no parser dependency; fail closed on anything unexpected) ----------
 
@@ -70,42 +98,167 @@ function decodeReferences(text) {
     (match, hex, dec, name) => {
       if (name !== undefined) return XML_ENTITIES[name];
       const code = hex !== undefined ? parseInt(hex, 16) : parseInt(dec, 10);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '�';
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\uFFFD';
     },
   );
 }
 
-/** Start tags in document order, with lower-cased names and attributes (first occurrence wins, values decoded). */
-function startTags(html) {
-  const text = html
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-    // Raw-text elements: keep the start tag (its src matters) and drop the content, which isn't markup.
-    .replace(
-      /(<(script|style|textarea|title)\b(?:[^>"']|"[^"]*"|'[^']*')*>)[\s\S]*?<\/\2\s*>/gi,
-      '$1',
-    );
-  const tags = [];
-  for (const m of text.matchAll(/<([A-Za-z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
-    const attrs = new Map();
-    for (const a of m[2].matchAll(
-      /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g,
-    )) {
-      const name = a[1].toLowerCase();
-      if (!attrs.has(name)) attrs.set(name, decodeReferences(a[2] ?? a[3] ?? a[4] ?? ''));
-    }
-    tags.push({ name: m[1].toLowerCase(), attrs });
-  }
-  return tags;
+/** Trims leading and trailing C0 controls and spaces, as the URL parser does. */
+function trimC0(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && text.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return text.slice(start, end);
 }
 
-/** The only fenced block in docs/security/csp.md, which must be a single line. */
-function readPolicy() {
-  const blocks = [...readFileSync(POLICY_DOC, 'utf8').matchAll(/^```[^\n]*\n([\s\S]*?)^```\s*$/gm)];
+const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
+
+/**
+ * Reads one tag from `<` at `start` (start tag or end tag), following the HTML tokenizer's attribute states.
+ * Returns { name, attrs, end }. Throws where a browser and a simpler reader could disagree.
+ */
+function readTag(html, start) {
+  let p = start + (html[start + 1] === '/' ? 2 : 1);
+  const nameStart = p;
+  while (p < html.length && !isSpace(html[p]) && html[p] !== '/' && html[p] !== '>') p += 1;
+  const name = html.slice(nameStart, p).toLowerCase();
+  const attrs = new Map();
+  for (;;) {
+    while (p < html.length && (isSpace(html[p]) || html[p] === '/')) p += 1;
+    if (p >= html.length) throw new Error(`unterminated <${name}> tag`);
+    if (html[p] === '>') return { name, attrs, end: p + 1 };
+    // Attribute name: a leading '=' belongs to the name; it ends at whitespace, '/', '>' or '='.
+    const attrStart = p;
+    p += 1;
+    while (p < html.length && !isSpace(html[p]) && !'/>='.includes(html[p])) p += 1;
+    const attr = html.slice(attrStart, p).toLowerCase();
+    if (/["'<]/.test(attr))
+      throw new Error(`<${name}> has a quote or < in attribute name ${show(attr)}`);
+    while (p < html.length && isSpace(html[p])) p += 1;
+    let value = '';
+    if (html[p] === '=') {
+      p += 1;
+      while (p < html.length && isSpace(html[p])) p += 1;
+      const quote = html[p];
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, p + 1);
+        if (close < 0) throw new Error(`<${name}> has an unterminated ${attr} value`);
+        value = html.slice(p + 1, close);
+        p = close + 1;
+      } else {
+        const valueStart = p;
+        while (p < html.length && !isSpace(html[p]) && html[p] !== '>') p += 1;
+        value = html.slice(valueStart, p);
+        if (/["'<=`]/.test(value))
+          throw new Error(`<${name}> has a quote, <, = or \` in unquoted ${attr}`);
+      }
+    }
+    if (!attrs.has(attr)) attrs.set(attr, decodeReferences(value));
+  }
+}
+
+/** Start tags in document order, with lower-cased names and attributes (first occurrence wins, values decoded). */
+function startTags(html) {
+  const tags = [];
+  let i = 0;
+  for (;;) {
+    i = html.indexOf('<', i);
+    if (i < 0) return tags;
+    if (html.startsWith('<!--', i)) {
+      // Comment. `<!-->` and `<!--->` close at once; otherwise the first `-->` or `--!>` closes it.
+      const body = i + 4;
+      if (html[body] === '>') i = body + 1;
+      else if (html.startsWith('->', body)) i = body + 2;
+      else {
+        const ends = [html.indexOf('-->', body), html.indexOf('--!>', body)].filter((k) => k >= 0);
+        if (ends.length === 0) throw new Error('unterminated comment');
+        const k = Math.min(...ends);
+        i = k + (html.startsWith('-->', k) ? 3 : 4);
+      }
+    } else if (html.startsWith('<!', i)) {
+      if (!(
+        tags.length === 0 &&
+        html.slice(0, i).trim() === '' &&
+        /^<!doctype html\s*>/i.test(html.slice(i))
+      )) {
+        throw new Error('markup declaration other than a leading <!doctype html> or a comment');
+      }
+      i = html.indexOf('>', i) + 1;
+    } else if (html.startsWith('<?', i)) {
+      throw new Error('<? (a bogus comment in HTML)');
+    } else if (html.startsWith('</', i)) {
+      if (!/^[A-Za-z]$/.test(html[i + 2] ?? ''))
+        throw new Error('</ not followed by a letter (a bogus comment)');
+      i = readTag(html, i).end;
+    } else if (/^[A-Za-z]$/.test(html[i + 1] ?? '')) {
+      const tag = readTag(html, i);
+      tags.push({ name: tag.name, attrs: tag.attrs });
+      i = tag.end;
+      if (RAW_TEXT.has(tag.name)) {
+        const close = new RegExp(`</${tag.name}[\\t\\n\\f\\r />]`, 'gi');
+        close.lastIndex = i;
+        const m = close.exec(html);
+        if (m === null)
+          throw new Error(`unclosed <${tag.name}>: the rest of the page would be its text`);
+        if (
+          (tag.name === 'script' || tag.name === 'style') &&
+          html.slice(i, m.index).trim() !== ''
+        ) {
+          throw new Error(`inline <${tag.name}> content`);
+        }
+        i = m.index;
+      }
+    } else {
+      i += 1; // a '<' that is text
+    }
+  }
+}
+
+/** URL candidates of a srcset or imagesrcset value (HTML "parse a srcset attribute", without descriptors). */
+function srcsetUrls(value) {
+  const urls = [];
+  let p = 0;
+  while (p < value.length) {
+    while (p < value.length && (isSpace(value[p]) || value[p] === ',')) p += 1;
+    if (p >= value.length) break;
+    const start = p;
+    while (p < value.length && !isSpace(value[p])) p += 1;
+    let url = value.slice(start, p);
+    if (url.endsWith(',')) url = url.replace(/,+$/, '');
+    else {
+      let depth = 0;
+      while (p < value.length && (depth > 0 || value[p] !== ',')) {
+        if (value[p] === '(') depth += 1;
+        else if (value[p] === ')') depth -= 1;
+        p += 1;
+      }
+    }
+    urls.push(url);
+  }
+  return urls;
+}
+
+/** The URL in a meta refresh content value, '' when there is none; throws when it can't be read. */
+function refreshUrl(content) {
+  const m = /^\s*[\d.]*\s*(?:[;,]\s*)?(?:url\s*=\s*)?([\s\S]*)$/i.exec(content);
+  if (m === null) throw new Error(`unreadable meta refresh ${show(content)}`);
+  let url = m[1].trim();
+  if (url[0] === '"' || url[0] === "'") {
+    const close = url.indexOf(url[0], 1);
+    url = close < 0 ? url.slice(1) : url.slice(1, close);
+  }
+  return url;
+}
+
+/** The only fenced block in the policy doc, which must be a single line. */
+function readPolicy(policyDoc) {
+  const blocks = [...readFileSync(policyDoc, 'utf8').matchAll(/^```[^\n]*\n([\s\S]*?)^```\s*$/gm)];
   if (blocks.length !== 1)
-    throw new Error(`${POLICY_DOC} must hold exactly one fenced block, found ${blocks.length}`);
+    throw new Error(`${policyDoc} must hold exactly one fenced block, found ${blocks.length}`);
   const policy = blocks[0][1].trim();
   if (policy === '' || policy.includes('\n'))
-    throw new Error(`the policy in ${POLICY_DOC} must be one line`);
+    throw new Error(`the policy in ${policyDoc} must be one line`);
   return policy;
 }
 
@@ -134,6 +287,8 @@ function precacheEntries(swSource) {
   const calls = [...swSource.matchAll(/precacheAndRoute\(\s*\[/g)];
   if (calls.length !== 1)
     throw new Error(`expected one precacheAndRoute([...]) call in sw.js, found ${calls.length}`);
+  if (/\bprecache\s*\(/.test(swSource))
+    throw new Error('sw.js calls precache( besides precacheAndRoute');
   const start = calls[0].index + calls[0][0].length - 1;
   let depth = 0;
   let quote = null;
@@ -161,7 +316,7 @@ function precacheEntries(swSource) {
   return entries.map((e) => e.url);
 }
 
-/** Resolves a URL against `${ORIGIN}${base}${from}`; returns the path under base, or null if it leaves it. */
+/** Resolves a URL against `${ORIGIN}${base}${from}`; returns the URL, or null if it leaves the base. */
 function underBase(value, base, from = '') {
   let url;
   try {
@@ -173,38 +328,77 @@ function underBase(value, base, from = '') {
   return url;
 }
 
+/** Why an SVG's bytes can't be read the way a browser reads them, or null. */
+function svgEncodingProblem(bytes) {
+  if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)) {
+    return 'a UTF-16 byte order mark';
+  }
+  const control = bytes.findIndex(
+    (b) => (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d) || b === 0x7f,
+  );
+  if (control >= 0)
+    return `control byte 0x${bytes[control].toString(16).padStart(2, '0')} at ${control}`;
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return 'bytes that are not valid UTF-8';
+  }
+  return null;
+}
+
+const SVG_PATTERNS = [
+  ['<script', /<\s*(?:[\w.-]+:)?script\b/i],
+  ['<foreignObject', /<\s*(?:[\w.-]+:)?foreignObject\b/i],
+  ['an on...= attribute', /[\s"'/](?:[\w.-]+:)?on[a-z0-9_.-]*\s*=/i],
+  ['a javascript: URL', /javascript:/i],
+  ['a DOCTYPE', /<!DOCTYPE/i],
+  ['an entity declaration', /<!ENTITY/i],
+];
+
 // ---------- The checks ----------
 
-/** Runs every rule on a dist directory. Returns { failures: [{rule, message}], notes: [{rule, message}] }. */
-export function checkDist(distDir) {
+/**
+ * Runs every rule on a dist directory. Returns { failures: [{rule, message}], notes: [{rule, message}] }.
+ * `policyDoc` exists for the self-test only; the command line always uses docs/security/csp.md.
+ */
+export function checkDist(distDir, { policyDoc = POLICY_DOC } = {}) {
   const failures = [];
   const notes = [];
   const fail = (rule, message) => failures.push({ rule, message });
   const ok = (rule, message) => notes.push({ rule, message });
+  const failed = (rule) => failures.some((f) => f.rule === rule);
   const read = (rel) => readFileSync(join(distDir, ...rel.split('/')), 'utf8');
 
+  // structure
   let entries;
   try {
     if (!lstatSync(distDir).isDirectory()) throw new Error('not a directory');
     entries = walk(distDir);
   } catch (e) {
-    fail('structure', `cannot read ${show(distDir)}: ${e.message}`);
+    fail('structure', `cannot read ${show(distDir)}: ${errorText(e)}`);
     return { failures, notes };
   }
-  const links = entries.filter((e) => e.isLink);
-  for (const e of links)
-    fail('structure', `symlink ${show(e.rel)} (not followed; replace it with the file)`);
-  if (links.length === 0)
-    ok('structure', `${entries.filter((e) => e.isFile).length} files, no symlinks`);
+  for (const e of entries) {
+    if (e.isLink)
+      fail('structure', `symlink ${show(e.rel)} (not followed; replace it with the file)`);
+    else if (!e.isFile && !e.isDir)
+      fail('structure', `${show(e.rel)} is not a regular file or directory`);
+    else if (e.isFile && e.rel !== 'index.html' && !/\.(?:map|svgz)$/i.test(e.rel)) {
+      if (!ALLOWED_EXTENSIONS.test(e.rel))
+        fail('structure', `${show(e.rel)} has a type the gate doesn't check`);
+    }
+  }
+  if (!failed('structure'))
+    ok('structure', `${entries.filter((e) => e.isFile).length} files, all allowed types`);
 
   // csp and referrer
   let tags = null;
   try {
     tags = startTags(read('index.html'));
   } catch (e) {
-    fail('csp', `cannot read index.html: ${e.message}`);
-    fail('referrer', 'cannot read index.html');
-    fail('links', 'cannot read index.html');
+    fail('csp', `index.html can't be read unambiguously: ${errorText(e)}`);
+    notes.push({ rule: 'referrer', message: 'skipped: index.html unreadable' });
+    notes.push({ rule: 'links', message: 'skipped: index.html unreadable' });
   }
   if (tags !== null) {
     const precededOnlyByPreamble = (tag) =>
@@ -212,11 +406,11 @@ export function checkDist(distDir) {
 
     let policy = null;
     try {
-      policy = readPolicy();
+      policy = readPolicy(policyDoc);
       if (FORBIDDEN_CSP.test(policy))
-        fail('csp', `docs/security/csp.md policy holds a forbidden source or directive`);
+        fail('csp', `the policy doc holds a forbidden source or directive`);
     } catch (e) {
-      fail('csp', e.message);
+      fail('csp', errorText(e));
     }
     const cspMetas = tags.filter(
       (t) =>
@@ -227,29 +421,23 @@ export function checkDist(distDir) {
       fail('csp', `expected exactly one CSP meta in index.html, found ${cspMetas.length}`);
     } else {
       const content = (cspMetas[0].attrs.get('content') ?? '').trim();
-      let good = true;
       const forbidden = content.match(FORBIDDEN_CSP);
-      if (forbidden) {
-        fail('csp', `CSP meta holds ${show(forbidden[0])}`);
-        good = false;
-      }
+      if (forbidden) fail('csp', `CSP meta holds ${show(forbidden[0])}`);
       if (policy !== null && content !== policy) {
         fail(
           'csp',
-          `CSP meta differs from docs/security/csp.md: built ${show(content)}, expected ${show(policy)}`,
+          `CSP meta differs from the policy doc: built ${show(content)}, expected ${show(policy)}`,
         );
-        good = false;
       }
       if (!precededOnlyByPreamble(cspMetas[0])) {
         fail(
           'csp',
           'CSP meta comes after an element other than meta or title, which it would not govern',
         );
-        good = false;
       }
-      if (good && policy !== null)
-        ok('csp', 'meta equals docs/security/csp.md, no forbidden tokens, first in head');
     }
+    if (!failed('csp'))
+      ok('csp', 'meta equals docs/security/csp.md, no forbidden tokens, first in head');
 
     const referrers = tags.filter(
       (t) => t.name === 'meta' && (t.attrs.get('name') ?? '').trim().toLowerCase() === 'referrer',
@@ -287,79 +475,96 @@ export function checkDist(distDir) {
       if (bad.length === 0) ok('base', `${show(base)} (scope, id and start_url)`);
     }
   } catch (e) {
-    fail('base', `cannot read manifest.webmanifest: ${e.message}`);
+    fail('base', `cannot read manifest.webmanifest: ${errorText(e)}`);
   }
 
   // links
   if (tags !== null && base !== null) {
     let count = 0;
+    const checkUrl = (tag, attr, raw) => {
+      count += 1;
+      // As the URL parser does: drop tabs and newlines, trim C0 controls and spaces, read '\' as '/'.
+      const value = trimC0(raw.replace(/[\t\n\r]/g, '')).replace(/\\/g, '/');
+      const where = `<${tag.name} ${attr}=${show(raw)}>`;
+      if (value.includes('&')) fail('links', `${where} holds an undecoded character reference`);
+      else if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value))
+        fail('links', `${where} is an absolute URL`);
+      else if (underBase(value, base, 'index.html') === null) {
+        fail('links', `${where} does not resolve under the base ${show(base)}`);
+      }
+    };
     for (const tag of tags) {
-      for (const attr of ['href', 'src']) {
-        if (!tag.attrs.has(attr)) continue;
-        // Browsers drop tabs and newlines inside URLs and read a backslash as a slash in http(s) URLs.
-        const value = tag.attrs
-          .get(attr)
-          .trim()
-          .replace(/[\t\n\r]/g, '')
-          .replace(/\\/g, '/');
-        if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) continue; // has a scheme: out of scope, CSP 'self' governs it
-        count += 1;
-        if (value.includes('&')) {
-          fail(
-            'links',
-            `<${tag.name} ${attr}=${show(value)}> holds an undecoded character reference`,
-          );
-        } else if (underBase(value, base, 'index.html') === null) {
-          fail(
-            'links',
-            `<${tag.name} ${attr}=${show(value)}> does not resolve under the base ${show(base)}`,
-          );
+      for (const attr of URL_ATTRIBUTES) {
+        if (tag.attrs.has(attr)) checkUrl(tag, attr, tag.attrs.get(attr));
+      }
+      if (tag.name === 'object' && tag.attrs.has('data'))
+        checkUrl(tag, 'data', tag.attrs.get('data'));
+      for (const attr of SRCSET_ATTRIBUTES) {
+        if (tag.attrs.has(attr))
+          for (const url of srcsetUrls(tag.attrs.get(attr))) checkUrl(tag, attr, url);
+      }
+      if (
+        tag.name === 'meta' &&
+        (tag.attrs.get('http-equiv') ?? '').trim().toLowerCase() === 'refresh'
+      ) {
+        try {
+          const url = refreshUrl(tag.attrs.get('content') ?? '');
+          if (url !== '') checkUrl(tag, 'content', url);
+        } catch (e) {
+          fail('links', errorText(e));
         }
       }
     }
-    if (!failures.some((f) => f.rule === 'links'))
-      ok('links', `${count} href/src values under ${show(base)}`);
+    if (!failed('links')) ok('links', `${count} URLs under ${show(base)}`);
   } else if (base === null) {
     notes.push({ rule: 'links', message: 'skipped: no valid base' });
   }
 
   // svg
   const svgs = entries.filter((e) => e.isFile && /\.svgz?$/i.test(e.rel));
-  const svgPatterns = [
-    ['<script', /<\s*(?:[\w.-]+:)?script\b/i],
-    ['<foreignObject', /<\s*(?:[\w.-]+:)?foreignObject\b/i],
-    ['an on...= attribute', /[\s"'/](?:[\w.-]+:)?on[a-z0-9_.-]*\s*=/i],
-    ['a javascript: URL', /javascript:/i],
-    ['an entity declaration', /<!ENTITY/i],
-  ];
   for (const svg of svgs) {
-    const bytes = readFileSync(svg.path);
     if (/\.svgz$/i.test(svg.rel)) {
       fail('svg', `${show(svg.rel)} is compressed and can't be checked`);
       continue;
     }
-    if (
-      bytes.includes(0) ||
-      (bytes[0] === 0xfe && bytes[1] === 0xff) ||
-      (bytes[0] === 0xff && bytes[1] === 0xfe)
-    ) {
-      fail('svg', `${show(svg.rel)} is not UTF-8 (NUL byte or UTF-16 byte order mark)`);
+    const bytes = readFileSync(svg.path);
+    const problem = svgEncodingProblem(bytes);
+    if (problem !== null) {
+      fail('svg', `${show(svg.rel)} holds ${problem}`);
       continue;
     }
-    const raw = bytes.toString('utf8');
+    const raw = new TextDecoder('utf-8').decode(bytes); // drops a UTF-8 BOM
+    const decl = /^<\?xml(?=[\t\n\r ?])([\s\S]*?)\?>/.exec(raw);
+    if (decl !== null) {
+      const encoding = /\bencoding\s*=\s*(["'])(.*?)\1/i.exec(decl[1]);
+      if (encoding !== null && encoding[2].toLowerCase() !== 'utf-8') {
+        fail('svg', `${show(svg.rel)} declares encoding ${show(encoding[2])}`);
+      }
+    }
+    if (raw.slice(decl === null ? 0 : decl[0].length).includes('<?')) {
+      fail('svg', `${show(svg.rel)} holds <? other than a leading XML declaration`);
+    }
     const decoded = decodeReferences(raw).replace(/[\t\n\r]/g, ' ');
     const compact = decodeReferences(raw).replace(/[\t\n\r]/g, '');
-    for (const [label, pattern] of svgPatterns) {
+    for (const [label, pattern] of SVG_PATTERNS) {
       if (pattern.test(raw) || pattern.test(decoded) || pattern.test(compact))
         fail('svg', `${show(svg.rel)} holds ${label}`);
     }
   }
-  if (!failures.some((f) => f.rule === 'svg')) ok('svg', `${svgs.length} SVG files clean`);
+  if (!failed('svg')) ok('svg', `${svgs.length} SVG files clean`);
 
   // sourcemap
-  const maps = entries.filter((e) => /\.map$/i.test(e.rel));
-  for (const m of maps) fail('sourcemap', `${show(m.rel)} ships a source map`);
-  if (maps.length === 0) ok('sourcemap', 'no *.map files');
+  for (const e of entries.filter((f) => /\.map$/i.test(f.rel))) {
+    fail('sourcemap', `${show(e.rel)} ships a source map`);
+  }
+  const code = entries.filter((e) => e.isFile && /\.(?:js|css)$/i.test(e.rel));
+  for (const e of code) {
+    if (/sourceMappingURL/i.test(readFileSync(e.path, 'latin1'))) {
+      fail('sourcemap', `${show(e.rel)} holds a sourceMappingURL`);
+    }
+  }
+  if (!failed('sourcemap'))
+    ok('sourcemap', `no *.map files, no sourceMappingURL in ${code.length} files`);
 
   // precache
   if (base !== null) {
@@ -386,7 +591,7 @@ export function checkDist(distDir) {
       if (total > PRECACHE_BUDGET_BYTES) fail('precache', `over budget: ${summary}`);
       else ok('precache', summary);
     } catch (e) {
-      fail('precache', e.message);
+      fail('precache', errorText(e));
     }
   } else {
     notes.push({ rule: 'precache', message: 'skipped: no valid base' });
@@ -400,6 +605,89 @@ function report({ failures, notes }) {
   for (const f of failures) out(`FAIL ${f.rule}: ${f.message}`);
 }
 
+// ---------- Self-test ----------
+
+const fixtureFile = (dir, rel) => join(dir, ...rel.split('/'));
+const replaceIn = (rel, from, to) => (dir) => {
+  const text = readFileSync(fixtureFile(dir, rel), 'utf8');
+  if (!text.includes(from)) throw new Error(`self-test edit: ${show(from)} not in ${rel}`);
+  writeFileSync(fixtureFile(dir, rel), text.replace(from, to));
+};
+const writeBytes = (rel, bytes) => (dir) => writeFileSync(fixtureFile(dir, rel), bytes);
+const SVG_HEAD = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">';
+
+/** Cases written at run time into a temp copy of fixtures/good: committing them would trip repo tests or scanners. */
+const RUNTIME_CASES = [
+  // tests/lint/bidi.test.ts bans a UTF-16 BOM in tracked files.
+  {
+    name: 'svg--utf16-bom',
+    rule: 'svg',
+    edit: writeBytes(
+      'icons/icon.svg',
+      Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${SVG_HEAD}</svg>`, 'utf16le')]),
+    ),
+  },
+  // ISO-2022-JP: ESC ( B switches to ASCII, so Chromium reads `<scr ESC(B ipt>` as <script> (D2 review, Medium).
+  {
+    name: 'svg--iso-2022-jp-escape',
+    rule: 'svg',
+    edit: writeBytes(
+      'icons/icon.svg',
+      Buffer.from(
+        `<?xml version="1.0" encoding="ISO-2022-JP"?>\n${SVG_HEAD}<scr\x1b(Bipt>alert(1)</scr\x1b(Bipt></svg>\n`,
+        'latin1',
+      ),
+    ),
+  },
+  {
+    name: 'svg--invalid-utf8',
+    rule: 'svg',
+    edit: writeBytes('icons/icon.svg', Buffer.from([0x3c, 0x73, 0xc3, 0x28, 0x3e])),
+  },
+  {
+    name: 'svg--svgz',
+    rule: 'svg',
+    edit: writeBytes('icons/icon.svgz', Buffer.from([0x1f, 0x8b, 0x08, 0x00])),
+  },
+  {
+    name: 'links--c0-control-prefix',
+    rule: 'links',
+    edit: replaceIn(
+      'index.html',
+      'href="/fixture-app/icons/icon.svg"',
+      'href="\u0001//evil.example/icon.svg"',
+    ),
+  },
+  {
+    name: 'links--undecoded-ampersand',
+    rule: 'links',
+    edit: replaceIn(
+      'index.html',
+      'href="/fixture-app/icons/icon.svg"',
+      'href="/fixture-app/icons/icon.svg?a&sol;b"',
+    ),
+  },
+  {
+    name: 'structure--symlink',
+    rule: 'structure',
+    edit: (dir) => symlinkSync('app.css', fixtureFile(dir, 'assets/linked.css')),
+  },
+  {
+    // The policy doc itself is checked: a temp copy holding 'unsafe-inline' must fail with that message.
+    name: 'csp--forbidden-token-in-policy-doc',
+    rule: 'csp',
+    message: /the policy doc holds a forbidden/,
+    edit: (dir) => {
+      const policy = readPolicy(POLICY_DOC).replace(
+        "script-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+      );
+      writeFileSync(join(dir, '..', 'csp.md'), `# Policy\n\n\`\`\`text\n${policy}\n\`\`\`\n`);
+    },
+    policyDoc: (dir) => join(dir, '..', 'csp.md'),
+  },
+];
+
 function selfTest() {
   const names = readdirSync(FIXTURES, { withFileTypes: true })
     .filter((d) => d.isDirectory())
@@ -407,6 +695,20 @@ function selfTest() {
     .sort();
   let bad = 0;
   const covered = new Set();
+  const judge = (label, expected, failures, message) => {
+    const rules = [...new Set(failures.map((f) => f.rule))].sort();
+    const passed =
+      (expected === null ? rules.length === 0 : rules.length === 1 && rules[0] === expected) &&
+      (message === undefined || failures.some((f) => message.test(f.message)));
+    if (expected !== null && passed) covered.add(expected);
+    out(
+      `${passed ? 'ok  ' : 'FAIL'} ${label}: expected ${expected ?? 'pass'}, got ${rules.join(', ') || 'pass'}`,
+    );
+    if (!passed) {
+      bad += 1;
+      for (const f of failures) out(`       ${f.rule}: ${f.message}`);
+    }
+  };
   for (const name of names) {
     const expected = name.startsWith('good') ? null : name.split('--')[0];
     if (expected !== null && !RULES.includes(expected)) {
@@ -414,53 +716,34 @@ function selfTest() {
       bad += 1;
       continue;
     }
-    const { failures } = checkDist(join(FIXTURES, name));
-    const rules = [...new Set(failures.map((f) => f.rule))].sort();
-    const passed =
-      expected === null ? rules.length === 0 : rules.length === 1 && rules[0] === expected;
-    if (expected !== null && passed) covered.add(expected);
-    out(
-      `${passed ? 'ok  ' : 'FAIL'} fixture ${name}: expected ${expected ?? 'pass'}, got ${rules.join(', ') || 'pass'}`,
-    );
-    if (!passed) {
-      bad += 1;
-      for (const f of failures) out(`       ${f.rule}: ${f.message}`);
-    }
+    judge(`fixture ${name}`, expected, checkDist(join(FIXTURES, name)).failures);
   }
-  if (!names.some((n) => n.startsWith('good'))) {
-    out('FAIL no good* fixture');
+  if (!names.includes('good')) {
+    out('FAIL no good fixture');
     bad += 1;
   } else {
-    // UTF-16 SVG with a byte order mark. tests/lint/bidi.test.ts bans a BOM in tracked files, so this case is
-    // written to a temporary copy of the good fixture at run time instead of being committed.
-    const tmp = mkdtempSync(join(tmpdir(), 'check-dist-'));
-    try {
-      const dir = join(tmp, 'svg--utf16-bom');
-      cpSync(join(FIXTURES, 'good'), dir, { recursive: true });
-      const svg = readFileSync(join(dir, 'icons', 'icon.svg'), 'utf8');
-      writeFileSync(
-        join(dir, 'icons', 'icon.svg'),
-        Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(svg, 'utf16le')]),
-      );
-      const rules = [...new Set(checkDist(dir).failures.map((f) => f.rule))].join(', ');
-      const passed = rules === 'svg';
-      out(
-        `${passed ? 'ok  ' : 'FAIL'} generated svg--utf16-bom: expected svg, got ${rules || 'pass'}`,
-      );
-      if (!passed) bad += 1;
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
+    for (const c of RUNTIME_CASES) {
+      const tmp = mkdtempSync(join(tmpdir(), 'check-dist-'));
+      try {
+        const dir = join(tmp, 'dist');
+        cpSync(join(FIXTURES, 'good'), dir, { recursive: true });
+        c.edit(dir);
+        const options = c.policyDoc === undefined ? {} : { policyDoc: c.policyDoc(dir) };
+        judge(`generated ${c.name}`, c.rule, checkDist(dir, options).failures, c.message);
+      } catch (e) {
+        out(`FAIL generated ${c.name}: ${errorText(e)}`);
+        bad += 1;
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
     }
   }
-  for (const rule of RULES.filter((r) => r !== 'structure' && !covered.has(r))) {
-    out(`FAIL no passing bad fixture for rule ${rule}`);
+  for (const rule of RULES.filter((r) => !covered.has(r))) {
+    out(`FAIL no passing bad case for rule ${rule}`);
     bad += 1;
   }
-  out(
-    bad === 0
-      ? `self-test passed (${names.length} fixtures)`
-      : `self-test failed (${bad} problems)`,
-  );
+  const total = names.length + RUNTIME_CASES.length;
+  out(bad === 0 ? `self-test passed (${total} cases)` : `self-test failed (${bad} problems)`);
   return bad === 0;
 }
 
