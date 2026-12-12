@@ -1,6 +1,6 @@
 ---
 name: f21-e2e-review
-description: F21 E2E suite 9862e5c then 4da3384 PASS WITH NOTES (2026-12-11); setContent Medium closed by same-origin host, guard probes, import-ban bypass Low
+description: F21 E2E suite 9862e5c, 4da3384, 365adb2 all PASS WITH NOTES (2026-12-11); setContent Medium closed, guard probes, import-ban residuals, networkidle no-op
 metadata:
   type: project
 ---
@@ -23,6 +23,13 @@ Re-review 4da3384 (2026-12-11): PASS WITH NOTES; the Medium and all three Lows a
 - The context-level guard reports: top page after window+document capture swallowers; an about:blank child where the page added a swallower first (the init script still runs first); srcdoc; a same-origin URL popup; an about:blank popup (3/3 runs); a blocked blob worker. With no binding the event goes to __cspMisses, which page script can't redefine. Not covered: violations inside a worker global (the app has none); misses in pages already closed at teardown.
 - New Low: the import ban misses `import test from '@playwright/test'` (the default export is test), `import { test } from 'playwright/test'`, and e2e `*.test.ts`, `.spec.mts` and `.spec.js` files. Playwright's default testMatch runs those, but the lint glob doesn't cover them. Fix: importNames ['test','default'], ban the playwright/test path too, set testMatch to *.spec.ts. Namespace imports and `export {test} from` ARE caught.
 - __host.html and __probe.html exist only as page.route handlers in framed.spec. Neither name appears in src, public or either dist build.
+
+Follow-up 365adb2 (2026-12-11, branch = main + 1 commit): PASS WITH NOTES; the import-ban Low is closed. lintprobe2.mjs (copy it into f21rr/app, which needs a fresh rsync of the worktree minus node_modules/.git/dist) results:
+- Now caught: named, default, `{ default as x }`, namespace, `'test' as` string alias, `export {test} from`, `export * from`, for both @playwright/test and playwright/test. expect-only and type-only imports are still allowed.
+- Deep paths (`@playwright/test/index.js`, `playwright/test.js`) are not lint-banned, but the package `exports` maps reject them (ERR_PACKAGE_PATH_NOT_EXPORTED), so they are not a bypass. `require('playwright').test` is undefined.
+- Residual bypasses (Low, deliberate or helper-shaped): `await import('@playwright/test')`, `createRequire(...)('@playwright/test')` (bare require is caught by no-require-imports), a re-export from a non-spec helper (e2e/helper.ts is outside the glob), and `playwright/lib/common` (exported) gives testType.rootTestType. Fix if it comes up again: put the ban on `e2e/**/*.ts` with `ignores: ['e2e/fixtures.ts']`, add a `playwright/lib/*` pattern, and add no-restricted-syntax for an ImportExpression or createRequire call whose source matches playwright.
+- testMatch: `playwright test --list` with and without testMatch gives identical output (70 tests in 9 files). Decoys: zz.test.ts, zz.spec.mts and zz.spec.js are dropped, and only e2e/sub/zz.spec.ts runs, which the glob covers.
+- Info: `page.waitForLoadState('networkidle')` in offline.spec is a no-op once networkidle has fired after the reload. The probe (nidle.cjs) shows 0 ms wait while a 3 s fetch was still in flight. In playwright-core, _startNetworkIdleTimer returns early when the event has already fired. Requests from workers or the SW have no frame, so the comment "workers included" overclaims. It does no harm, because context 'request' events already count anything in flight; the image-complete poll is what settles.
 
 **Why:** F21 is the evidence for the T8/ASVS 14.4.7 frame guard and the design-10 CSP gate. Later reviews will rely on it.
 **How to apply:** at re-review, check the framer is a secure context and the shell spec uses fixtures. Main moved to 7e3beae (lint config changes), so rerun lint on the merge result. Related: [[frame-guard-review]], [[f20-pwa-csp-review]].
