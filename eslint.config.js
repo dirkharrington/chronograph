@@ -143,8 +143,7 @@ export default tseslint.config(
   },
   {
     // E2E specs must use the `test` from ./fixtures, which carries the CSP-violation guard.
-    files: ['e2e/**/*.{ts,mts,cts,js,mjs,cjs}'],
-    ignores: ['e2e/fixtures.ts'],
+    files: ['e2e/**/*.spec.ts'], // e2e/fixtures.ts is outside the glob: it builds `test` from Playwright's
     rules: {
       'no-restricted-imports': [
         'error',

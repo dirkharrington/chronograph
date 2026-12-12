@@ -5,7 +5,7 @@ const HOST = '__host.html';
 const PROBE = '__probe.html';
 
 /**
- * The host page is served from the app's own origin (a secure context, unlike `page.setContent`, which leaves the top
+ * The host page is served from the app's own origin (a secure context, unlike a page set from a string, which leaves the top
  * page at an opaque about:blank where `navigator.serviceWorker` is undefined and a missing registration proves nothing).
  */
 async function serveHost(
