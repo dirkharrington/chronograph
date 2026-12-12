@@ -1,6 +1,7 @@
 # D1 (docs/architecture/chronograph.md section 11): lint, typecheck, 100% coverage gate, build and
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
 # D7: tests for the deploy's base guard (check-base.sh) and the permission shape of pages.yml.
+# D3: npm audit (production High/Critical blocking, full tree report only) and npm audit signatures.
 # Security scanners live in team-gates.yml.
 #
 # Every action is pinned to a full commit SHA; the trailing comment is the release tag it was
@@ -47,6 +48,23 @@ jobs:
       # a compromised package from running code at install time (T4).
       - name: Install dependencies (lockfile only, no install scripts)
         run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # D3 (T4, ASVS 14.2.1): the three audits read the lock file and the installed tree and query
+      # registry.npmjs.org, which the hosted runner reaches as npm ci does. A registry error fails the
+      # blocking steps (fail closed).
+      - name: Dependency audit, production (fails on High or Critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      # Report only. Dev-only advisories accepted by the user (glob, minimatch under workbox-build) are in
+      # docs/security/accepted-risks.md; production High and Critical are gated by the step above.
+      - name: Dependency audit, full tree (report only)
+        run: |
+          if ! npm audit; then
+            echo "::warning::npm audit reports advisories in the full tree (report only; see docs/security/accepted-risks.md)."
+          fi
+
+      - name: Registry signatures and attestations of installed packages
+        run: npm audit signatures
 
       - name: Lint
         run: npm run lint
