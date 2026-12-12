@@ -81,7 +81,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.{js,jsx,ts,tsx}'],
+    files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
     plugins: { react, 'react-hooks': reactHooks, 'jsx-a11y': jsxA11y },
     settings: { react: { version: '19.3' } },
     rules: {
@@ -117,13 +117,13 @@ export default tseslint.config(
   },
   {
     // ajv compiles schemas with new Function; only tests may use it (W2A review).
-    files: ['**/*.{ts,tsx,js,jsx}'],
+    files: ['**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}'],
     ignores: ['tests/**', 'e2e/**', 'src/test/**', '**/*.test.{ts,tsx,js,jsx}'],
     rules: { 'no-restricted-imports': ['error', { patterns: [ajvPattern] }] },
   },
   {
     // Test helpers must never ship in the production bundle.
-    files: ['src/**/*.{ts,tsx,js,jsx}'],
+    files: ['src/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}'],
     ignores: ['src/test/**', 'src/**/*.test.{ts,tsx,js,jsx}'],
     rules: {
       'no-restricted-imports': [
@@ -142,7 +142,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.{js,jsx}'],
+    files: ['**/*.{js,jsx,mjs,cjs}'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: {
       globals: { ...globals.node },

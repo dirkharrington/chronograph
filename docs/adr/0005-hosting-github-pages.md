@@ -3,6 +3,7 @@
 - Status: Accepted (hosting: user, 2026-12-11). Project site vs custom domain and the repo details are open (Q14, Q15).
 - Date: 2026-12-11
 - Amends: ADR 0004 (manifest `start_url`/`scope`, last consequence)
+- Amended 2026-12-11 (contract 1.9.1): base `/` restricted to a dedicated origin (Decision, Consequences)
 
 ## Context
 
@@ -46,6 +47,14 @@ Clickjacking (14.4.7) without headers
 - **Base**: `config/base.ts` `resolveBase(env)`: `CHRONOGRAPH_BASE` if set and not empty, else `/chronograph/`;
   validated (starts and ends with `/`, safe segments only). Vite `base`, VitePWA `scope`, manifest `id`/`start_url`/
   `scope` and the Playwright base all come from it. Manifest icons use relative `src`. Design 6.1.
+- **Base `/` only on a dedicated origin** (amended 2026-12-11, contract 1.9.1, devsecops F20b review): allowed only for
+  a custom domain set on Chronograph's own repository. Never for the account's user site (`<owner>.github.io`
+  repository), with or without a custom domain, because that origin also serves the account's project sites: a
+  root-scope SW controls their paths and its `navigateFallback` serves Chronograph's `index.html` for them, online too
+  (devsecops tested it). Chosen over keeping `/` and adding a `navigateFallbackAllowlist`: the allowlist stops the
+  fallback but leaves a root-scope SW controlling sibling pages, and adds a base-dependent branch to the SW config;
+  the restriction needs no app change. Enforced before the build by `.github/scripts/check-base.sh` in D7 (D2 can't:
+  `dist/` doesn't know its host); D7b's manifest-scope check catches a project site wrongly built at `/`.
 - **Deploy**: `.github/workflows/pages.yml` on push to `main` calls `ci.yml` and `team-gates.yml` as reusable workflows,
   then builds, runs the D2 dist gate, uploads the artifact and deploys with `actions/deploy-pages` in the `github-pages`
   environment. Workflow `permissions: {}`; `contents: read` on the gate and build jobs; `pages: write` and
@@ -63,7 +72,10 @@ Clickjacking (14.4.7) without headers
 - ASVS 14.4.3 and 14.4.6 are met by meta elements; 14.4.7 by a compensating control; 14.4.4, 14.4.5 and 14.5.3 are
   accepted risks if Pages doesn't send suitable values (design 8.1). devsecops maps them in `docs/security/asvs-l1.md`.
 - The shared github.io origin lets the account's other Pages sites touch this app's storage, Cache Storage and SW
-  registration (T16). Accepted while all of them are the owner's code; a custom domain removes it.
+  registration (T16). Accepted while all of them are the owner's code; a custom domain on this repository removes it.
+  The reverse direction is closed by the base rule: Chronograph can't be deployed at `/` on the user site, so its SW
+  never takes over the other sites. Serving Chronograph as the account's user site would need a different SW design
+  (a new ADR).
 - The URL is hard to change later: a new origin or base means users lose saved recents, settings and the installed app.
   Settle the domain (Q15) before sharing the app.
 - No cost on a public repo; a private repo needs a paid plan (Q14).
