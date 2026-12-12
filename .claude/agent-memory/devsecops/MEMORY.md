@@ -18,4 +18,4 @@
 - [F21 E2E review](f21_e2e_review.md) — 9862e5c, 4da3384, 365adb2 PASS WITH NOTES; import-ban residuals (dynamic/helper), networkidle no-op
 - [D2 build-output gate review](d2_build_output_gate_review.md) — a200dc3 PASS (SVG + index.html allowlists); earlier Medium/Lows closed; U+1680 name Info
 - [Lint .mjs extension review](lint_mjs_extension_review.md) — 1fa5fa3 PASS WITH NOTES; .mts/.cts/.cjs Low closed at 558e0bc (PASS); config-diff harness
-- [D7 Pages deploy review](d7_pages_deploy_review.md) — 9bdc671 PASS WITH NOTES; check-base tr fail-open (Low), set Pages source before first push
+- [D7 Pages deploy review](d7_pages_deploy_review.md) — 9bdc671 + 7de3989 PASS WITH NOTES; tr fail-open closed; set Pages source before first push
