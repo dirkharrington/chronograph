@@ -20,7 +20,7 @@ interface CspViolation {
  */
 export const test = base.extend<{ csp: CspViolation[] }>({
   csp: [
-    async ({ context }, use) => {
+    async ({ context }, use, testInfo) => {
       const violations: CspViolation[] = [];
       await context.exposeBinding('__reportCsp', (_source, violation: CspViolation) => {
         violations.push(violation);
@@ -37,6 +37,9 @@ export const test = base.extend<{ csp: CspViolation[] }>({
           }, true);
         })();`,
       });
+      // Marks the test as guarded, only now that the binding and init script are in place. The reporter in
+      // e2e/reporters/csp-guard-reporter.ts fails the run for any test that ran without it.
+      testInfo.annotations.push({ type: 'csp-guard', description: 'active' });
       await use(violations);
       const misses: CspViolation[] = [];
       for (const page of context.pages()) {
