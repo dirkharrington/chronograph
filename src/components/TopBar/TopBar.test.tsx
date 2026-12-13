@@ -27,6 +27,11 @@ describe('TopBar', () => {
     const button = screen.getByRole('button', { name: 'Settings' });
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     expect(ref.current).toBe(button);
+    expect(button).toHaveAttribute('title', 'Settings');
+    const icon = button.querySelector('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon).toHaveAttribute('focusable', 'false');
+    expect(button).toHaveTextContent('Settings');
     await userEvent.click(button);
     expect(onOpen).toHaveBeenCalledTimes(1);
   });

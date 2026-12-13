@@ -50,7 +50,10 @@
   min-width: var(--target-min);
   min-height: var(--target-min);
   margin-inline-start: auto;
-  padding: var(--space-2) var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
   border: var(--border-thin) solid var(--color-border);
   border-radius: var(--radius-s);
   background: var(--color-surface);
@@ -67,4 +70,21 @@
 .settings:focus-visible {
   outline: var(--focus-width) solid var(--color-focus-direct);
   outline-offset: var(--focus-width);
+}
+
+.cog {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-thin);
+  height: var(--border-thin);
+  margin: calc(-1 * var(--border-thin));
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
