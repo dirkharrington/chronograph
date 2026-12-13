@@ -1,0 +1,17 @@
+# D5 (docs/architecture/chronograph.md section 11; ASVS 4.0.3 2.10.4, 14.1.1): gitleaks configuration for the secret
+# scan in .github/workflows/team-gates.yml, which scans the full git history of every pull request and of main.
+#
+# The default rules of the gitleaks release pinned in team-gates.yml, unchanged. A rule added here must be added, not
+# swapped for a default one.
+#
+# Allowlist: none. On 2026-12-13 the full history (gitleaks git, every ref) and the working tree (gitleaks dir) had no
+# finding with the default rules, and no test or fixture holds a fake secret. The CI canary is written at run time
+# outside the repository, so it needs no entry either. Add an entry only for a reviewed false positive or a test
+# fixture, scoped to its exact path (and regex or commit where possible), with a comment that says why; never an
+# allowlist by rule or by a broad path. Inline `gitleaks:allow` comments and .gitleaksignore files are ignored in CI
+# (--ignore-gitleaks-allow, and an empty ignore path), so this file is the only place a finding can be allowlisted.
+
+title = "chronograph"
+
+[extend]
+useDefault = true

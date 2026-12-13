@@ -1,6 +1,7 @@
 # D1 (docs/architecture/chronograph.md section 11): lint, typecheck, 100% coverage gate, build and
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
-# D7: tests for the deploy's base guard (check-base.sh) and the permission shape of pages.yml.
+# D7: tests for the deploy's base guard (check-base.sh), the live-site check (check-pages.sh) and the permission
+# shape of pages.yml.
 # D3: npm audit (production High/Critical blocking, full tree report only) and npm audit signatures.
 # Security scanners live in team-gates.yml.
 #
@@ -91,11 +92,14 @@ jobs:
 
       # D7: the pre-build base guard pages.yml runs before every deploy (design 6.1, contract 1.9.1).
       # shellcheck and mikefarah yq v4 ship on the ubuntu-latest runner image.
-      # check-pages.sh (D7b) runs only in pages.yml's verify job, against the live site; here it is only linted.
-      - name: Base guard and live-site check (shellcheck; exit-code tests for check-base.sh)
+      # check-pages.sh (D7b) runs against the live site only in pages.yml's verify job; here it is linted and its
+      # exit codes are tested offline under sh (dash, as in verify) against a fixture site served by a curl stub.
+      - name: Base guard and live-site check (shellcheck; exit-code tests for check-base.sh and check-pages.sh)
         run: |
-          shellcheck .github/scripts/check-base.sh .github/scripts/check-base.test.sh .github/scripts/check-pages.sh
+          shellcheck .github/scripts/check-base.sh .github/scripts/check-base.test.sh \
+            .github/scripts/check-pages.sh .github/scripts/check-pages.test.sh
           bash .github/scripts/check-base.test.sh
+          bash .github/scripts/check-pages.test.sh
 
       # D7: pages.yml grants nothing at workflow level, and pages/id-token appear only on the deploy job.
       # D7b: the verify job holds no permissions.

@@ -8,11 +8,18 @@
 #   refuses to run unless metrics (repo metadata) are sent to Semgrep.
 # - A Trojan Source (bidi) step runs a vendored semgrep rule (.github/team/semgrep-bidi.yml) and a
 #   byte-level git grep over every tracked file, tests/ included.
+# - D5: gitleaks over the full git history (.gitleaks.toml) and osv-scanner over package-lock.json
+#   (osv-scanner.toml, which mirrors docs/security/accepted-risks.md). Both run in this job, not a
+#   new one, so they block a pull request wherever this job is a required check.
 #
-# Pins (verified 2026-12-10):
+# Pins (verified 2026-12-10; gitleaks and osv-scanner 2026-12-13):
 # - actions/checkout: commit SHA for tag v7.0.1 (git ls-remote + gh api).
 # - zizmor and semgrep: exact PyPI versions.
 # - trivy: image digest for aquasec/trivy:0.77.0, identical on Docker Hub and ghcr.io/aquasecurity/trivy.
+# - gitleaks 8.30.1 (gitleaks_8.30.1_linux_x64.tar.gz) and osv-scanner 2.7.1 (osv-scanner_linux_amd64):
+#   release assets from github.com, each checked against a sha256 written here before it runs. Each
+#   sha256 agrees three ways: the release's checksums file, the asset digest gh api reports, and
+#   the downloaded bytes. Bump the version and the sha256 together, from the new release.
 name: team-gates
 
 # On main this runs only as part of pages.yml (D7), which deploys after it passes; pull requests run it
@@ -40,6 +47,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history and every branch and tag, for the gitleaks history scan (D5).
+          fetch-depth: 0
 
       # dependabot.yml too (D3): zizmor's dependabot-cooldown and dependabot-execution audits fail if the
       # cooldown is dropped or external code execution is allowed.
@@ -108,6 +117,123 @@ jobs:
             exit 1
           fi
           echo "bidi checks: both canaries detected; no bidi characters in tracked files."
+
+      # D5 (ASVS 2.10.4, 14.1.1; T4): secrets anywhere in the git history, not only the checked-out
+      # tree (trivy below). Default rules via .gitleaks.toml (useDefault); its allowlist is the only
+      # way to accept a finding: --ignore-gitleaks-allow disables inline `gitleaks:allow` comments,
+      # and a .gitleaksignore file fails the step. A canary proves the pinned binary, the config's
+      # default rules and the comment bypass guard before the real scan: a GitHub token shape,
+      # assembled at run time (the repository never holds it), committed with `gitleaks:allow` in a
+      # throwaway repository under RUNNER_TEMP, must be found as exactly one github-pat finding.
+      - name: Secret scan, full git history (gitleaks; fails on any finding)
+        shell: bash
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error::shallow clone: the history scan needs fetch-depth 0."
+            exit 1
+          fi
+          if [ -e .gitleaksignore ]; then
+            echo "::error::.gitleaksignore is not allowed; allowlist in .gitleaks.toml with a reason."
+            exit 1
+          fi
+          work="${RUNNER_TEMP}/gitleaks"
+          mkdir -p "$work/bin" "$work/no-ignore" "$work/canary"
+          curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --retry-delay 5 \
+            -o "$work/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $work/gitleaks.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$work/gitleaks.tar.gz" -C "$work/bin" gitleaks
+          gitleaks="$work/bin/gitleaks"
+          "$gitleaks" version
+          config="$PWD/.gitleaks.toml"
+
+          canary="$work/canary"
+          git -C "$canary" init -q
+          piece1=Zq8Lw3Rt7Ym2Kp5Xv9Nb
+          piece2=4Hd6Jf1Gs0AcTu2W
+          printf 'canary = "ghp_%s%s" # gitleaks:allow\n' "$piece1" "$piece2" >"$canary/canary.txt"
+          git -C "$canary" add canary.txt
+          git -C "$canary" -c user.name=canary -c user.email=canary@invalid commit -q -m canary
+          cstatus=0
+          "$gitleaks" git --no-banner --redact --ignore-gitleaks-allow --config "$config" \
+            --gitleaks-ignore-path "$work/no-ignore" --report-format json \
+            --report-path "$work/canary.json" "$canary" || cstatus=$?
+          cfound="$(jq -r '.[] | "\(.RuleID) \(.File):\(.StartLine)"' "$work/canary.json")"
+          echo "canary: exit $cstatus, findings: ${cfound:-none}"
+          if [ "$cstatus" -ne 1 ] || [ "$cfound" != "github-pat canary.txt:1" ]; then
+            echo "::error::gitleaks canary must be exactly one github-pat finding (default rules, inline allow ignored)."
+            exit 1
+          fi
+
+          status=0
+          "$gitleaks" git --no-banner --redact --ignore-gitleaks-allow --config "$config" \
+            --gitleaks-ignore-path "$work/no-ignore" --report-format json \
+            --report-path "$work/report.json" . || status=$?
+          found="$(jq -r '.[] | "\(.RuleID) \(.File):\(.StartLine) commit \(.Commit)"' "$work/report.json")"
+          echo "history scan: exit $status, $(git rev-list --all --count) commits on all refs, findings: ${found:-none}"
+
+          # The checked-out tree as well: git log -p shows no diff for a merge commit, so a line that
+          # only a conflict resolution introduced is seen here (for the commit under test) and not above.
+          tstatus=0
+          "$gitleaks" dir --no-banner --redact --ignore-gitleaks-allow --config "$config" \
+            --gitleaks-ignore-path "$work/no-ignore" --report-format json \
+            --report-path "$work/tree.json" . || tstatus=$?
+          tfound="$(jq -r '.[] | "\(.RuleID) \(.File):\(.StartLine)"' "$work/tree.json")"
+          echo "tree scan: exit $tstatus, findings: ${tfound:-none}"
+
+          if [ "$status" -ne 0 ] || [ -n "$found" ] || [ "$tstatus" -ne 0 ] || [ -n "$tfound" ]; then
+            echo "::error::gitleaks found secrets (values redacted). Rotate them first; removing them from"
+            echo "::error::history doesn't revoke them. See .gitleaks.toml for false positives."
+            exit 1
+          fi
+
+      # D5 (ASVS 14.2.1; T4): every advisory OSV knows for package-lock.json, dev dependencies included.
+      # Accepted ones are ignored only through osv-scanner.toml, which must hold nothing but
+      # IgnoredVulns entries, each with an id, a reason and an ignoreUntil date (after which the step
+      # fails again), and name exactly the GHSA IDs in docs/security/accepted-risks.md.
+      - name: Dependency vulnerability scan of package-lock.json (osv-scanner; fails on any advisory not accepted)
+        shell: bash
+        env:
+          OSV_SCANNER_VERSION: 2.7.1
+          OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+        run: |
+          set -euo pipefail
+          python3 -I - osv-scanner.toml docs/security/accepted-risks.md <<'PY'
+          import datetime, re, sys, tomllib
+          with open(sys.argv[1], "rb") as f:
+              config = tomllib.load(f)
+          errors = []
+          if set(config) != {"IgnoredVulns"}:
+              errors.append(f"top-level keys must be exactly IgnoredVulns, got {sorted(config)}")
+          ids = []
+          for entry in config.get("IgnoredVulns", []):
+              if set(entry) != {"id", "ignoreUntil", "reason"}:
+                  errors.append(f"entry keys must be id, ignoreUntil, reason: {sorted(entry)}")
+                  continue
+              if not isinstance(entry["ignoreUntil"], datetime.datetime) or not str(entry["reason"]).strip():
+                  errors.append(f"{entry['id']!r}: ignoreUntil must be a date-time and reason non-empty")
+              ids.append(entry["id"])
+          with open(sys.argv[2], encoding="utf-8") as f:
+              accepted = sorted(set(re.findall(r"GHSA(?:-[0-9a-z]{4}){3}", f.read())))
+          if sorted(ids) != accepted:
+              errors.append(f"osv-scanner.toml ids {sorted(ids)} != accepted-risks.md {accepted}")
+          for e in errors:
+              print(f"::error::{e}")
+          print(f"osv-scanner.toml: {len(ids)} ignored advisories, matching accepted-risks.md: {not errors}")
+          sys.exit(1 if errors else 0)
+          PY
+          osv="${RUNNER_TEMP}/osv-scanner"
+          curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --retry-delay 5 \
+            -o "$osv" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $osv" | sha256sum --check --strict -
+          chmod +x "$osv"
+          "$osv" --version
+          "$osv" scan source --config osv-scanner.toml --lockfile package-lock.json
 
       - name: Secrets, dependency and misconfiguration scan (fails on High/Critical)
         run: |
