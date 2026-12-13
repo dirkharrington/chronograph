@@ -73,8 +73,8 @@ pull requests with both required checks green.
 ## Security
 
 The baseline is OWASP ASVS 4.0.3 Level 1. The app has a strict Content Security Policy and makes no runtime network
-calls beyond its own files. CI runs lint, tests, a build-output gate, `npm audit`, semgrep, trivy (dependencies, secrets and
-misconfiguration) and zizmor. See `docs/security/`.
+calls beyond its own files. CI runs lint, tests, a build-output gate, `npm audit`, gitleaks (full history), osv-scanner,
+semgrep, trivy (dependencies, secrets and misconfiguration) and zizmor. See `docs/security/`.
 
 ## Credits
 
