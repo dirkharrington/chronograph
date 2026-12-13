@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.9.1** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.10.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -102,7 +102,17 @@ export type TimerEvent =
   | { readonly type: 'reset' }
   | { readonly type: 'stop' }
   | { readonly type: 'tick'; readonly now: number }
-  | { readonly type: 'addMinute'; readonly now: number };
+  | { readonly type: 'addMinute'; readonly now: number }                        // ringing only: fresh 60 s segment
+  | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number }; // 1.10.0, running and paused only (B1)
+
+/**
+ * 1.10.0 (B1, design 3.2, ADR 0006). Step of the CountdownBlock "+1 min" and "−1 min" buttons: adjust(+/-ADJUST_STEP_MS).
+ */
+export const ADJUST_STEP_MS = 60_000;
+/** 1.10.0. Longest segment an adjustment may produce: MAX_SECONDS * 1000 (24 h, the parser's cap; tested equal). */
+export const MAX_SEGMENT_MS = 86_400_000;
+/** 1.10.0. A negative adjustment never leaves less than this remaining (unless less already remained: then it is ignored). */
+export const MIN_ADJUSTED_REMAINING_MS = 1_000;
 
 /**
  * Allowed excess of endsAtMs - now over segmentMs for a running timer (1.5.0, design 3.2). Covers Date.now() jitter and
@@ -115,8 +125,38 @@ export const CLOCK_SKEW_TOLERANCE_MS = 1_000;
  * tick on running (1.5.0): now >= endsAtMs -> ringing (endedAtMs = endsAtMs). Otherwise, if
  * endsAtMs - now > segmentMs + CLOCK_SKEW_TOLERANCE_MS (wall clock set back, or a stored value edited), REBASE: a new
  * running state with the same timer and segmentMs and endsAtMs = now + segmentMs. Otherwise the same object.
+ *
+ * adjust (1.10.0, B1; design 3.2, ADR 0006). Changes the time left of a running or paused timer by a signed deltaMs and
+ * the segment by the SAME amount, so elapsed (segmentMs - remaining) is unchanged and progress stays in 0..1.
+ * - Returns the SAME object when: state is idle (with or without a missed note) or ringing (the alert uses addMinute); deltaMs is not
+ *   a safe integer or is 0; state is running and its remaining r = clamp(endsAtMs - now, 0, segmentMs) is 0 (the timer
+ *   has ended: the next tick rings it); or the applied amount below is 0.
+ * - r = the clamped value above when running, remainingMs when paused (now is ignored for paused).
+ * - applied = deltaMs > 0 ? min(deltaMs, max(MAX_SEGMENT_MS - segmentMs, 0))
+ *                         : -min(-deltaMs, max(r - MIN_ADJUSTED_REMAINING_MS, 0)).
+ *   So a negative adjustment that would leave less than MIN_ADJUSTED_REMAINING_MS leaves exactly that (ignored when r <= 1 s)
+ *   and a positive one clamps so segmentMs never exceeds MAX_SEGMENT_MS (24 h).
+ * - Result: same timer (TimerSpec unchanged: recents, label and Reset's full duration are unaffected),
+ *   segmentMs' = segmentMs + applied, r' = r + applied. Running: { running, endsAtMs: now + r', segmentMs' } (this also
+ *   rebases a running state whose endsAtMs was beyond the tolerance, since r was clamped). Paused: { paused,
+ *   remainingMs: r', segmentMs' }.
+ * - Invariants (property-tested): segmentMs' - r' === segmentMs - r; 1_000 <= segmentMs' <= MAX_SEGMENT_MS;
+ *   0 <= r' <= segmentMs'; all fields stay integers; activeKey.decode accepts the result unchanged.
+ * addMinute is unchanged and still ringing-only; adjust and addMinute never act in the same state.
  */
 export function timerReducer(state: TimerState, event: TimerEvent): TimerState;
+
+/**
+ * 1.10.0 (B1). Whether a button that dispatches adjust(deltaMs) is enabled. Pure, never throws. remainingMs is the
+ * caller's TimerView.remainingMs (the view updates once per displayed second, so this flips with the digits).
+ * True only when: state is running or paused; deltaMs is a non-zero safe integer; not (running and remainingMs <= 0); and
+ * - deltaMs > 0: state.segmentMs + deltaMs <= MAX_SEGMENT_MS (the whole step fits under 24 h);
+ * - deltaMs < 0: remainingMs > -deltaMs (so "−1 min" is disabled at 60 s or less, i.e. whenever the digits show 1:00 or
+ *   less; above that the reducer may still clamp to MIN_ADJUSTED_REMAINING_MS, e.g. 60.5 s - 60 s leaves 1 s).
+ * The reducer does not call this: it clamps on its own, so a stale enabled button (another tab, a click within the same
+ * displayed second) can never take the timer below 1 s or a segment above 24 h.
+ */
+export function canAdjust(state: TimerState, remainingMs: number, deltaMs: number): boolean;
 
 /** clamp(endsAtMs - now, 0, segmentMs) when running; remainingMs when paused; 0 when ringing; 0 when idle. */
 export function remainingMs(state: TimerState, now: number): number;
@@ -325,6 +365,15 @@ export interface TimerActions {
   reset(): void;                     // running|paused -> paused at full duration
   stop(): void;                      // running|paused|ringing -> idle
   addMinute(): void;                 // ringing -> running for 60 s
+  /**
+   * 1.10.0 (B1). Dispatches { type: 'adjust', deltaMs, now: clock.now() }. Returns true when the state changed (it is then
+   * persisted to chronograph.active, re-armed and published like any change), false when the reducer ignored it.
+   * Never records recents. useTimerActions().adjust announces only when it returns true: deltaMs a multiple of 60_000 ->
+   * "Added N minute" / "Removed N minute" with "minutes" for N > 1 (so ±ADJUST_STEP_MS -> "Added 1 minute" /
+   * "Removed 1 minute"); otherwise "Added " / "Removed " + formatDuration(|deltaMs| / 1000). The text names the requested
+   * step, also when the reducer clamped it.
+   */
+  adjust(deltaMs: number): boolean;
   dismissMissed(): void;
 }
 

@@ -1,5 +1,22 @@
 # Contract changelog
 
+## 1.10.0 (2026-12-13)
+Backlog B1, "Adjust a running timer" (ADR 0006, design 2.1, 3.2, 3.3). Minor and non-breaking: one `TimerEvent` variant,
+three constants, one pure function and one action added; no signature removed or changed; no persisted shape changed
+(`chronograph.active` stays v1, no migration). `storage.schema.json`: version and the `SegmentMs` description only;
+`assets.schema.json`: version only.
+- `timerMachine.ts`: `TimerEvent` gains `{ type: 'adjust', deltaMs, now }` for running and paused timers. It changes the
+  time left and `segmentMs` by the same amount, so elapsed time is kept and progress stays in 0..1 (the bar moves back on
+  +1 min and forward on −1 min). Clamps: never below `MIN_ADJUSTED_REMAINING_MS` (1 s) remaining, never a segment above
+  `MAX_SEGMENT_MS` (24 h). No-op when idle, ringing or already ended. `addMinute` is unchanged (ringing only).
+- New `ADJUST_STEP_MS`, `MAX_SEGMENT_MS`, `MIN_ADJUSTED_REMAINING_MS` and pure `canAdjust(state, remainingMs, deltaMs)`
+  for the buttons' enabled state ("−1 min" disabled at 60 s or less).
+- `TimerActions.adjust(deltaMs): boolean` (so `TimerController` too): true when the state changed; `useTimerActions`
+  announces "Added 1 minute" / "Removed 1 minute" only then. Recents are never touched.
+- Meaning of the stored `segmentMs` widens from "full duration, or 60000 after +1 min" to "length of the current segment,
+  including adjustments". Every value the new code writes already passed the v1 guard (integer 1000..86400000,
+  `remainingMs <= segmentMs`), so older app versions read it unchanged.
+
 ## 1.9.1 (2026-12-11)
 From the F20b devsecops review (two Lows). Patch, non-breaking, documentation only: no signature, type, testid or
 persisted shape changed; no app code changes (the merged `src/main.tsx` already does what the text now says). Both
