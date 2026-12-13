@@ -96,7 +96,11 @@ describe('SettingsDialog', () => {
     const group = screen.getByRole('group', { name: 'Alarm sound' });
     await userEvent.click(within(group).getByRole('radio', { name: 'Beeper' }));
     expect(h.services.settings.getSnapshot().soundId).toBe('beeper');
-    await userEvent.click(screen.getByRole('button', { name: 'Preview Wood block' }));
+    const bell = screen.getByRole('button', { name: 'Preview Wood block' });
+    expect(bell).toHaveAttribute('title', 'Preview Wood block');
+    expect(bell.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    await userEvent.click(bell);
+    expect(preview).toHaveBeenCalledTimes(1);
     expect(preview).toHaveBeenCalledWith('wood-block', 70);
   });
 
