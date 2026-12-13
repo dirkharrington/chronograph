@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_SECONDS } from './duration';
+import { activeKey } from '../storage/keys';
 import {
+  ADJUST_STEP_MS,
+  canAdjust,
+  MAX_SEGMENT_MS,
+  MIN_ADJUSTED_REMAINING_MS,
   CLOCK_SKEW_TOLERANCE_MS,
   LATE_RING_THRESHOLD_MS,
   lateRingAt,
@@ -322,5 +328,133 @@ describe('lateRingAt', () => {
   });
   it('threshold exceeds the clock skew tolerance', () => {
     expect(LATE_RING_THRESHOLD_MS).toBeGreaterThan(CLOCK_SKEW_TOLERANCE_MS);
+  });
+});
+
+describe('timerReducer: adjust (B1)', () => {
+  const run = (remaining: number, segmentMs: number): TimerState => ({
+    status: 'running',
+    timer: tea,
+    endsAtMs: NOW + remaining,
+    segmentMs,
+  });
+  const pause = (remaining: number, segmentMs: number): TimerState => ({
+    status: 'paused',
+    timer: tea,
+    remainingMs: remaining,
+    segmentMs,
+  });
+  const adj = (state: TimerState, deltaMs: number, now = NOW) => timerReducer(state, { type: 'adjust', deltaMs, now });
+
+  it('ignores idle and ringing, and addMinute stays (positive control: running adjusts)', () => {
+    const ringing: TimerState = { status: 'ringing', timer: tea, endedAtMs: NOW };
+    expect(adj(idle, 60_000)).toBe(idle);
+    expect(adj(ringing, 60_000)).toBe(ringing);
+    expect(adj(run(100_000, 240_000), 60_000)).not.toBe(run(100_000, 240_000));
+    expect(adj(run(100_000, 240_000), 60_000)).toEqual(run(160_000, 300_000));
+  });
+
+  it('adds to remaining and segment together, keeping elapsed', () => {
+    const r = run(60_000, 240_000);
+    const a = adj(r, 60_000);
+    expect(a).toEqual({ status: 'running', timer: tea, endsAtMs: NOW + 120_000, segmentMs: 300_000 });
+    expect(progress(r, NOW)).toBeCloseTo(0.75);
+    expect(progress(a, NOW)).toBeCloseTo(0.6);
+    const p = adj(pause(60_000, 240_000), 60_000);
+    expect(p).toEqual({ status: 'paused', timer: tea, remainingMs: 120_000, segmentMs: 300_000 });
+    expect(progress(p, NOW)).toBeCloseTo(0.6);
+  });
+
+  it('negative adjustments never leave less than 1 s', () => {
+    expect(remainingMs(adj(run(120_000, 240_000), -60_000), NOW)).toBe(60_000);
+    expect(remainingMs(adj(run(61_000, 240_000), -60_000), NOW)).toBe(1_000);
+    expect(remainingMs(adj(run(60_500, 240_000), -60_000), NOW)).toBe(1_000);
+    const one = run(1_000, 240_000);
+    expect(adj(one, -60_000)).toBe(one);
+    const half = run(500, 240_000);
+    expect(adj(half, -60_000)).toBe(half);
+    expect(remainingMs(adj(pause(61_000, 240_000), -60_000), NOW)).toBe(1_000);
+  });
+
+  it('ignores a running timer that has ended, and the tick still rings; paused at 0 can be extended', () => {
+    const at = run(0, 240_000);
+    const late = run(-5_000, 240_000);
+    expect(adj(at, 60_000)).toBe(at);
+    expect(adj(late, 60_000)).toBe(late);
+    expect(timerReducer(at, { type: 'tick', now: NOW }).status).toBe('ringing');
+    expect(adj(pause(0, 240_000), 60_000)).toEqual(pause(60_000, 300_000));
+  });
+
+  it('caps the segment at 24 h', () => {
+    expect(adj(run(1_000, 86_340_000), 60_000)).toEqual(run(61_000, 86_400_000));
+    expect(adj(run(1_000, 86_399_000), 60_000)).toEqual(run(2_000, 86_400_000));
+    const full = run(1_000, 86_400_000);
+    expect(adj(full, 60_000)).toBe(full);
+  });
+
+  it.each([0, 1.5, NaN, Infinity, -Infinity, 2 ** 53])('ignores deltaMs %s', (d) => {
+    const r = run(100_000, 240_000);
+    expect(adj(r, d)).toBe(r);
+  });
+
+  it('rebases a running state beyond the tolerance', () => {
+    expect(adj(run(245_000, 240_000), 60_000)).toEqual(run(300_000, 300_000));
+  });
+
+  it('keeps invariants over 1000 seeded states and deltas', () => {
+    let seed = 12345;
+    const rnd = () => {
+      seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+      return seed / 4_294_967_296;
+    };
+    const deltas = [1_000, -1_000, 60_000, -60_000, 300_000, -300_000, 86_400_000, -86_400_000];
+    for (let i = 0; i < 1000; i++) {
+      const segmentMs = (1 + Math.floor(rnd() * 86_400)) * 1000;
+      const remaining = Math.floor(rnd() * (segmentMs + 1));
+      const state = i % 2 ? run(remaining, segmentMs) : pause(remaining, segmentMs);
+      const deltaMs = deltas[Math.floor(rnd() * deltas.length)] as number;
+      const next = adj(state, deltaMs);
+      if (next === state) continue;
+      if (next.status !== 'running' && next.status !== 'paused') throw new Error('status');
+      const r2 = remainingMs(next, NOW);
+      expect(next.segmentMs - r2).toBe(segmentMs - remaining);
+      expect(next.segmentMs).toBeGreaterThanOrEqual(1_000);
+      expect(next.segmentMs).toBeLessThanOrEqual(MAX_SEGMENT_MS);
+      expect(r2).toBeGreaterThanOrEqual(0);
+      expect(r2).toBeLessThanOrEqual(next.segmentMs);
+      expect(Number.isInteger(next.segmentMs) && Number.isInteger(r2)).toBe(true);
+      expect(progress(next, NOW)).toBeGreaterThanOrEqual(0);
+      expect(progress(next, NOW)).toBeLessThanOrEqual(1);
+      expect(activeKey.decode(activeKey.encode(next))).toEqual(next);
+    }
+  });
+
+  it('constants match the contract', () => {
+    expect(MAX_SEGMENT_MS).toBe(MAX_SECONDS * 1000);
+    expect(ADJUST_STEP_MS).toBe(60_000);
+    expect(MIN_ADJUSTED_REMAINING_MS).toBe(1_000);
+  });
+});
+
+describe('canAdjust (B1)', () => {
+  const run = (segmentMs: number): TimerState => ({ status: 'running', timer: tea, endsAtMs: NOW + 1000, segmentMs });
+  const pause = (segmentMs: number): TimerState => ({ status: 'paused', timer: tea, remainingMs: 1000, segmentMs });
+  it('is false for idle and ringing', () => {
+    expect(canAdjust(idle, 0, 60_000)).toBe(false);
+    expect(canAdjust({ status: 'ringing', timer: tea, endedAtMs: NOW }, 0, 60_000)).toBe(false);
+  });
+  it('disables -1 min at 60 s or less', () => {
+    expect(canAdjust(run(240_000), 60_000, -60_000)).toBe(false);
+    expect(canAdjust(run(240_000), 60_001, -60_000)).toBe(true);
+    expect(canAdjust(pause(240_000), 60_000, -60_000)).toBe(false);
+  });
+  it('disables +1 min above the 24 h segment', () => {
+    expect(canAdjust(run(86_340_000), 5000, 60_000)).toBe(true);
+    expect(canAdjust(run(86_340_001), 5000, 60_000)).toBe(false);
+  });
+  it('handles remaining 0 and invalid deltas', () => {
+    expect(canAdjust(run(240_000), 0, 60_000)).toBe(false);
+    expect(canAdjust(pause(240_000), 0, 60_000)).toBe(true);
+    for (const d of [0, 1.5, NaN, Infinity, 2 ** 53]) expect(canAdjust(run(240_000), 100_000, d)).toBe(false);
   });
 });

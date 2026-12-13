@@ -26,7 +26,8 @@ export type TimerEvent =
   | { readonly type: 'reset' }
   | { readonly type: 'stop' }
   | { readonly type: 'tick'; readonly now: number }
-  | { readonly type: 'addMinute'; readonly now: number };
+  | { readonly type: 'addMinute'; readonly now: number }
+  | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number };
 
 const IDLE = { status: 'idle' } as const;
 
@@ -56,6 +57,13 @@ function clampRunning(state: RunningState, now: number): RunningState {
 }
 const ADD_MINUTE_MS = 60_000;
 
+/** Step of the CountdownBlock "+1 min" and "-1 min" buttons (contract 1.10.0, B1). */
+export const ADJUST_STEP_MS = 60_000;
+/** Longest segment an adjustment may produce: the parser's 24 h cap. */
+export const MAX_SEGMENT_MS = 86_400_000;
+/** A negative adjustment never leaves less than this remaining. */
+export const MIN_ADJUSTED_REMAINING_MS = 1_000;
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -63,6 +71,43 @@ function clamp(value: number, min: number, max: number): number {
 function pausedAtFull(timer: TimerSpec): TimerState {
   const full = timer.durationSeconds * 1000;
   return { status: 'paused', timer, remainingMs: full, segmentMs: full };
+}
+
+type AdjustableState = Extract<TimerState, { status: 'running' | 'paused' }>;
+
+/** Remaining time of a running or paused state, as the reducer sees it. */
+function adjustableRemaining(state: AdjustableState, now: number): number {
+  return state.status === 'running' ? clamp(state.endsAtMs - now, 0, state.segmentMs) : state.remainingMs;
+}
+
+/** The part of deltaMs that fits: capped by the 24 h segment going up, and by 1 s remaining going down. */
+function appliedDelta(deltaMs: number, segmentMs: number, remaining: number): number {
+  return deltaMs > 0
+    ? Math.min(deltaMs, Math.max(MAX_SEGMENT_MS - segmentMs, 0))
+    : -Math.min(-deltaMs, Math.max(remaining - MIN_ADJUSTED_REMAINING_MS, 0));
+}
+
+function adjustState(state: AdjustableState, deltaMs: number, now: number): TimerState {
+  if (!Number.isSafeInteger(deltaMs)) return state;
+  const remaining = adjustableRemaining(state, now);
+  if (state.status === 'running' && remaining === 0) return state;
+  const applied = appliedDelta(deltaMs, state.segmentMs, remaining);
+  if (applied === 0) return state;
+  const segmentMs = state.segmentMs + applied;
+  return state.status === 'running'
+    ? { ...state, endsAtMs: now + remaining + applied, segmentMs }
+    : { ...state, remainingMs: remaining + applied, segmentMs };
+}
+
+/**
+ * Whether a button dispatching adjust(deltaMs) is enabled (contract 1.10.0). remainingMs is the view's remainingMs.
+ * The reducer does not call this: it clamps on its own.
+ */
+export function canAdjust(state: TimerState, remainingMs: number, deltaMs: number): boolean {
+  if (state.status !== 'running' && state.status !== 'paused') return false;
+  if (!Number.isSafeInteger(deltaMs) || deltaMs === 0) return false;
+  if (state.status === 'running' && remainingMs <= 0) return false;
+  return deltaMs > 0 ? state.segmentMs + deltaMs <= MAX_SEGMENT_MS : remainingMs > -deltaMs;
 }
 
 /** Transition table: design doc section 3.2. Ignored events return the SAME state object. */
@@ -87,6 +132,8 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
           return pausedAtFull(state.timer);
         case 'stop':
           return IDLE;
+        case 'adjust':
+          return adjustState(state, event.deltaMs, event.now);
         case 'tick':
           return event.now >= state.endsAtMs
             ? { status: 'ringing', timer: state.timer, endedAtMs: state.endsAtMs }
@@ -96,6 +143,8 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
       }
     case 'paused':
       switch (event.type) {
+        case 'adjust':
+          return adjustState(state, event.deltaMs, event.now);
         case 'resume':
           return {
             status: 'running',
