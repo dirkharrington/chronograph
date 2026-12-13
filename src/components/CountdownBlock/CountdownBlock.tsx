@@ -1,9 +1,15 @@
 import { formatClock, toDisplayLabel } from '../../domain/duration';
+import { ADJUST_STEP_MS, canAdjust } from '../../domain/timerMachine';
 import { useTimer, useTimerActions } from '../../timer/useTimer';
 import styles from './CountdownBlock.module.css';
 import { MissedNote } from './MissedNote';
 import { ProgressBar } from './ProgressBar';
 import { useDocumentTitle } from './useDocumentTitle';
+
+const ADJUST_BUTTONS = [
+  { name: '\u22121 min', delta: -ADJUST_STEP_MS },
+  { name: '+1 min', delta: ADJUST_STEP_MS },
+] as const;
 
 export function CountdownBlock() {
   const view = useTimer();
@@ -61,6 +67,26 @@ export function CountdownBlock() {
           >
             Reset
           </button>
+        </div>
+      ) : null}
+      {active ? (
+        <div role="group" aria-label="Adjust time" className={styles.controls}>
+          {ADJUST_BUTTONS.map(({ name, delta }) => {
+            const enabled = canAdjust(state, view.remainingMs, delta);
+            return (
+              <button
+                key={name}
+                type="button"
+                className={styles.button}
+                aria-disabled={enabled ? undefined : true}
+                onClick={() => {
+                  if (enabled) actions.adjust(delta);
+                }}
+              >
+                {name}
+              </button>
+            );
+          })}
         </div>
       ) : null}
       {idle && view.missed !== null ? (
