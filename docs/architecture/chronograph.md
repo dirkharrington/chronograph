@@ -2,8 +2,9 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.9.1): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
-- Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`, `0005-hosting-github-pages.md`
+- Contract (v1.10.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`, `0005-hosting-github-pages.md`, `0006-adjust-running-timer.md`
+- Backlog (2026-12-13): B19 done; B1 "Adjust a running timer" designed in contract 1.10.0 (2.1, 2.2, 3.2, 3.3, T2, tasks B1a-B1d in section 11)
 - Hosting (Q2, user 2026-12-11): GitHub Pages, project site `https://<user>.github.io/chronograph/` (ADR 0005, sections 6.1, 6.2, 8.1)
 
 ---
@@ -46,7 +47,7 @@ Media queries for them are written only as section 7.1 says (`MEDIA` strings fro
 ├─ <TopBar/>              <header>         app name · <StatusChips/> · Settings button
 ├─ <main>
 │  ├─ <CountdownBlock/>   <section aria-labelledby="timer-label">
-│  │    label · digits (role="timer") · <ProgressBar/> · Pause|Resume · Reset · <MissedNote/>
+│  │    label · digits (role="timer") · <ProgressBar/> · Pause|Resume · Reset · −1 min · +1 min (B1) · <MissedNote/>
 │  ├─ <CommandBar/>       <form aria-label="New timer">
 │  │    <input> · Start button · <ParsePreview/> (id referenced by aria-describedby)
 │  └─ <RecentsArea/>      <section aria-labelledby="recents-heading">
@@ -65,7 +66,7 @@ Media queries for them are written only as section 7.1 says (`MEDIA` strings fro
 |---|---|---|
 | Background | `div` with `aria-hidden="true"`, image set with `element.style.setProperty('--bg-image', url)` (CSSOM, CSP-safe), scrim overlay from tokens | Cross-fades on change (none under `prefers-reduced-motion`). Plain uses `--color-bg`. `tone` from the manifest picks `--scrim-on-light-photo` or `--scrim-on-dark-photo` so text keeps contrast |
 | TopBar | `header`. App name is text, not `h1` (the `h1` is the timer label, visually styled) | StatusChips: **Offline** (`data-testid=status-offline`, informational: "Offline · everything still works"), **Not saving** (`status-storage`, shown when storage is unavailable, with a tooltip and `aria-describedby` text). Settings button opens the dialog, `aria-haspopup="dialog"` |
-| CountdownBlock | `section`. Label in `h1#timer-label`. Digits `role="timer"` (`aria-live` off by default) with `data-testid=countdown-digits`. ProgressBar `role="progressbar"`, `aria-valuemin=0`, `aria-valuemax=100`, `aria-valuenow`=elapsed %, `aria-label="Elapsed"`. Container `tabIndex=-1` so focus can move here after Start | Digits use `font-variant-numeric: tabular-nums`. Pause and Resume are one toggle button (`aria-pressed` is not used: the label changes "Pause"/"Resume"). Reset returns to full duration, paused |
+| CountdownBlock | `section`. Label in `h1#timer-label`. Digits `role="timer"` (`aria-live` off by default) with `data-testid=countdown-digits`. ProgressBar `role="progressbar"`, `aria-valuemin=0`, `aria-valuemax=100`, `aria-valuenow`=elapsed %, `aria-label="Elapsed"`. Container `tabIndex=-1` so focus can move here after Start | Digits use `font-variant-numeric: tabular-nums`. Pause and Resume are one toggle button (`aria-pressed` is not used: the label changes "Pause"/"Resume"). Reset returns to full duration, paused (the duration as started, `timer.durationSeconds`: adjustments are dropped, as after the alert's +1 min today). **Adjust (B1, contract 1.10.0)**: while running or paused, a second row under Pause and Reset, `div role="group" aria-label="Adjust time"` with two `button`s in this order: "−1 min" (U+2212 MINUS SIGN, not a hyphen) then "+1 min". The accessible name is the visible text, as for the alert's existing "+1 min" (WCAG 2.5.3 label in name, so voice users can say what they see). Click calls `useTimerActions().adjust(-ADJUST_STEP_MS)` / `adjust(+ADJUST_STEP_MS)`. Enabled state is `canAdjust(view.state, view.remainingMs, delta)`: "−1 min" is off at 60 s or less (digits 1:00 or less), "+1 min" when the segment would pass 24 h. Off is `aria-disabled="true"`, not the `disabled` attribute, so a focused button keeps focus when it turns off at 1:00; a click or Enter/Space on it does nothing and announces nothing. Focus stays on the pressed button. Same `.button` class (`--target-min`, 44 px); the off style uses `--color-text-muted` and drops the hover accent (tokens only). No keyboard shortcut (2.3). Hidden while idle or ringing |
 | CommandBar | `form` with `aria-label="New timer"`. `input type="text"`, `maxLength=160` (`MAX_INPUT_CODE_UNITS`; a typing aid, the parser enforces the limits, 3.1), `autocomplete="off"`, `spellcheck=false`, `enterkeyhint="go"`, `<label>` "Set a timer" (may be visually hidden; the placeholder is never the only name), `aria-describedby=parse-preview`, `aria-invalid` when Enter was pressed on an invalid entry | Preview recalculates on every input change (pure, synchronous). Enter: if `ok`, start, clear the input and move focus to CountdownBlock. If not ok, keep the text, set `aria-invalid` and the error message. Esc inside the bar clears and blurs it. CommandBar handles Enter and Esc itself; `resolveShortcut` returns null for them in the bar (2.3) |
 | ParsePreview | `p#parse-preview`, `data-testid=parse-preview`. Not a live region (the input's description is read on focus). Start also announces through LiveAnnouncer | Shows `tea · 4 min`, `4 min`, or a hint: empty: "Type a name and a time, like tea 4m". no-duration: "Add a time, like 5m, 1:30 or 1h15". zero: "Needs at least 1 second". too-long: "Up to 24 hours". label-too-long: "Name up to 40 characters". input-too-long: "That's too long" |
 | RecentsGrid | `section` with `h2#recents-heading` "Recent". `ol` of cards. Each card has a primary `button` ("Restart tea, 4 min", with an Alt+N hint in `aria-keyshortcuts="Alt+1"`) and a secondary icon `button` "Delete tea, 4 min". `data-testid=recent-card` | Desktop: 5 columns x 2 rows. Tablet: auto-fill, 180 px minimum. Phone: 2 columns inside RecentsSheet. Deleting moves focus to the next card, or the previous one, or the heading |
@@ -74,7 +75,7 @@ Media queries for them are written only as section 7.1 says (`MEDIA` strings fro
 | SettingsDialog | Native `<dialog>` via `showModal()` (focus trap, inert background, Esc closes). `h2` "Settings". Sound: `fieldset`/`legend` + radios, each row with a "Preview <title>" button. Volume: `input type=range` 0-100 step 5, `aria-valuetext="70%"`. Notifications: `button role="switch" aria-checked`. Background: radios rendered as thumbnails with `title` as the accessible name, plus "Plain". Theme: radios Light/Dark/System. Credits: `details` listing `manifest.credits` | Changes apply and save immediately (no Save button). Enabling notifications calls `notifier.request()` inside the click handler. If denied, the switch stays off with the text "Blocked in browser settings". Focus returns to the Settings button on close |
 | TimesUpAlert | `<dialog>` modal, `role="alertdialog"`, `aria-labelledby` ("Time's up") + `aria-describedby` (label, then "Ended at 14:05" when the ring is late), `data-testid=times-up` | Stop (primary, autofocus) and "+1 min". Esc (dialog `cancel`) = Stop. If audio is locked: "Click anywhere to turn on sound". Pulsing ring animation, static under reduced motion. **"Ended at HH:MM"** (contract 1.7.0, Q12 answered yes): shown exactly when `useTimer().lateRing !== null`, with `HH:MM` = `formatClockTime(lateRing.endedAtMs)` (local 24-hour, leading zeros, no date). The controller sets `lateRing` when this tab starts a ring more than 60 s after the timer's end (3.3), whether the ring comes from a reload, a wake after sleep, a throttled tab or another tab's state. The component keeps no state of its own for it: the 1.6.0 first-render latch (`useState(ringing)`) is removed. A ring that starts on time (60 s late or less) shows no "Ended at". App still mounts TimesUpAlert for the page's lifetime (F19), now for the dialog's focus and sound handling, no longer for this text |
 | Toasts | `role="status"` | Offline ready (once, auto-hide 6 s). Update available: persistent with Reload and Dismiss, **shown only while `useTimer().state.status === 'idle'`** (contract 1.8.0; was "suppressed while ringing"). Held back while running, paused or ringing, because a reload loads a fresh document whose audio is locked again until the next gesture, so the next ring could be silent (T15). `needRefresh` stays true while held back, so the toast appears as soon as the timer is idle again (after Stop or Esc; Reset leaves the timer paused, so the toast stays held back). A missed note is idle, so the toast may show with it. Reload calls `pwa.update()`, which reloads **this tab only** (3.10) |
-| LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min) |
+| LiveAnnouncer | visually hidden `div aria-live="polite"` | Announces: "tea, 4 min, started", "Paused", "Resumed", "Reset", "Stopped", "1 minute left" (only when the timer is longer than 2 min; the 2-min test uses the current `segmentMs`, so it includes adjustments), "Added 1 minute" / "Removed 1 minute" (B1, only when `adjust` returned true). "1 minute left" re-arms whenever more than a minute remains, so +1 min at 0:50 announces it again at 1:00. A −1 min that lands at 1:00 or less triggers "1 minute left" inside the same action; the following "Removed 1 minute" replaces it in the polite region (accepted: the user just acted and the digits show the time) |
 | ErrorBoundary | Fallback `main` with "Something went wrong" (no stack trace), "Reload" and "Reset saved data" (removes `chronograph.settings`, `.recents` and `.active` through `AppStorage.forceRemove`, which ignores the version gate, so newer-version data goes too (3.11), then reloads) | ASVS 7.4.1; recovers from a corrupt state the guards didn't catch |
 
 ### 2.2 States
@@ -83,8 +84,8 @@ Media queries for them are written only as section 7.1 says (`MEDIA` strings fro
 |---|---|---|---|---|
 | **Empty** (idle, no recents, first visit) | Dimmed `0:00`, label "Ready" | Placeholder "tea 4m", hint preview | PresetChips, then "Your last 10 timers will appear here" | Toast "Ready to work offline" once the SW has precached |
 | **Idle with recents** | Dimmed `0:00`, label "Ready" | Same | PresetChips, then a grid of up to 10 cards, newest first | |
-| **Running** | Label, live digits, progress filling, Pause and Reset | Ready for a new timer (starting a new one replaces the current) | Card of the running timer moved to first place | Title `4:00 · tea · Chronograph`, updated each second while visible |
-| **Paused** | Digits at reduced emphasis + "Paused" badge, Resume and Reset | Same | Same | Title `Paused · 3:12 · tea` |
+| **Running** | Label, live digits, progress filling, Pause and Reset; below them −1 min and +1 min (B1; −1 min off at 1:00 or less) | Ready for a new timer (starting a new one replaces the current) | Card of the running timer moved to first place | Title `4:00 · tea · Chronograph`, updated each second while visible |
+| **Paused** | Digits at reduced emphasis + "Paused" badge, Resume and Reset; −1 min and +1 min as when running (the timer stays paused) | Same | Same | Title `Paused · 3:12 · tea` |
 | **Ringing** | Shows `0:00`, progress full (behind the alert) | Inert (modal) | Inert | TimesUpAlert open, with "Ended at HH:MM" under the label only when the ring started more than 60 s after the end (`lateRing`, 3.3: after a reload, a wake from sleep, heavy throttling, or adopted late from another tab). Sound loops. Title flashes `Time's up: tea` (or `Time's up` with no label) / the flasher's base, which stays at its default `Chronograph`. The CountdownBlock title effect (F14) writes `document.title` for idle, running and paused only and leaves it alone while ringing; `alarm.silence()` restores `Chronograph` before that effect sets the next state's title. Notification if the page is hidden and notifications are enabled and granted |
 | **Missed** (restored more than 60 min after end) | Idle + MissedNote "‘tea’ finished at 14:05" with Dismiss | Same | Same | No sound |
 | **Offline** | No change | No change | No change | Offline chip in TopBar. Every feature works |
@@ -114,6 +115,12 @@ Esc in a non-bar text input (`text-input`) stops a running or paused timer, like
 other text field sits inside a modal, so this only matters if a non-modal text field is added later; revisit then.
 
 Known limitation: on Linux, Chrome and Firefox reserve Alt+1-9 for tab switching, so the page never receives them (Q7).
+
+**No adjust shortcut (B1, contract 1.10.0).** `resolveShortcut` is unchanged. `+`, `-`, `=` and `_` are printable, so
+outside a text field they already focus the bar and insert themselves (the "type anywhere" row); binding them would make
+those keys mean two things depending on the timer's status. ArrowUp/ArrowDown on target `other` scroll the page, and
+Ctrl/Meta combinations are browser zoom. The −1 min and +1 min buttons are in the tab order after Reset. A shortcut is
+open question Q17.
 
 ---
 
@@ -221,15 +228,40 @@ U+200D, spaces and U+E0020 under 50 ms. Property: `normaliseLabel` is idempotent
 ### 3.2 Timer state machine (`src/domain/timerMachine.ts`, pure)
 
 States: `idle`, `running{timer, endsAtMs, segmentMs}`, `paused{timer, remainingMs, segmentMs}`, `ringing{timer, endedAtMs}`.
-`segmentMs` is the length of the current run (the full duration, or 60 000 after +1 min). It keeps progress right across
-pause, resume and +1 min.
+`segmentMs` is the length of the current run: the full duration, 60 000 after the alert's +1 min, and since 1.10.0
+changed by every adjustment (below). It keeps progress right across pause, resume, +1 min and adjustments.
 
-| From \ Event | start(timer) | pause | resume | reset | stop | tick | addMinute |
-|---|---|---|---|---|---|---|---|
-| idle | running (endsAt = now + d, segment = d) | - | - | - | - | - | - |
-| running | running (new timer) | paused (remaining = clamp(endsAt - now)) | - | paused (remaining = segment = d) | idle | now >= endsAt: ringing (endedAt = endsAt). endsAt - now > segment + 1 000: **rebase**, running (endsAt = now + segment, same timer and segment). Otherwise `-` | - |
-| paused | running (new timer) | - | running (endsAt = now + remaining) | paused (remaining = segment = d) | idle | - | - |
-| ringing | running (new timer) | - | - | - | idle | - | running (endsAt = now + 60 000, segment = 60 000) |
+| From \ Event | start(timer) | pause | resume | reset | stop | tick | addMinute | adjust(delta) (1.10.0) |
+|---|---|---|---|---|---|---|---|---|
+| idle | running (endsAt = now + d, segment = d) | - | - | - | - | - | - | - |
+| running | running (new timer) | paused (remaining = clamp(endsAt - now)) | - | paused (remaining = segment = d) | idle | now >= endsAt: ringing (endedAt = endsAt). endsAt - now > segment + 1 000: **rebase**, running (endsAt = now + segment, same timer and segment). Otherwise `-` | - | r = clamp(endsAt - now, 0, segment); r = 0: `-`. Else running (endsAt = now + r + a, segment + a), a = applied amount below; a = 0: `-` |
+| paused | running (new timer) | - | running (endsAt = now + remaining) | paused (remaining = segment = d) | idle | - | - | paused (remaining + a, segment + a); a = 0: `-` |
+| ringing | running (new timer) | - | - | - | idle | - | running (endsAt = now + 60 000, segment = 60 000) | - |
+
+**Adjusting a running or paused timer (B1, contract 1.10.0, ADR 0006).** `adjust` carries a signed integer `deltaMs`
+(the buttons send ±60 000) and `now`.
+- **Applied amount** `a`: for `delta > 0`, `min(delta, 86 400 000 - segment)` (the segment, and so the time left, never
+  passes 24 h, the parser's `MAX_SECONDS`); for `delta < 0`, `-min(-delta, max(r - 1 000, 0))` (never below 1 s left;
+  with 1 s or less left it does nothing). A non-integer, unsafe or zero `delta` does nothing.
+- **Progress: the segment moves with the time left.** `segment' = segment + a` and `r' = r + a`, so elapsed
+  (`segment - r`) is unchanged. The bar is `elapsed / segment`: +1 min moves it back a little (3 min into a 4 min
+  timer: 75% to 60%), −1 min moves it forward (1 min into a 4 min timer: 25% to 33%), and the bar never reaches 100%
+  from an adjustment because of the 1 s floor. It stays in 0..100% because `0 <= r' <= segment'` holds whenever `0 <= r <= segment` did. The bar's existing
+  width transition (`--duration-base`, none under reduced motion) makes the move visible rather than a jump. Why not
+  the alternatives: ADR 0006.
+- **Running timer that has already ended** (`r = 0`, the tick hasn't run yet): `-`. The tick rings it and the alert
+  offers +1 min. This keeps "a timer that reached its end always rings" (goal 2) true even when a click lands in the
+  same millisecond.
+- **Rebase for free**: `r` is clamped to the segment, and the result sets `endsAt = now + r'`, so an adjustment also
+  repairs a running state that was beyond the clock-skew tolerance. A fresh adjusted state has `endsAt - now = r' <=
+  segment'`, so it is never rebased afterwards.
+- **What doesn't change**: the `TimerSpec` (label, `durationSeconds`), so recents, the label and Reset (back to the
+  duration as started) are untouched; `ringing`, `idle` and the missed note; `addMinute`, still ringing-only. `adjust`
+  and `addMinute` never apply in the same state, so there is no ordering question between them.
+- **Enabled state** (pure `canAdjust(state, remainingMs, delta)`): running or paused, not ended, and the whole step
+  fits: `segment + delta <= 86 400 000` for +, `remainingMs > -delta` for −. With `remainingMs` from the view, which
+  changes once per displayed second, "−1 min" turns off exactly when the digits show 1:00. The reducer clamps on its own,
+  so a stale enabled button can't break the bounds.
 
 `-` returns the same state object. `tick` before the end time returns the same object (the controller derives
 `remainingMs` itself), unless it rebases. `restoreTimer` applies the ADR 0002 policy (ring window 60 min, otherwise
@@ -317,12 +349,19 @@ set back, or the stored value was edited (devtools, an extension, another tab). 
   would be dropped, leaving the old timer stored (3.11). Follows
   `storage.onExternalChange(activeKey)`: adopts the other tab's state without writing it back (no echo loop).
 - Boot: `restoreTimer(storage.read(activeKey), clock.now())`.
+- **Adjust** (1.10.0, B1): `adjust(deltaMs)` is `dispatch({ type: 'adjust', deltaMs, now: clock.now() })` and returns
+  `next !== prev`. Nothing else is new: the usual `commit` persists the adjusted running or paused state to
+  `chronograph.active` (reload keeps it), re-arms the deadline to the new `endsAtMs`, re-arms the display tick and
+  publishes a new snapshot at once (the state object changed). Another tab adopts it through `onExternalChange` and
+  `restoreTimer`, which returns it unchanged because `endsAt - now <= segment`. Two tabs adjusting in the same instant:
+  last write wins, as for every other action. `lateRing` is unaffected (adjust never produces or leaves `ringing`).
 
 ### 3.4 Recents (`src/domain/recents.ts` pure, `src/recents/recentsStore.ts`)
 
 - `addRecent`: merge key = lower-cased label (or empty) + duration. A merged entry keeps its `id`, takes the new label casing
   and `lastUsedAtMs`, and moves to the front. The list is capped at 10 (the oldest drops off).
-- Added when a timer **starts** from the bar, a preset or a card. +1 min and resume don't add.
+- Added when a timer **starts** from the bar, a preset or a card. The alert's +1 min, the countdown's −1 min and +1 min
+  (B1) and resume don't add, and an adjusted timer's card keeps its original duration.
 - `remove(id)`. No "clear all" (not required; easy to add).
 - The store persists on change and follows `onExternalChange`.
 
@@ -541,7 +580,8 @@ flowchart LR
   RC -->|"restart(i)"| TA
   KB -->|"togglePause / stop / focusBar / restartRecent"| TA
   TA -->|"add(spec)"| RS
-  TA -->|"start/pause/stop"| TC
+  TA -->|"start/pause/stop/adjust"| TC
+  UI -->|"−1 min / +1 min: adjust(±60 000), B1"| TA
   TC <-->|"events, state"| TR
   RS <--> AR
   TC <-->|"chronograph.active"| AS
@@ -594,7 +634,14 @@ Full schema: `contracts/storage.schema.json`. Rationale: ADR 0003.
 |---|---|---|
 | `chronograph.settings` | `{version:1, soundId, volume 0-100, backgroundId, theme, notificationsEnabled}` | any settings change |
 | `chronograph.recents` | `{version:1, items: [{id uuid, label or null, durationSeconds 1-86400, lastUsedAtMs}] at most 10}` | a timer starts; delete |
-| `chronograph.active` | `{version:1, timer:{label, durationSeconds}, state: running{endsAtMs, segmentMs} or paused{remainingMs, segmentMs} or ringing{endedAtMs}}`; removed when idle | every timer state change |
+| `chronograph.active` | `{version:1, timer:{label, durationSeconds}, state: running{endsAtMs, segmentMs} or paused{remainingMs, segmentMs} or ringing{endedAtMs}}`; removed when idle | every timer state change, including an adjustment (B1) |
+
+**B1 needs no schema change (contract 1.10.0).** An adjustment is stored as the new `endsAtMs` (running) or
+`remainingMs` (paused) plus the new `segmentMs`. Every value it can produce already passes the v1 guard: integers,
+`segmentMs` 1 000..86 400 000 (the reducer caps at 24 h), `remainingMs <= segmentMs`, and a running `endsAtMs` within
+`segmentMs` of now (no rebase). So `chronograph.active` stays version 1, no migration, and an older app version in
+another tab reads it correctly (it shows the adjusted time and progress; it just has no buttons). Only the `SegmentMs`
+description in the schema changes. `timer.durationSeconds` stays the duration as started (Reset and recents use it).
 | `chronograph.probe` | `"1"`, written and removed at boot | boot |
 
 Read pipeline (all in `createAppStorage` and per-key `decode`): length at most 65 536, then `JSON.parse`, then an object with
@@ -867,7 +914,7 @@ bundled media and dependencies.
 | # | Risk | ASVS | Mitigation | Owner |
 |---|---|---|---|---|
 | T1 | XSS via a label (stored in recents, rendered in cards, title, notification) | 5.3.3, 5.2.4, 14.4.3 | Render labels only as React text. ESLint errors on `react/no-danger`, `no-eval`, `no-implied-eval`, `no-new-func`, and on `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`setHTMLUnsafe`/`Document.parseHTMLUnsafe`, `setAttribute`/`setAttributeNS` with `'srcdoc'` or an `on*` name (also through bracket or template-literal method names and template-literal attribute names), the JSX `srcDoc` attribute, and `document.write`/`writeln` (also `document['write']` and `window.document.write`), in `.ts`, `.tsx`, `.js` and `.jsx` alike (F0b, F0c). Still not caught after F0c (Low; devsecops decides whether to accept): computed names from variables, `Reflect.set`, `Object.assign(el, {innerHTML})`. React text rendering and the CSP are the backstop. Title and notification text go through `toDisplayLabel`. CSP (below) has no `unsafe-inline` or `unsafe-eval` | frontend (code, lint, CSP injection); devsecops (CI check of built CSP) |
-| T2 | Tampered, oversized or old-format localStorage crashes the app, injects unexpected fields, or silences the alarm by pushing a running timer's `endsAtMs` far into the future (devtools, an extension, another tab, or a clock set back; F9 review) | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data). Running timers (1.5.0): `endsAtMs - now > segmentMs + 1 000` is rebased to `now + segmentMs` in `restoreTimer` (boot, adoption) and the reducer's `tick`, so the ring is never more than `segmentMs` (at most 24 h) away; paused is bounded by the guard's `remainingMs <= segmentMs`; the deadline delay stays clamped to 2^31 - 1 ms (no busy loop) (3.2, 3.3; F9b). `TimerView.lateRing` (1.7.0) is derived per tab from `endedAtMs` for the "Ended at" text only, is never persisted and never feeds arming, persistence or the ring callbacks, so an edited `endedAtMs` can only show or hide that text (3.3; F9c) | frontend |
+| T2 | Tampered, oversized or old-format localStorage crashes the app, injects unexpected fields, or silences the alarm by pushing a running timer's `endsAtMs` far into the future (devtools, an extension, another tab, or a clock set back; F9 review) | 5.1.3, 5.1.4, 5.5.3, 5.5.4 | 64 KiB cap (also in `initTheme`), `JSON.parse` only, version gate on read plus a lazy gate on every write and remove, allow-list guards that build fresh objects, fallbacks, encode errors and throwing listeners contained, `storage` events from `localStorage` only, contract conformance test, ErrorBoundary with "Reset saved data" (`forceRemove`, the only path that deletes newer-version data). Running timers (1.5.0): `endsAtMs - now > segmentMs + 1 000` is rebased to `now + segmentMs` in `restoreTimer` (boot, adoption) and the reducer's `tick`, so the ring is never more than `segmentMs` (at most 24 h) away; paused is bounded by the guard's `remainingMs <= segmentMs`; the deadline delay stays clamped to 2^31 - 1 ms (no busy loop) (3.2, 3.3; F9b). `TimerView.lateRing` (1.7.0) is derived per tab from `endedAtMs` for the "Ended at" text only, is never persisted and never feeds arming, persistence or the ring callbacks, so an edited `endedAtMs` can only show or hide that text (3.3; F9c). Adjust (1.10.0, B1) adds a new way to move `endsAtMs` and keeps every bound: the reducer ignores non-integer, unsafe or zero deltas, caps `segmentMs` at 24 h (so the ring stays at most 24 h away, the same bound as a typed timer and the rebase), never leaves less than 1 s, never touches an ended or ringing timer (a click can't skip a ring), and writes only values the unchanged v1 guard accepts; repeated clicks or key repeat only reach the cap (3.2; B1a property test) | frontend |
 | T3 | Hostile command bar input: ReDoS, huge strings, control characters, bidi and other invisible format characters (label spoofing, e.g. U+202E) | 5.1.3, 5.2.2 | Parser pre-check `input.length > 160` before any regex, then 80 code points; input `maxLength=160` as a typing aid only; anchored linear regexes; `normaliseLabel` strips `\p{Cc}` and `\p{Cf}` but keeps U+200D inside emoji sequences and well-formed emoji tag sequences; 40-code-point label cap; guards reject stored labels that aren't normalised; timing tests (10k characters and 80-code-point worst cases) | frontend |
 | T4 | Vulnerable or malicious dependency | 14.2.1, 10.3.2 | Committed lockfile, `npm ci`, `npm audit --audit-level=high` (blocking for prod deps), `npm audit signatures`, Dependabot, no CDN or remote code | devsecops |
 | T5 | Unlicensed, misattributed or swapped media | project rule (CLAUDE.md); 10.3.2 | Manifest + `ASSETS.md` + sha256 + byte budget enforced by the asset test; approved source hosts in `assets.schema.json` (no sound host since 1.4.0; since 1.5.0 `SoundOrigin` makes every sound `origin: "original"` with no `sourceUrl`, so a third-party sound fails the schema); shipped sounds synth only (section 9 rule 8); re-encoding strips metadata; devsecops checks each source page at review | frontend (sourcing, test); devsecops (review, CI) |
@@ -1262,6 +1309,21 @@ assets are in. Wave 4 also takes F9b ∥ F6h ∥ F7c (contract 1.5.0) alongside 
 F20), F21. On the devsecops side D7 can be written and linted once F20 and D2 are in; D7b needs Q14. F6c is blocked on
 Q4 (photo approval), but nothing before F17 and F20 waits on it.
 
+#### B1: Adjust a running timer (backlog B1; contract 1.10.0; ADR 0006; design 2.1, 2.2, 2.3, 3.2, 3.3, 5, T2)
+
+One frontend builder (domain and UI are both frontend; there is no backend). Each row keeps `npm run lint && npm run
+typecheck && npm run test:ci` green at 100% coverage. B1a and the e2e skeleton of B1d can start together (∥); B1b needs
+B1a; B1c needs B1b; B1d's assertions need B1c. Negative checks each name their positive control.
+
+| ID | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|
+| B1a ∥ | **Domain**: `adjust` event, `ADJUST_STEP_MS`, `MAX_SEGMENT_MS`, `MIN_ADJUSTED_REMAINING_MS`, `canAdjust` in `timerMachine.ts` exactly as contract 1.10.0 | `npx vitest run src/domain/timerMachine.test.ts`, with these cases: **(1)** `adjust` on idle and ringing returns the same object (`toBe`), and so does `addMinute` on running and paused (unchanged cells); positive control: the same `adjust` on a running state returns a new object. **(2)** running 4 min, 3 min elapsed, +60 000: `endsAtMs = now + 120 000`, `segmentMs = 300 000`, `progress` 0.75 then 0.6; paused the same with `remainingMs`. **(3)** −60 000 at r = 120 000 gives 60 000; at 61 000 gives 1 000; at 60 500 gives 1 000 (clamped); at 1 000 and at 500 the same object. **(4)** running with `now = endsAtMs` and `now > endsAtMs`: same object, and a following `tick` returns ringing (positive control that the ring still happens); paused with `remainingMs` 0 and +60 000 gives 60 000. **(5)** +60 000 at segment 86 340 000 applies 60 000; at 86 399 000 applies 1 000; at 86 400 000 same object. **(6)** `deltaMs` 0, 1.5, NaN, Infinity, -Infinity and 2^53: same object. **(7)** running with `endsAtMs - now = segment + 5 000` (beyond tolerance), +60 000: `endsAtMs = now + segment + 60 000`, `segmentMs + 60 000`. **(8)** a seeded loop (no new dependency) over 1 000 running and paused states and deltas from {±1 000, ±60 000, ±300 000, ±86 400 000}: elapsed kept, `1 000 <= segmentMs <= MAX_SEGMENT_MS`, `0 <= remaining <= segmentMs`, integers, `progress` in [0, 1], and `activeKey.decode(activeKey.encode(next))` deep-equals `next`. **(9)** `MAX_SEGMENT_MS === MAX_SECONDS * 1000`. **(10)** `canAdjust`: false for idle and ringing; −60 000 false at remaining 60 000 and true at 60 001; +60 000 true at segment 86 340 000 and false at 86 340 001; running remaining 0 false; paused remaining 0 with + true; invalid deltas false | `src/domain/timerMachine.ts`, `src/domain/timerMachine.test.ts` | contract 1.10.0 committed |
+| B1b | **Controller and actions**: `TimerController.adjust(deltaMs): boolean`; `useTimerActions().adjust` with the announcement rule; every `TimerActions` stub updated | `npx vitest run src/timer src/app/services.test.tsx src/input/useGlobalShortcuts.test.tsx`, with: running +60 000 returns true, writes `chronograph.active` once (MemoryBackend shows the new `endsAtMs` and `segmentMs`), re-arms the deadline (ManualScheduler: the ring fires 60 s later than before, not at the old time; positive control: without the adjust it fires at the old time); paused −60 000 returns true and stays paused; idle, ringing and an ignored delta return false and write nothing (spy on `storage.write`; positive control: a real adjust in the same harness calls it); a second controller on the same MemoryBackend adopts the adjusted state through a storage event with no rebase (same `endsAtMs`); a boot from that stored value restores it unchanged; `useTimerActions().adjust(60_000)` announces "Added 1 minute", `adjust(-60_000)` "Removed 1 minute", `adjust(120_000)` "Added 2 minutes", `adjust(90_000)` "Added 1 min 30 s"; when the controller returns false nothing is announced (positive control: the same call announces once it returns true); `recents.add` is never called by `adjust` (positive control: `start` in the same harness calls it once); announcer: a 90 s timer at 50 s left, +60 000, then advancing to 60 s left announces "1 minute left" | `src/timer/timerController.ts`, `src/timer/timerController.test.ts`, `src/timer/useTimer.ts`, `src/app/services.test.tsx`, `src/input/useGlobalShortcuts.test.tsx` (stub only; the "1 minute left" case goes in `services.test.tsx`, where the announcer is tested today) | B1a |
+| B1c | **CountdownBlock adjust row** (design 2.1): group "Adjust time", "−1 min" then "+1 min", `aria-disabled` from `canAdjust`, tokens-only styles | `npx vitest run src/components/CountdownBlock tests/theme/tokens-usage.test.ts`, with: running and paused render the group with both buttons in that order after Reset (names "−1 min" with U+2212 and "+1 min"); idle, idle with a missed note and ringing render neither; clicking "+1 min" calls `adjust(60_000)` once and the digits go up by 1:00; at 1:00 left "−1 min" has `aria-disabled="true"`, a click calls nothing and announces nothing, and at 1:01 it is enabled (positive control); with focus on "−1 min" at 1:01, advancing the fake clock to 1:00 keeps `document.activeElement` on it; "+1 min" is `aria-disabled` at a 24 h segment; neither button has the `disabled` attribute; the CSS uses only tokens (`tokens-usage` test) | `src/components/CountdownBlock/CountdownBlock.tsx`, `src/components/CountdownBlock/CountdownBlock.module.css`, `src/components/CountdownBlock/CountdownBlock.test.tsx` | B1b |
+| B1d | **E2E, desktop and phone**: adjust flow, persistence, cross-tab and accessibility | `npx playwright test e2e/adjust.spec.ts e2e/a11y.spec.ts`, with `page.clock`: start `tea 3m`, "+1 min" shows `4:00` (within a second) and the LiveAnnouncer region's text is "Added 1 minute"; reload: digits still about `4:00` and the progress bar's `aria-valuenow` unchanged (positive control: before the click it differed); a second page in the same context shows the adjusted digits without reload; run down to `1:00`: "−1 min" is `aria-disabled`; at `1:30` "−1 min" gives `0:30`; the recents first card still reads "Restart tea, 3 min" (positive control: starting `tea 4m` changes it); on `phone` both buttons' bounding boxes are at least 44 × 44 px and the page has no horizontal scroll at 360 px; in `a11y.spec.ts` the running and paused tests assert the "Adjust time" group is visible before the axe scan (so axe covers the buttons), and one paused test runs in the dark theme | `e2e/adjust.spec.ts`, `e2e/a11y.spec.ts` (imports `test` from `./fixtures`) | B1c |
+
+No DevSecOps task: no CI, CSP, dependency or storage-shape change. The usual devsecops review gates the merge.
+
 ### Backend tasks
 
 None. There's no backend (`.claude/team.json` has `backend: null`).
@@ -1305,3 +1367,6 @@ F20 rules P1-P7, F20b, D7, D7b; follow-up questions Q14 and Q15.
 | Q13 | **Answered 2026-12-11 by the user: keep as proposed (No).** (2026-12-11) A tab that sleeps for hours still rings on wake (the reducer has no ring window), now with "Ended at", while a reload after more than 60 min shows the missed note instead. Make a live ring more than `RESTORE_RING_WINDOW_MS` late a missed note too? | No: keep ringing on wake (unchanged behaviour; the user is back at the device, and "Ended at" now tells them it is old). Changing it would touch the reducer and T14's "alarm always sounds" assumption |
 | Q14 | **Answered 2026-12-11 by the user: a public repo named `chronograph`, Pages source "GitHub Actions" (base `/chronograph/`).** (2026-12-11, from Q2) The repo has no remote yet. Which GitHub account and repo name, and public or private? Pages on a private repo needs a paid plan (Pro, Team or Enterprise); the site itself is public either way. Someone with admin rights must set Settings > Pages > Source to "GitHub Actions" | A **public** repo named `chronograph` under the user's account (no cost; base `/chronograph/` as designed). Another name: set the repository variable `CHRONOGRAPH_BASE=/<name>/`. Blocks D7b only |
 | Q15 | **Answered 2026-12-11 by the user: stay on `<user>.github.io` (T16 accepted; every Pages site on the account is the user's own code).** (2026-12-11, from Q2) Stay on `<user>.github.io` or use a custom domain? The github.io origin is shared with every other Pages site of the account (T16), and moving later loses each user's saved recents and settings and the installed app (6.1). A custom domain costs a registration fee and DNS upkeep, needs domain verification (T13), builds with `CHRONOGRAPH_BASE=/`, and its HSTS header isn't configurable either | **Project site on github.io** if every Pages site of the account is the user's own code; decide before the app is shared with anyone, because switching later resets users' data. Choose a custom domain now if one is planned at all |
+| Q16 | (2026-12-13, B1) The backlog table lists "+1 min, +5 min, −1 min"; the B1 story lists only +1 and −1. Add a "+5 min" button? | **No, +1 and −1 only** (the story's acceptance criteria). `adjust(deltaMs)` already takes any step, so "+5 min" later is a UI-only change with no contract bump |
+| Q17 | (2026-12-13, B1) Keyboard shortcuts for −1 / +1 min? `+` and `-` currently type into the command bar from anywhere (2.3) | **None for now**; the buttons are in the tab order. If wanted: `+`/`=` and `-` while running or paused with focus outside a text field, taking those two keys away from "type anywhere" (a `ShortcutAction` contract change) |
+| Q18 | (2026-12-13, B1) After adjusting, should Reset go back to the duration as started (4 min) or to the adjusted total (5 min)? | **As started** (`timer.durationSeconds`), matching what Reset does today after the alert's +1 min. "Adjusted total" is possible without a schema change (Reset to `segmentMs`), but it would also turn Reset after the alert's +1 min into a 1-minute reset |
