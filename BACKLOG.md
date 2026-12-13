@@ -12,12 +12,12 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 
 ## Status
 
-| ID                                          | Status                               |
-| ------------------------------------------- | ------------------------------------ |
-| B19                                         | Done (PR #15)                        |
-| B1                                          | Designed (PR #16), build not started |
-| B4, B5, B6, B7, B8, B10, B12, B18, B20, B21 | Accepted, not started                |
-| All others                                  | Proposed, awaiting a decision        |
+| ID                                               | Status                               |
+| ------------------------------------------------ | ------------------------------------ |
+| B19                                              | Done (PR #15)                        |
+| B1                                               | Designed (PR #16), build not started |
+| B4, B5, B6, B7, B8, B10, B12, B18, B20, B21, B22 | Accepted, not started                |
+| All others                                       | Proposed, awaiting a decision        |
 
 ## Baseline
 
@@ -72,6 +72,7 @@ Key:
 | B19 | Always show presets, with recent timers below                 | One-click common durations even once you have recents   | S      | Low; layout on 360 px phones, Alt+N still maps to recents           | C (design 2.2) |
 | B20 | Progress bar direction: count up (fill) or count down (drain) | Pick the bar that reads naturally to you                | S      | Low; keep the progressbar semantics right                           | C, S           |
 | B21 | Settings button as a cog icon instead of text                 | A cleaner top bar, matching the bell icons              | S      | Low; keep the accessible name "Settings"                            | none           |
+| B22 | Clear a timer's label but keep its time                       | Reuse the same duration without the old name            | S      | Low; label stored in the active timer and recents                   | C              |
 
 ## Top six stories
 
@@ -174,6 +175,18 @@ As a user, I want the Settings button in the top bar to be a cog icon rather tha
 - **Accessible name:** stays "Settings" (visually hidden text, plus a `title` hover hint), so screen readers and existing tests keep working. `aria-haspopup="dialog"` and focus return on close are unchanged.
 - **Size and states:** at least 44×44 px on phones, with hover and focus states like the other buttons. Readable in light, dark and on photo backgrounds.
 - **Tests:** unit test for the accessible name and that it opens the dialog; axe-clean in light, dark and on a photo.
+
+### B22: Clear a timer's label, keep its time (accepted, not started)
+
+As a user, I want to clear the name from a timer while keeping its time, so that I can reuse the same duration without the old label.
+
+- **Control:** while a timer is idle (after Stop or Reset), running or paused and has a label, a "Clear label" button appears next to the label in the countdown. It is at least 44 px on phones, with the accessible name "Clear label tea".
+- **Effect:** the label is removed and the countdown shows the unnamed default ("Ready", or the time alone while running). The time, the remaining time and the running or paused state are unchanged.
+- **Persistence:** the cleared label survives a reload and syncs across tabs. The tab title and the time's-up alert use no label afterwards.
+- **Recents:** the recent card the timer started from keeps its label. Starting the unlabelled time again adds an unlabelled recent as usual.
+- **Announcements:** screen readers hear "Label cleared".
+- **Tests:** unit tests for each state, plus no-op when there is no label; axe-clean in light, dark and on photos.
+- **Open question:** should clearing also be possible from the command bar, for example by starting a time with no name to reuse the last duration?
 
 ## Release groupings
 
