@@ -85,4 +85,14 @@ test.describe('axe in each state', () => {
     await expect(page.getByRole('button', { name: '25 min' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
+
+  test('presets stay visible with recents present, in the dark theme', async ({ page }) => {
+    await openApp(page);
+    await startTimer(page, 'tea 4m');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('radio', { name: 'Dark' }).check();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: '25 min' })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
 });

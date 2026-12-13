@@ -15,7 +15,7 @@
   --color-danger: #a3332b;
   --color-on-danger: #ffffff;
   --scrim-on-light-photo: linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.55));
-  --scrim-on-dark-photo: linear-gradient(rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.35));
+  --scrim-on-dark-photo: linear-gradient(rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.45));
   color-scheme: light;
 
   --space-1: 4px;

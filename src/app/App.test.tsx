@@ -70,7 +70,7 @@ describe('App landmarks and structure', () => {
       'id',
       'recents-heading',
     );
-    expect(within(main).getAllByRole('list')[0]).toBeInTheDocument(); // PresetChips ul
+    expect(within(main).getByRole('list', { name: 'Presets' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute(
       'aria-haspopup',
       'dialog',
@@ -208,6 +208,23 @@ describe('global shortcuts', () => {
     });
     fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
     expect(screen.getByTestId('paused-badge')).toBeInTheDocument();
+  });
+});
+
+describe('Alt+digit shortcuts', () => {
+  it('map to recents only, never to the presets', () => {
+    const h = createHarness();
+    mount(h);
+    fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', altKey: true });
+    expect(h.services.timer.getSnapshot().state.status).toBe('idle');
+    act(() => {
+      h.services.recents.add({ label: 'tea', durationSeconds: 240 });
+    });
+    fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', altKey: true });
+    expect(h.services.timer.getSnapshot().state).toMatchObject({
+      status: 'running',
+      timer: { label: 'tea', durationSeconds: 240 },
+    });
   });
 });
 
