@@ -79,6 +79,70 @@ const playwrightSourceSelectors = [
     })),
   ),
 ];
+// Specs must not forge the guard annotation, shadow the `csp` fixture, or open a second browser context (which the
+// guard never sees). e2e/fixtures.ts is exempt; the reporter may name the annotation (see the block below).
+const forgeSelectors = [
+  {
+    selector: "Literal[value='csp-guard']",
+    message: "The 'csp-guard' annotation is added only by e2e/fixtures.ts.",
+  },
+  {
+    selector: 'TemplateElement[value.raw=/csp-guard/]',
+    message: "The 'csp-guard' annotation is added only by e2e/fixtures.ts.",
+  },
+];
+const guardBypassSelectors = [
+  ...[
+    "Property[computed=false][key.name='csp']",
+    "Property[key.type='Literal'][key.value='csp']",
+    "Property[computed=true][key.type='TemplateLiteral'][key.quasis.0.value.raw='csp']",
+  ].map((key) => ({
+    selector: `CallExpression[callee.property.name=/^(extend|use)$/] > ObjectExpression > ${key}`,
+    message: 'Do not set the csp fixture in test.extend or use: it is the CSP guard.',
+  })),
+  ...['name', 'property.name'].flatMap((browser) =>
+    [
+      `CallExpression[callee.object.${browser}='browser'][callee.property.name=/^(newContext|newPage)$/]`,
+      `CallExpression[callee.object.${browser}='browser'][callee.computed=true][callee.property.value=/^(newContext|newPage)$/]`,
+    ].map((selector) => ({
+      selector,
+      message: 'browser.newContext and browser.newPage open a context without the CSP guard.',
+    })),
+  ),
+];
+// Broad bans on things no spec uses: they are the routes to a second context, a re-based test or a launched browser.
+const broadGuardSelectors = [
+  ...[
+    "MemberExpression[computed=false][property.name='extend']",
+    "MemberExpression[computed=true][property.value='extend']",
+    "MemberExpression[computed=true][property.type='TemplateLiteral'][property.quasis.0.value.raw='extend']",
+  ].map((selector) => ({
+    selector,
+    message: 'Do not call .extend in a spec: it can rebuild test without the CSP guard.',
+  })),
+  ...[
+    'Property[computed=false][key.name=/^(browser|browserType|playwright|chromium|firefox|webkit)$/]',
+    'Property[key.type="Literal"][key.value=/^(browser|browserType|playwright|chromium|firefox|webkit)$/]',
+  ].map((key) => ({
+    selector: `ObjectPattern > ${key}`,
+    message:
+      'Do not take the browser, browserType or playwright fixtures: they can open an unguarded context.',
+  })),
+  ...[
+    "CallExpression[callee.computed=false][callee.property.name='browser']",
+    "CallExpression[callee.computed=true][callee.property.value='browser']",
+  ].map((selector) => ({
+    selector,
+    message: 'Do not call .browser(): it reaches the browser and can open an unguarded context.',
+  })),
+  ...[
+    'MemberExpression[computed=false][property.name=/^(chromium|firefox|webkit)$/]',
+    'MemberExpression[computed=true][property.value=/^(chromium|firefox|webkit)$/]',
+  ].map((selector) => ({
+    selector,
+    message: 'Do not launch a browser in a spec: it would not carry the CSP guard.',
+  })),
+];
 const ajvPattern = {
   group: ['ajv', 'ajv/*'],
   message: 'ajv compiles schemas with new Function; do not import it in production code.',
@@ -185,6 +249,11 @@ export default tseslint.config(
         'error',
         {
           paths: [
+            ...['playwright', 'playwright-core'].map((name) => ({
+              name,
+              message:
+                'Launching Playwright directly skips the guard: import test from ./fixtures.',
+            })),
             ...['@playwright/test', 'playwright/test'].map((name) => ({
               name,
               importNames: ['test', 'default'],
@@ -199,6 +268,10 @@ export default tseslint.config(
           ],
           patterns: [
             {
+              group: ['**/reporters', '**/reporters/**'],
+              message: 'Only e2e/fixtures.ts may import a reporter.',
+            },
+            {
               group: ['playwright/lib/*', 'playwright/lib/**', '@playwright/test/lib/*'],
               message:
                 "Playwright internals expose an unguarded test: import test from './fixtures'.",
@@ -206,7 +279,27 @@ export default tseslint.config(
           ],
         },
       ],
-      'no-restricted-syntax': ['error', ...restrictedSyntax, ...playwrightSourceSelectors],
+      'no-restricted-syntax': [
+        'error',
+        ...restrictedSyntax,
+        ...playwrightSourceSelectors,
+        ...forgeSelectors,
+        ...guardBypassSelectors,
+        ...broadGuardSelectors,
+      ],
+    },
+  },
+  {
+    // The reporter checks for the annotation, so it must name it.
+    files: ['e2e/reporters/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...restrictedSyntax,
+        ...playwrightSourceSelectors,
+        ...guardBypassSelectors,
+        ...broadGuardSelectors,
+      ],
     },
   },
   {

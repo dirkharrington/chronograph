@@ -10,7 +10,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 2 : 0,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: [['list'], ['html', { open: 'never' }], ['./e2e/reporters/csp-guard-reporter.ts']],
   use: {
     baseURL: `http://localhost:4173${base}`,
     trace: 'on-first-retry',
