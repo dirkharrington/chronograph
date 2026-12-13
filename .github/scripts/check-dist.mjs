@@ -1,11 +1,12 @@
 // D2 build-output gate (docs/architecture/chronograph.md section 11; design 6.1, 8 and 8.1; ADR 0005).
 //
 // Checks the built site, not the source, so a plugin or config change that alters what ships is caught:
-//   csp        dist/index.html parses unambiguously (HTML tokenizer rules for comments, raw text and attributes;
-//              a quote in an attribute name, inline script or style content, `<?` or a `<!` other than a leading
-//              doctype or a comment fails) and has exactly one CSP meta, preceded only by html, head, meta and
-//              title, whose content equals the policy in docs/security/csp.md; neither holds unsafe-,
-//              frame-ancestors, report-uri, report-to or sandbox (ASVS 14.4.3).
+//   csp        dist/index.html parses unambiguously (HTML tokenizer rules for raw text and attributes; any HTML
+//              comment `<!--` (conditional comments and `<!-->` included), a quote in an attribute name, inline
+//              script or style content, `<?` or a `<!` other than a leading doctype fails; the live check,
+//              check-pages.sh (D7b), also fails on any comment) and has exactly one CSP meta, preceded only by
+//              html, head, meta and title, whose content equals the policy in docs/security/csp.md; neither
+//              holds unsafe-, frame-ancestors, report-uri, report-to or sandbox (ASVS 14.4.3).
 //   referrer   exactly one referrer meta, content no-referrer, preceded only by html, head, meta and title
 //              (ASVS 14.4.6).
 //   base       the base is dist/manifest.webmanifest `scope` (a path like /name/ or /), and `id` and
@@ -212,23 +213,17 @@ function startTags(html) {
     i = html.indexOf('<', i);
     if (i < 0) return tags;
     if (html.startsWith('<!--', i)) {
-      // Comment. `<!-->` and `<!--->` close at once; otherwise the first `-->` or `--!>` closes it.
-      const body = i + 4;
-      if (html[body] === '>') i = body + 1;
-      else if (html.startsWith('->', body)) i = body + 2;
-      else {
-        const ends = [html.indexOf('-->', body), html.indexOf('--!>', body)].filter((k) => k >= 0);
-        if (ends.length === 0) throw new Error('unterminated comment');
-        const k = Math.min(...ends);
-        i = k + (html.startsWith('-->', k) ? 3 : 4);
-      }
+      // No comment at all: the build emits none, and where one ends (`<!-->`, `<!--->`, `--!>`, conditional
+      // comments) is where text checks and browsers disagree. check-pages.sh (D7b) fails on any `<!--` in the live
+      // index.html, so a comment passed here would deploy and then turn verify red.
+      throw new Error('HTML comment (<!--); index.html must hold none');
     } else if (html.startsWith('<!', i)) {
       if (!(
         tags.length === 0 &&
         html.slice(0, i).trim() === '' &&
         /^<!doctype html\s*>/i.test(html.slice(i))
       )) {
-        throw new Error('markup declaration other than a leading <!doctype html> or a comment');
+        throw new Error('markup declaration other than a leading <!doctype html>');
       }
       i = html.indexOf('>', i) + 1;
     } else if (html.startsWith('<?', i)) {
@@ -752,6 +747,55 @@ const SVG_HEAD = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">';
 
 /** Cases written at run time into a temp copy of fixtures/good: committing them would trip repo tests or scanners. */
 const RUNTIME_CASES = [
+  // D5 review, Low: any HTML comment fails, wherever it is and whatever it holds (check-pages.sh fails on `<!--`).
+  {
+    name: 'csp--comment-in-body',
+    rule: 'csp',
+    message: /HTML comment/,
+    edit: replaceIn('index.html', '</body>', '<!-- built by vite --></body>'),
+  },
+  {
+    name: 'csp--comment-in-head',
+    rule: 'csp',
+    message: /HTML comment/,
+    edit: replaceIn('index.html', '</head>', '<!-- head note --></head>'),
+  },
+  {
+    name: 'csp--empty-comment',
+    rule: 'csp',
+    message: /HTML comment/,
+    edit: replaceIn('index.html', '</body>', '<!----></body>'),
+  },
+  {
+    name: 'csp--conditional-comment',
+    rule: 'csp',
+    message: /HTML comment/,
+    edit: replaceIn(
+      'index.html',
+      '</head>',
+      '<!--[if IE]><meta name="referrer" content="unsafe-url"><![endif]--></head>',
+    ),
+  },
+  {
+    name: 'csp--conditional-comment-revealed',
+    rule: 'csp',
+    message: /HTML comment/,
+    edit: replaceIn(
+      'index.html',
+      '</head>',
+      '<!--[if !IE]>--><meta name="robots" content="none"><!--<![endif]--></head>',
+    ),
+  },
+  {
+    name: 'csp--downlevel-revealed-conditional',
+    rule: 'csp',
+    message: /markup declaration other than a leading <!doctype html>/,
+    edit: replaceIn(
+      'index.html',
+      '</head>',
+      '<![if !IE]><meta name="robots" content="none"><![endif]></head>',
+    ),
+  },
   // tests/lint/bidi.test.ts bans a UTF-16 BOM in tracked files.
   {
     name: 'svg--utf16-bom',

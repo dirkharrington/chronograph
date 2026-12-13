@@ -19,7 +19,9 @@ the domain (Q15) or the base changes, or when the `verify` job in `.github/workf
   isn't 64 lower-case hex digits.
 - **By hand.** Take the three hashes from the `build` job's log of the deploy run (step "Hash index.html, sw.js and
   manifest.webmanifest"), or hash the files in that run's `github-pages` artifact
-  (`gh run download <run-id> -n github-pages`, then untar `artifact.tar`), and run
+  (`gh run download <run-id> -n github-pages`, then untar `artifact.tar`). The artifact is kept for 1 day only
+  (`upload-pages-artifact` defaults to `retention-days: 1`; the run of `db6d860` shows `expires_at` 24 hours after
+  `created_at`), so after that the build job's log, kept for the repository's log retention, is the source. Then run
   `EXPECT_INDEX_SHA256=… EXPECT_SW_SHA256=… EXPECT_MANIFEST_SHA256=… sh .github/scripts/check-pages.sh https://dirkharrington.github.io/chronograph/`
   (needs `curl`, `jq`, and `sha256sum` or `shasum`; exits 1 if one is missing). A local `npm run build` of the same
   commit is no substitute: the bundler's chunk names depend on the absolute path of the checkout (two clones of

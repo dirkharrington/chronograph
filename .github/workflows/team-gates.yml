@@ -194,7 +194,9 @@ jobs:
       # D5 (ASVS 14.2.1; T4): every advisory OSV knows for package-lock.json, dev dependencies included.
       # Accepted ones are ignored only through osv-scanner.toml, which must hold nothing but
       # IgnoredVulns entries, each with an id, a reason and an ignoreUntil date (after which the step
-      # fails again), and name exactly the GHSA IDs in docs/security/accepted-risks.md.
+      # fails again), and name exactly the GHSA IDs in docs/security/accepted-risks.md. Each
+      # ignoreUntil must fall on the Expires date of its advisory's row there, and at most 180 days
+      # after the run, so an ignore can't be dated far ahead.
       - name: Dependency vulnerability scan of package-lock.json (osv-scanner; fails on any advisory not accepted)
         shell: bash
         env:
@@ -204,26 +206,59 @@ jobs:
           set -euo pipefail
           python3 -I - osv-scanner.toml docs/security/accepted-risks.md <<'PY'
           import datetime, re, sys, tomllib
+          GHSA = r"GHSA(?:-[0-9a-z]{4}){3}"
+          MAX_DAYS = 180
           with open(sys.argv[1], "rb") as f:
               config = tomllib.load(f)
+          with open(sys.argv[2], encoding="utf-8") as f:
+              doc = f.read()
           errors = []
+
+          # Expires per GHSA ID, from the table row that names it (the column headed Expires).
+          expires, column = {}, None
+          for line in doc.splitlines():
+              if not line.startswith("|"):
+                  if line.strip():
+                      column = None
+                  continue
+              cells = [c.strip() for c in line.strip().strip("|").split("|")]
+              if "Expires" in cells:
+                  column = cells.index("Expires")
+                  continue
+              for ghsa in re.findall(GHSA, line):
+                  value = cells[column] if column is not None and column < len(cells) else ""
+                  if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                      errors.append(f"accepted-risks.md: {ghsa} has no Expires date (YYYY-MM-DD) in its row")
+                  expires[ghsa] = value
+
           if set(config) != {"IgnoredVulns"}:
               errors.append(f"top-level keys must be exactly IgnoredVulns, got {sorted(config)}")
+          now = datetime.datetime.now(datetime.timezone.utc)
+          limit = now + datetime.timedelta(days=MAX_DAYS)
           ids = []
           for entry in config.get("IgnoredVulns", []):
               if set(entry) != {"id", "ignoreUntil", "reason"}:
                   errors.append(f"entry keys must be id, ignoreUntil, reason: {sorted(entry)}")
                   continue
-              if not isinstance(entry["ignoreUntil"], datetime.datetime) or not str(entry["reason"]).strip():
-                  errors.append(f"{entry['id']!r}: ignoreUntil must be a date-time and reason non-empty")
-              ids.append(entry["id"])
-          with open(sys.argv[2], encoding="utf-8") as f:
-              accepted = sorted(set(re.findall(r"GHSA(?:-[0-9a-z]{4}){3}", f.read())))
+              vid, until = entry["id"], entry["ignoreUntil"]
+              ids.append(vid)
+              if not str(entry["reason"]).strip():
+                  errors.append(f"{vid!r}: reason must be non-empty")
+              if not isinstance(until, datetime.datetime) or until.tzinfo is None:
+                  errors.append(f"{vid!r}: ignoreUntil must be a date-time with an offset, such as 2027-03-13T00:00:00Z")
+                  continue
+              if until.date().isoformat() != expires.get(vid):
+                  errors.append(f"{vid!r}: ignoreUntil {until.date()} != Expires {expires.get(vid)!r} in accepted-risks.md")
+              if until > limit:
+                  errors.append(f"{vid!r}: ignoreUntil {until.date()} is more than {MAX_DAYS} days after today ({limit.date()})")
+
+          accepted = sorted(set(re.findall(GHSA, doc)))
           if sorted(ids) != accepted:
               errors.append(f"osv-scanner.toml ids {sorted(ids)} != accepted-risks.md {accepted}")
           for e in errors:
               print(f"::error::{e}")
-          print(f"osv-scanner.toml: {len(ids)} ignored advisories, matching accepted-risks.md: {not errors}")
+          status = "ok" if not errors else "FAILED"
+          print(f"osv-scanner.toml: {len(ids)} ignored advisories; ids, Expires dates, {MAX_DAYS}-day bound: {status}")
           sys.exit(1 if errors else 0)
           PY
           osv="${RUNNER_TEMP}/osv-scanner"

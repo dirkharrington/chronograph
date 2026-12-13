@@ -2,8 +2,9 @@
 # package-lock.json. Every other advisory fails the step.
 #
 # This file mirrors docs/security/accepted-risks.md: one entry per advisory accepted there, no others. The step checks
-# that both name the same GHSA IDs. An entry stops applying on its ignoreUntil date, and the step then fails until the
-# risk is revisited and, if still accepted, re-dated in both places.
+# that both name the same GHSA IDs, that each ignoreUntil falls on the Expires date of the advisory's row there, and
+# that no ignoreUntil is more than 180 days after the run. An entry stops applying on its ignoreUntil date, and the
+# step then fails until the risk is revisited and, if still accepted, re-dated in both places.
 
 # Accepted by the user 2026-12-11 (docs/security/accepted-risks.md): glob 11.1.0 and minimatch 10.2.6, dev-only through
 # workbox-build 7.4.1 under vite-plugin-pwa 2.0.0. They run only at build time on patterns and paths the project sets;

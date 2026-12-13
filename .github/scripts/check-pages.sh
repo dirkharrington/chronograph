@@ -11,7 +11,8 @@
 #
 # Assertions, one fixed-text `ok: ...` or `FAIL: ...` line each:
 #   (a) <page_url> answers 200 with content-type text/html; charset=utf-8
-#   (b) that HTML holds no `<!--` (D2 refuses comments in the build, so a meta can't hide in or out of one) and has
+#   (b) that HTML holds no `<!--` (so a meta can't hide in or out of a comment; check-dist.mjs's csp rule fails the
+#       build on any comment too, so the two agree) and has
 #       exactly one Content-Security-Policy meta, with non-empty content, no `unsafe-` and no character reference other
 #       than &#39; (so `unsafe-` can't hide behind an entity). The exact policy is D2's job, run on the same bytes
 #       before upload, and (h) proves they are the same bytes.
@@ -154,8 +155,8 @@ end="([\"${q}[:space:]/]|\$)"
 
 # --- (b) CSP meta ---------------------------------------------------------------------------------------------------
 # No comment at all: the counts below read tags as text, so a meta inside a comment would count although browsers
-# ignore it (and `<!-->` or `--!>` closes a comment early). D2 refuses comments in the build, so this never fires on
-# the bytes D2 passed.
+# ignore it (and `<!-->` or `--!>` closes a comment early). check-dist.mjs (D2, csp rule) fails on any `<!--` in
+# dist/index.html before upload, so on bytes that passed D2 and (h) this can't fire.
 if grep -Fq '<!--' "$tmp/index.body"; then
   fail "(b) index must hold no HTML comment (<!--), so no meta can hide in or out of one"
 fi
