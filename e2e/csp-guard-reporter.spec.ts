@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
@@ -17,21 +17,31 @@ test('the reporter fails a run containing a spec that uses plain @playwright/tes
     'the csp-guard reporter is registered',
   ).toBe(true);
   const outputDir = mkdtempSync(join(tmpdir(), 'chronograph-negative-control-'));
-  const run = spawnSync(
-    'npx',
-    ['--no-install', 'playwright', 'test', '-c', 'tests/playwright-negative/playwright.config.ts'],
-    {
-      cwd: root,
-      encoding: 'utf8',
-      env: { ...process.env, CI: '', NEGATIVE_CONTROL_OUTPUT: outputDir },
-    },
-  );
-  const out = `${run.stdout}\n${run.stderr}`;
-  expect(csp).toEqual([]);
-  expect(run.status).not.toBe(0);
-  expect(out).toContain('CSP guard missing: 2 test(s)');
-  expect(out).toContain('one > plain-test.spec.ts > NEGATIVE-CONTROL unguarded plain test');
-  expect(out).toContain('two > plain-test.spec.ts > NEGATIVE-CONTROL unguarded plain test');
-  expect(out).not.toMatch(/- .*skipped/);
-  expect(out).not.toMatch(/- .*POSITIVE-CONTROL/);
+  try {
+    const run = spawnSync(
+      'npx',
+      [
+        '--no-install',
+        'playwright',
+        'test',
+        '-c',
+        'tests/playwright-negative/playwright.config.ts',
+      ],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, CI: '', NEGATIVE_CONTROL_OUTPUT: outputDir },
+      },
+    );
+    const out = `${run.stdout}\n${run.stderr}`;
+    expect(csp).toEqual([]);
+    expect(run.status).not.toBe(0);
+    expect(out).toContain('CSP guard missing: 2 test(s)');
+    expect(out).toContain('one > plain-test.spec.ts > NEGATIVE-CONTROL unguarded plain test');
+    expect(out).toContain('two > plain-test.spec.ts > NEGATIVE-CONTROL unguarded plain test');
+    expect(out).not.toMatch(/- .*skipped/);
+    expect(out).not.toMatch(/- .*POSITIVE-CONTROL/);
+  } finally {
+    rmSync(outputDir, { recursive: true, force: true });
+  }
 });
