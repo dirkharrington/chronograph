@@ -101,6 +101,59 @@ describe('timer hooks', () => {
   });
 });
 
+describe('adjust announcements (B1)', () => {
+  const text = () => screen.getByTestId('live-announcer').textContent;
+  function started() {
+    const h = createHarness();
+    const hook = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    act(() => hook.result.current.start({ label: null, durationSeconds: 600 }));
+    return { h, actions: hook.result };
+  }
+
+  it.each([
+    [60_000, 'Added 1 minute'],
+    [-60_000, 'Removed 1 minute'],
+    [120_000, 'Added 2 minutes'],
+    [90_000, 'Added 1 min 30 s'],
+    [-90_000, 'Removed 1 min 30 s'],
+  ])('adjust(%i) announces %s', (delta, expected) => {
+    const { actions } = started();
+    act(() => {
+      expect(actions.current.adjust(delta)).toBe(true);
+    });
+    expect(text()).toBe(expected);
+  });
+
+  it('announces nothing when the controller returns false, and never records recents', () => {
+    const { h, actions } = started();
+    const add = vi.spyOn(h.services.recents, 'add');
+    const before = text();
+    act(() => {
+      expect(actions.current.adjust(0)).toBe(false);
+    });
+    expect(text()).toBe(before);
+    act(() => {
+      actions.current.adjust(60_000);
+    });
+    expect(text()).toBe('Added 1 minute');
+    expect(add).not.toHaveBeenCalled();
+    act(() => actions.current.start({ label: null, durationSeconds: 60 }));
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces "1 minute left" after +1 min on a 90 s timer at 50 s left', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    act(() => result.current.start({ label: null, durationSeconds: 90 }));
+    act(() => h.scheduler.advance(40_000)); // 50 s left
+    act(() => {
+      result.current.adjust(60_000);
+    }); // 110 s left
+    act(() => h.scheduler.advance(50_000)); // 60 s left
+    expect(text()).toBe('1 minute left');
+  });
+});
+
 describe('minute-left announcement', () => {
   it('announces once for a timer longer than 2 minutes and again after a reset', () => {
     const h = createHarness();

@@ -84,6 +84,15 @@
   border-color: var(--color-accent);
 }
 
+.button[aria-disabled='true'] {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.button[aria-disabled='true']:hover {
+  border-color: var(--color-border);
+}
+
 .missed {
   display: flex;
   flex-wrap: wrap;

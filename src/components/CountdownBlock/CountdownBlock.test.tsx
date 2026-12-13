@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppServicesProvider } from '../../app/services';
 import { formatClock } from '../../domain/duration';
 import { activeKey } from '../../storage/keys';
@@ -259,6 +259,91 @@ describe('CountdownBlock', () => {
       );
       expect(screen.getByTestId('missed-note')).toHaveTextContent(/^Timer finished at /);
     });
+  });
+});
+
+describe('CountdownBlock adjust row (B1)', () => {
+  const MINUS = '\u22121 min';
+  const digits = () => screen.getByTestId('countdown-digits');
+  const group = () => screen.getByRole('group', { name: 'Adjust time' });
+
+  it('shows the group after Reset while running and paused, in order', async () => {
+    const user = userEvent.setup();
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+    });
+    const names = () => screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names()).toEqual(['Pause', 'Reset', MINUS, '+1 min']);
+    expect(group()).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(names()).toEqual(['Resume', 'Reset', MINUS, '+1 min']);
+  });
+
+  it('shows neither button when idle, idle with a missed note, or ringing', () => {
+    const none = () => {
+      expect(screen.queryByRole('group', { name: 'Adjust time' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '+1 min' })).toBeNull();
+      expect(screen.queryByRole('button', { name: MINUS })).toBeNull();
+    };
+    const { unmount } = render(ui());
+    none();
+    unmount();
+    h = createHarness();
+    h.clock.advance(5_000_000);
+    h.services.timer.start({ label: 'x', durationSeconds: 10 });
+    h.scheduler.advance(10_000);
+    render(ui());
+    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    none();
+  });
+
+  it('+1 min adjusts once and the digits go up by 1:00', async () => {
+    const user = userEvent.setup();
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+    });
+    const spy = vi.spyOn(h.services.timer, 'adjust');
+    await user.click(screen.getByRole('button', { name: '+1 min' }));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(60_000);
+    expect(digits()).toHaveTextContent('5:00');
+    await user.click(screen.getByRole('button', { name: MINUS }));
+    expect(digits()).toHaveTextContent('4:00');
+  });
+
+  it('-1 min is aria-disabled at 1:00 and does nothing; enabled at 1:01', async () => {
+    const user = userEvent.setup();
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 61 });
+    });
+    const minus = screen.getByRole('button', { name: MINUS });
+    expect(minus).not.toHaveAttribute('aria-disabled');
+    expect(minus).not.toBeDisabled();
+    minus.focus();
+    act(() => {
+      h.scheduler.advance(1_000);
+    });
+    expect(digits()).toHaveTextContent('1:00');
+    expect(minus).toHaveAttribute('aria-disabled', 'true');
+    expect(minus).not.toBeDisabled();
+    expect(document.activeElement).toBe(minus);
+    const spy = vi.spyOn(h.services.timer, 'adjust');
+    await user.click(minus);
+    expect(spy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('live-announcer')).not.toHaveTextContent('Removed');
+  });
+
+  it('+1 min is aria-disabled at a 24 h segment', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 86_400 });
+    });
+    const plus = screen.getByRole('button', { name: '+1 min' });
+    expect(plus).toHaveAttribute('aria-disabled', 'true');
+    expect(plus).not.toBeDisabled();
   });
 });
 

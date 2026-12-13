@@ -30,6 +30,8 @@ export interface TimerActions {
   reset(): void;
   stop(): void;
   addMinute(): void;
+  /** Change the time left of a running or paused timer by deltaMs (contract 1.10.0). True when the state changed. */
+  adjust(deltaMs: number): boolean;
   dismissMissed(): void;
 }
 
@@ -210,6 +212,11 @@ export function createTimerController(deps: {
     reset: () => dispatch({ type: 'reset' }),
     stop: () => dispatch({ type: 'stop' }),
     addMinute: () => dispatch({ type: 'addMinute', now: clock.now() }),
+    adjust(deltaMs) {
+      const before = state;
+      dispatch({ type: 'adjust', deltaMs, now: clock.now() });
+      return state !== before;
+    },
     dismissMissed() {
       missed = null;
       refresh();

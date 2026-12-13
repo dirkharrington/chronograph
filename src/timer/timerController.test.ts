@@ -557,3 +557,73 @@ describe('createTimerController: lateRing (3.3)', () => {
     expect(q.controller.getSnapshot().lateRing).toBeNull();
   });
 });
+
+describe('createTimerController: adjust (B1)', () => {
+  const LONG: TimerSpec = { label: 'Tea', durationSeconds: 240 };
+  const state = (endsAtMs: number): TimerState => ({ status: 'running', timer: LONG, endsAtMs, segmentMs: 240_000 });
+
+  it('running +60 000: returns true, writes once, re-arms the deadline 60 s later', () => {
+    const t = setup();
+    t.controller.start(LONG);
+    t.writeSpy.mockClear();
+    expect(t.controller.adjust(60_000)).toBe(true);
+    expect(t.writeSpy).toHaveBeenCalledTimes(1);
+    const raw = JSON.parse(stored(t.backend) ?? '{}') as { value: { endsAtMs: number; segmentMs: number } };
+    expect(JSON.stringify(raw)).toContain(String(T0 + 300_000));
+    expect(JSON.stringify(raw)).toContain('300000');
+    t.scheduler.advance(240_000);
+    expect(t.onRingStart).not.toHaveBeenCalled();
+    t.scheduler.advance(60_000);
+    expect(t.onRingStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('positive control: without the adjust the ring fires at the old time', () => {
+    const t = setup();
+    t.controller.start(LONG);
+    t.scheduler.advance(240_000);
+    expect(t.onRingStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('paused -60 000 returns true and stays paused', () => {
+    const t = setup({ status: 'paused', timer: LONG, remainingMs: 120_000, segmentMs: 240_000 });
+    expect(t.controller.adjust(-60_000)).toBe(true);
+    expect(t.controller.getSnapshot().state).toEqual({
+      status: 'paused',
+      timer: LONG,
+      remainingMs: 60_000,
+      segmentMs: 180_000,
+    });
+    expect(t.controller.getSnapshot().remainingMs).toBe(60_000);
+  });
+
+  it('idle, ringing and an ignored delta return false and write nothing', () => {
+    const idle = setup();
+    expect(idle.controller.adjust(60_000)).toBe(false);
+    const ringing = setup({ status: 'ringing', timer: LONG, endedAtMs: T0 });
+    ringing.writeSpy.mockClear();
+    expect(ringing.controller.adjust(60_000)).toBe(false);
+    const run = setup();
+    run.controller.start(LONG);
+    run.writeSpy.mockClear();
+    expect(run.controller.adjust(0)).toBe(false);
+    expect(idle.writeSpy).not.toHaveBeenCalled();
+    expect(ringing.writeSpy).not.toHaveBeenCalled();
+    expect(run.writeSpy).not.toHaveBeenCalled();
+    expect(run.controller.adjust(60_000)).toBe(true);
+    expect(run.writeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('another controller adopts the adjusted state without a rebase, and a boot restores it', () => {
+    const a = setup();
+    a.controller.start(LONG);
+    a.controller.adjust(60_000);
+    const adjusted = state(T0 + 300_000);
+    const expected = { ...adjusted, segmentMs: 300_000 };
+    expect(a.controller.getSnapshot().state).toEqual(expected);
+    const b = setup();
+    b.events.emit('chronograph.active', stored(a.backend) ?? null);
+    expect(b.controller.getSnapshot().state).toEqual(expected);
+    const c = setup(expected);
+    expect(c.controller.getSnapshot().state).toEqual(expected);
+  });
+});
