@@ -1,6 +1,6 @@
 ---
 name: f21-e2e-review
-description: F21 E2E suite 9862e5c, 4da3384, 365adb2 all PASS WITH NOTES (2026-12-11); setContent Medium closed, guard probes, import-ban residuals, networkidle no-op
+description: F21 E2E suite 9862e5c, 4da3384, 365adb2, 13356f8 all PASS WITH NOTES (2026-12-11); guard probes, import-ban residuals (createRequire var, e2e .mts helpers), networkidle closed
 metadata:
   type: project
 ---
@@ -31,5 +31,18 @@ Follow-up 365adb2 (2026-12-11, branch = main + 1 commit): PASS WITH NOTES; the i
 - testMatch: `playwright test --list` with and without testMatch gives identical output (70 tests in 9 files). Decoys: zz.test.ts, zz.spec.mts and zz.spec.js are dropped, and only e2e/sub/zz.spec.ts runs, which the glob covers.
 - Info: `page.waitForLoadState('networkidle')` in offline.spec is a no-op once networkidle has fired after the reload. The probe (nidle.cjs) shows 0 ms wait while a 3 s fetch was still in flight. In playwright-core, _startNetworkIdleTimer returns early when the event has already fired. Requests from workers or the SW have no frame, so the comment "workers included" overclaims. It does no harm, because context 'request' events already count anything in flight; the image-complete poll is what settles.
 
+Backlog re-review 13356f8 (2026-12-11, branch worktree-agent-a4c096cfa422a0482 = main 60bdeeb + 1): PASS WITH NOTES. Ban moved to `e2e/**/*.ts` minus fixtures.ts, playwright/lib patterns, and no-restricted-syntax for import()/require()/createRequire(...)(...) with string or template sources. networkidle line dropped (Info closed). Harness: f21rr/lintprobe3.mjs, cfghash.mjs, covglob.mjs; `git archive` main and branch into f21rr/old and f21rr/app2 and run the scripts from inside each copy (eslint resolves from the cwd).
+- Caught now: dynamic import (incl. `.then` and `` `playwright/${x}` ``), bare require, IIFE createRequire (named and `module.createRequire`), playwright/lib/* static and `export *`, a .ts helper re-export, import-equals.
+- Earlier syntax bans kept: print-config for e2e specs is purely additive (8 selectors + patterns appended). Config hashes for all 239 lintable files: only the 9 e2e specs differ; fixtures.ts is unchanged.
+- **Low, open (ux-frontend):** `const r = createRequire(import.meta.url); r('@playwright/test')` (the idiomatic form) is NOT caught in a spec. Neither are an aliased import (`createRequire as cr`), a namespace import, or `process.getBuiltinModule`. Fix: in e2e, ban importing createRequire from module/node:module, plus a `MemberExpression[property.name=/^(createRequire|getBuiltinModule)$/]` syntax ban.
+- **Low, open (ux-frontend):** tsconfig.node.json includes `e2e`, so e2e .mts/.cts/.tsx helpers typecheck and lint but get no ban (0 messages on `export { test } from '@playwright/test'` in e2e/helper.mts). Fix: files `e2e/**/*.{ts,tsx,mts,cts,js,mjs,cjs}`. .js/.mjs helpers also get no ban, but they are outside the TS project.
+- Out of scope (deliberate obfuscation): string concat or a variable as the source, `` `@playwright/${x}` ``, require.call. Not bypasses: bare `playwright/lib` (not in exports) and the `playwright` root (no test).
+- Coverage: the glob sets old and new are identical today (51 measured, 47 tests). A decoy src/zz.mts is measured (50%) and tests/zz.test.mts runs. The Info in [[lint-mjs-extension-review]] is closed.
+
 **Why:** F21 is the evidence for the T8/ASVS 14.4.7 frame guard and the design-10 CSP gate. Later reviews will rely on it.
 **How to apply:** at re-review, check the framer is a secure context and the shell spec uses fixtures. Main moved to 7e3beae (lint config changes), so rerun lint on the merge result. Related: [[frame-guard-review]], [[f20-pwa-csp-review]].
+
+Re-review fc380df (2026-12-12, branch worktree-agent-a4c096cfa422a0482, base main a1a4848): PASS WITH NOTES. Both 13356f8 Lows closed. Probe: /private/tmp/claude-502/s/605663917683/scratchpad/fc380d/ (probe.mjs + cases*.json; writes real files into a git-archive copy because typed lint needs on-disk files).
+- Caught: createRequire aliased, namespace, default import, `(await import('node:module')).createRequire`, destructured `{createRequire: cr}`, process.getBuiltinModule (dot and string-computed), and the ban in all 7 extensions (tsx/js/mts/cts/mjs/cjs).
+- Residual (Low, recurring third time): `module.require('@playwright/test')` in .cjs, `import { Module } from 'node:module'` + `Module._load(...)`, non-literal `await import(id)`, computed with concat/template literal, `Reflect.get(process,'getBuiltinModule')`. Proposed instead of more selectors: a runtime positive control (auto fixture in fixtures.ts adds an annotation; a reporter or CI step fails any test without it). That is evasion-proof.
+- networkidle removal is safe: it was a no-op (see above); the context 'request' allowlist is unchanged.
