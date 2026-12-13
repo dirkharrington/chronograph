@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.10.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.11.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -103,7 +103,8 @@ export type TimerEvent =
   | { readonly type: 'stop' }
   | { readonly type: 'tick'; readonly now: number }
   | { readonly type: 'addMinute'; readonly now: number }                        // ringing only: fresh 60 s segment
-  | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number }; // 1.10.0, running and paused only (B1)
+  | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number } // 1.10.0, running and paused only (B1)
+  | { readonly type: 'clearLabel' };                                             // 1.11.0, running and paused with a label only (B22)
 
 /**
  * 1.10.0 (B1, design 3.2, ADR 0006). Step of the CountdownBlock "+1 min" and "−1 min" buttons: adjust(+/-ADJUST_STEP_MS).
@@ -143,8 +144,24 @@ export const CLOCK_SKEW_TOLERANCE_MS = 1_000;
  * - Invariants (property-tested): segmentMs' - r' === segmentMs - r; 1_000 <= segmentMs' <= MAX_SEGMENT_MS;
  *   0 <= r' <= segmentMs'; all fields stay integers; activeKey.decode accepts the result unchanged.
  * addMinute is unchanged and still ringing-only; adjust and addMinute never act in the same state.
+ *
+ * clearLabel (1.11.0, B22; design 3.2). Removes the name from a running or paused timer and changes nothing else.
+ * - Exactly when canClearLabel(state): returns a NEW state of the same status with timer = { label: null,
+ *   durationSeconds: state.timer.durationSeconds } and every other field (endsAtMs, remainingMs, segmentMs) the same
+ *   value. No now: it never rebases and never rings. A running state already past endsAtMs is still cleared; the next
+ *   tick rings it, with no label.
+ * - Otherwise the SAME object: idle (with or without a missed note; idle holds no timer, and the missed note keeps its
+ *   own record), ringing (the alert is modal and the ring has already shown the label in the title flasher and any
+ *   notification), and running or paused with label === null.
+ * - activeKey.decode accepts the result unchanged (label null is v1-valid).
  */
 export function timerReducer(state: TimerState, event: TimerEvent): TimerState;
+
+/**
+ * 1.11.0 (B22). Whether the CountdownBlock shows "Clear label" and whether clearLabel would change the state. Pure, never
+ * throws. True exactly when state.status is 'running' or 'paused' and state.timer.label !== null.
+ */
+export function canClearLabel(state: TimerState): boolean;
 
 /**
  * 1.10.0 (B1). Whether a button that dispatches adjust(deltaMs) is enabled. Pure, never throws. remainingMs is the
@@ -374,6 +391,13 @@ export interface TimerActions {
    * step, also when the reducer clamped it.
    */
   adjust(deltaMs: number): boolean;
+  /**
+   * 1.11.0 (B22). Dispatches { type: 'clearLabel' }. Returns true when the state changed (then persisted to
+   * chronograph.active, re-armed and published like any change), false when the reducer ignored it (canClearLabel false).
+   * Never records, edits or removes recents. useTimerActions().clearLabel announces "Label cleared" only when it returns
+   * true.
+   */
+  clearLabel(): boolean;
   dismissMissed(): void;
 }
 

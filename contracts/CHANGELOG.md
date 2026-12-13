@@ -1,5 +1,19 @@
 # Contract changelog
 
+## 1.11.0 (2026-12-13)
+Backlog B22, "Clear a timer's label, keep its time" (design 2.1, 3.2, 3.3, 3.4, 5). Minor and non-breaking: one
+`TimerEvent` variant, one pure function and one action added; no signature removed or changed; no persisted shape
+changed (`chronograph.active` stays v1, no migration). `storage.schema.json`: version and a description on
+`TimerSpec.label` only; `assets.schema.json`: version only.
+- `timerMachine.ts`: `TimerEvent` gains `{ type: 'clearLabel' }`. For a running or paused timer with a label it returns a
+  new state with `timer.label` null and everything else unchanged (duration, time left, segment, status). Idle, ringing
+  and unlabelled timers: the same object.
+- New pure `canClearLabel(state)` (running or paused, label not null) for the CountdownBlock's "Clear label" button.
+- `TimerActions.clearLabel(): boolean` (so `TimerController` too): true when the state changed; `useTimerActions`
+  announces "Label cleared" only then. Recents are never added, edited or removed.
+- A cleared label is stored as `label: null`, which the v1 guard already accepts, so older app versions in other tabs
+  read it unchanged (they show the unnamed timer).
+
 ## 1.10.0 (2026-12-13)
 Backlog B1, "Adjust a running timer" (ADR 0006, design 2.1, 3.2, 3.3). Minor and non-breaking: one `TimerEvent` variant,
 three constants, one pure function and one action added; no signature removed or changed; no persisted shape changed
