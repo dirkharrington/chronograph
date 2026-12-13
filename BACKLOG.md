@@ -12,10 +12,12 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 
 ## Status
 
-| ID                                         | Status                        |
-| ------------------------------------------ | ----------------------------- |
-| B1, B4, B5, B6, B7, B8, B10, B12, B18, B19 | Accepted, not started         |
-| All others                                 | Proposed, awaiting a decision |
+| ID                                          | Status                               |
+| ------------------------------------------- | ------------------------------------ |
+| B19                                         | Done (PR #15)                        |
+| B1                                          | Designed (PR #16), build not started |
+| B4, B5, B6, B7, B8, B10, B12, B18, B20, B21 | Accepted, not started                |
+| All others                                  | Proposed, awaiting a decision        |
 
 ## Baseline
 
@@ -47,31 +49,33 @@ Key:
 - **C** changes the contract (`contracts/modules.md`).
 - **S** changes the storage schema, which needs a v2 migration (design section 5).
 
-| ID  | Feature                                                      | User value                                              | Effort | Risk                                                                | NG / C / S     |
-| --- | ------------------------------------------------------------ | ------------------------------------------------------- | ------ | ------------------------------------------------------------------- | -------------- |
-| B1  | Adjust a running or paused timer (+1 min, +5 min, −1 min)    | Fix a guess without restarting                          | M      | Low                                                                 | C              |
-| B2  | Keep the screen awake while a timer runs (opt-in)            | Countdown stays visible across the room                 | S      | Low; feature-detect the Wake Lock API                               | C, S           |
-| B3  | Auto-silence the alarm after N minutes; the alert stays open | A forgotten alarm doesn't ring for hours                | S      | Low                                                                 | C, S           |
-| B4  | Pin recent timers so they never drop off                     | Daily timers stay one keystroke away                    | M      | Medium; harder ordering and dedupe rules                            | C, S           |
-| B5  | Firefox and WebKit end-to-end tests in CI                    | Safari and Firefox users get the same tested experience | M      | Medium; WebKit audio and service worker can be flaky                | none           |
-| B6  | Countdown progress in the favicon and app badge              | See time left from another tab or the dock              | M      | Medium; a canvas favicon needs `img-src blob:` in the CSP           | C (CSP)        |
-| B7  | Editable preset chips, shown next to recents                 | Start your usual durations without typing               | M      | Low                                                                 | C, S           |
-| B8  | Second shortcut for recents on Linux                         | One-key restart on Linux                                | S      | Low                                                                 | C              |
-| B9  | Focus view (hide the bar and recents, fullscreen)            | Clean countdown on a second screen                      | S      | Low; Esc conflicts with leaving fullscreen                          | C              |
-| B10 | Rename a recent timer                                        | Fix typos without cluttering recents                    | S      | Low                                                                 | C              |
-| B11 | Start from a URL or app shortcut (`?t=tea+4m`)               | Bookmark a timer                                        | M      | Medium; new untrusted input path, and no auto-start without a click | C              |
-| B12 | "Clear all recents"                                          | Privacy reset on a shared machine                       | S      | Low                                                                 | C              |
-| B13 | Alarm at a clock time ("at 14:30")                           | Meetings and departures                                 | M      | Medium; daylight saving and clock changes                           | NG, C, S       |
-| B14 | Pomodoro focus and break cycles                              | Structured focus sessions                               | L      | High; new state machine                                             | NG, C, S       |
-| B15 | Stopwatch or count-up with laps                              | Time open-ended tasks                                   | L      | Medium                                                              | NG, C, S       |
-| B16 | Several timers at once                                       | Cooking several things                                  | L      | High; storage and UI redesign                                       | NG, C, S       |
-| B17 | Localisation                                                 | Non-English users                                       | L      | Medium; the parser grammar is English                               | NG, C          |
-| B18 | Rotate backgrounds automatically                             | A fresh backdrop without visiting Settings              | S      | Low; motion, photo contrast                                         | C, S           |
-| B19 | Always show presets, with recent timers below                | One-click common durations even once you have recents   | S      | Low; layout on 360 px phones, Alt+N still maps to recents           | C (design 2.2) |
+| ID  | Feature                                                       | User value                                              | Effort | Risk                                                                | NG / C / S     |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------- | ------ | ------------------------------------------------------------------- | -------------- |
+| B1  | Adjust a running or paused timer (+1 min, +5 min, −1 min)     | Fix a guess without restarting                          | M      | Low                                                                 | C              |
+| B2  | Keep the screen awake while a timer runs (opt-in)             | Countdown stays visible across the room                 | S      | Low; feature-detect the Wake Lock API                               | C, S           |
+| B3  | Auto-silence the alarm after N minutes; the alert stays open  | A forgotten alarm doesn't ring for hours                | S      | Low                                                                 | C, S           |
+| B4  | Pin recent timers so they never drop off                      | Daily timers stay one keystroke away                    | M      | Medium; harder ordering and dedupe rules                            | C, S           |
+| B5  | Firefox and WebKit end-to-end tests in CI                     | Safari and Firefox users get the same tested experience | M      | Medium; WebKit audio and service worker can be flaky                | none           |
+| B6  | Countdown progress in the favicon and app badge               | See time left from another tab or the dock              | M      | Medium; a canvas favicon needs `img-src blob:` in the CSP           | C (CSP)        |
+| B7  | Editable preset chips, shown next to recents                  | Start your usual durations without typing               | M      | Low                                                                 | C, S           |
+| B8  | Second shortcut for recents on Linux                          | One-key restart on Linux                                | S      | Low                                                                 | C              |
+| B9  | Focus view (hide the bar and recents, fullscreen)             | Clean countdown on a second screen                      | S      | Low; Esc conflicts with leaving fullscreen                          | C              |
+| B10 | Rename a recent timer                                         | Fix typos without cluttering recents                    | S      | Low                                                                 | C              |
+| B11 | Start from a URL or app shortcut (`?t=tea+4m`)                | Bookmark a timer                                        | M      | Medium; new untrusted input path, and no auto-start without a click | C              |
+| B12 | "Clear all recents"                                           | Privacy reset on a shared machine                       | S      | Low                                                                 | C              |
+| B13 | Alarm at a clock time ("at 14:30")                            | Meetings and departures                                 | M      | Medium; daylight saving and clock changes                           | NG, C, S       |
+| B14 | Pomodoro focus and break cycles                               | Structured focus sessions                               | L      | High; new state machine                                             | NG, C, S       |
+| B15 | Stopwatch or count-up with laps                               | Time open-ended tasks                                   | L      | Medium                                                              | NG, C, S       |
+| B16 | Several timers at once                                        | Cooking several things                                  | L      | High; storage and UI redesign                                       | NG, C, S       |
+| B17 | Localisation                                                  | Non-English users                                       | L      | Medium; the parser grammar is English                               | NG, C          |
+| B18 | Rotate backgrounds automatically                              | A fresh backdrop without visiting Settings              | S      | Low; motion, photo contrast                                         | C, S           |
+| B19 | Always show presets, with recent timers below                 | One-click common durations even once you have recents   | S      | Low; layout on 360 px phones, Alt+N still maps to recents           | C (design 2.2) |
+| B20 | Progress bar direction: count up (fill) or count down (drain) | Pick the bar that reads naturally to you                | S      | Low; keep the progressbar semantics right                           | C, S           |
+| B21 | Settings button as a cog icon instead of text                 | A cleaner top bar, matching the bell icons              | S      | Low; keep the accessible name "Settings"                            | none           |
 
 ## Top six stories
 
-### B1: Adjust a running timer (accepted, not started)
+### B1: Adjust a running timer (designed, build not started)
 
 As a desktop user timing tea or a meeting, I want to add or remove a minute while the timer runs, so that I can correct my estimate without restarting.
 
@@ -140,7 +144,7 @@ As someone who leaves Chronograph open all day, I want the background to change 
 - **Offline:** uses only the bundled, already-cached photos, with no new assets and no network calls.
 - **Tests:** a fake-clock test proves the order and interval, and choosing a single photo stops rotation.
 
-### B19: Always show presets above recent timers (accepted, not started)
+### B19: Always show presets above recent timers (done, PR #15)
 
 As a regular user, I want the preset durations visible all the time, with my recent timers listed below them, so that I can start a common time in one click whatever my history.
 
@@ -150,6 +154,26 @@ As a regular user, I want the preset durations visible all the time, with my rec
 - **Phones:** at 360 px both sections fit without horizontal scrolling, with 44 px targets.
 - **Tests:** unit tests for both states (no recents, some recents); axe-clean in light and dark, and on photo backgrounds.
 - **Relation to B7:** B19 makes the fixed presets always visible; B7 later makes them editable. Do B19 first.
+
+### B20: Progress bar counts up or down (accepted, not started)
+
+As a user, I want to choose whether the progress bar fills up as time passes or drains down as time runs out, so that it matches how I think about the timer.
+
+- **Setting:** Settings gains "Progress bar": **Fill up** (today's behaviour, the default) or **Drain down**. It's saved.
+- **Fill up:** the bar grows from empty to full as time elapses, as now.
+- **Drain down:** the bar starts full and shrinks to empty as time runs out.
+- **Screen readers:** the progressbar's value and label match what's shown: "Elapsed" with the elapsed % when filling, "Remaining" with the remaining % when draining.
+- **Other states:** paused, ringing (full or empty to match the direction) and B1's time adjustments read correctly in both directions.
+- **Tests:** unit tests for both directions across running, paused, ringing and after an adjustment; axe-clean in light, dark and on photos.
+
+### B21: Settings button as a cog icon (accepted, not started)
+
+As a user, I want the Settings button in the top bar to be a cog icon rather than the word "Settings", so that the top bar is cleaner and matches the bell icons in Settings.
+
+- **Icon:** a simple cog drawn as inline SVG in the component, coloured with `currentColor` from theme tokens, like the sound-preview bell (PR #13). No icon library or image file.
+- **Accessible name:** stays "Settings" (visually hidden text, plus a `title` hover hint), so screen readers and existing tests keep working. `aria-haspopup="dialog"` and focus return on close are unchanged.
+- **Size and states:** at least 44×44 px on phones, with hover and focus states like the other buttons. Readable in light, dark and on photo backgrounds.
+- **Tests:** unit test for the accessible name and that it opens the dialog; axe-clean in light, dark and on a photo.
 
 ## Release groupings
 
