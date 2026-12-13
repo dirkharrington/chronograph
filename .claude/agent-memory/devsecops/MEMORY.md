@@ -15,7 +15,11 @@
 - [App assembly review](app_assembly_review.md) — F19 319eab5 + 37914d3 PASS WITH NOTES; unlock retry and idle-only toast fixed; F20 needRefresh checks
 - [Timing test de-flake review](timing_test_deflake_review.md) — f457169 ratio-based ReDoS checks: probe results, measured ratios, macOS sleep stall cause
 - [Frame guard review](frame_guard_review.md) — F20b abd0947 PASS WITH NOTES; base-URL href correct, sandbox/ACAO probe, LNA flag, F21 asks
-- [F21 E2E review](f21_e2e_review.md) — 9862e5c, 4da3384, 365adb2 PASS WITH NOTES; import-ban residuals (dynamic/helper), networkidle no-op
+- [F21 E2E review](f21_e2e_review.md) — 9862e5c..fc380df PASS WITH NOTES; 13356f8 Lows closed in fc380df; residual import-ban bypasses, runtime control proposed
 - [D2 build-output gate review](d2_build_output_gate_review.md) — a200dc3 PASS (SVG + index.html allowlists); earlier Medium/Lows closed; U+1680 name Info
 - [Lint .mjs extension review](lint_mjs_extension_review.md) — 1fa5fa3 PASS WITH NOTES; .mts/.cts/.cjs Low closed at 558e0bc (PASS); config-diff harness
 - [D7 Pages deploy review](d7_pages_deploy_review.md) — 9bdc671 + 7de3989 PASS WITH NOTES; tr fail-open closed; set Pages source before first push
+- [Axe bump + label-in-name review](axe_bump_label_in_name_review.md) — f1ee1c3 PASS; dev-dep bump method; glob/minimatch osv hits pre-exist on main
+- [README docs review](readme_docs_review.md) — f61facb + 5cb82ef PASS WITH NOTES; scanner-claim Low closed; wiki link off-branch; JPEG strip method
+- [Photo text contrast review](photo_text_contrast_review.md) — 761137f PASS; data-bg boolean-derived, scoped axe disable, scratch-copy needs git index for bidi test
+- [D7b live check review](d7b_live_check_review.md) — 88727be + 98f0cf9 PASS WITH NOTES; raw fetch at SHA accepted; (b)/(c) HTML-parse fail-opens Low; probe harness
