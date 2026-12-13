@@ -12,12 +12,12 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 
 ## Status
 
-| ID                                               | Status                               |
-| ------------------------------------------------ | ------------------------------------ |
-| B19                                              | Done (PR #15)                        |
-| B1                                               | Designed (PR #16), build not started |
-| B4, B5, B6, B7, B8, B10, B12, B18, B20, B21, B22 | Accepted, not started                |
-| All others                                       | Proposed, awaiting a decision        |
+| ID                                                    | Status                               |
+| ----------------------------------------------------- | ------------------------------------ |
+| B19                                                   | Done (PR #15)                        |
+| B1                                                    | Designed (PR #16), build not started |
+| B4, B5, B6, B7, B8, B10, B12, B18, B20, B21, B22, B23 | Accepted, not started                |
+| All others                                            | Proposed, awaiting a decision        |
 
 ## Baseline
 
@@ -73,6 +73,7 @@ Key:
 | B20 | Progress bar direction: count up (fill) or count down (drain) | Pick the bar that reads naturally to you                | S      | Low; keep the progressbar semantics right                           | C, S           |
 | B21 | Settings button as a cog icon instead of text                 | A cleaner top bar, matching the bell icons              | S      | Low; keep the accessible name "Settings"                            | none           |
 | B22 | Clear a timer's label but keep its time                       | Reuse the same duration without the old name            | S      | Low; label stored in the active timer and recents                   | C              |
+| B23 | Keep the Settings close button visible while scrolling        | Close Settings from anywhere in the dialog              | S      | Low; sticky header must not cover focused controls                  | none           |
 
 ## Top six stories
 
@@ -187,6 +188,16 @@ As a user, I want to clear the name from a timer while keeping its time, so that
 - **Announcements:** screen readers hear "Label cleared".
 - **Tests:** unit tests for each state, plus no-op when there is no label; axe-clean in light, dark and on photos.
 - **Open question:** should clearing also be possible from the command bar, for example by starting a time with no name to reuse the last duration?
+
+### B23: Settings close button always visible (accepted, not started)
+
+As a user, I want the Settings dialog's Close button to stay on screen when I scroll down, so that I can close Settings without scrolling back to the top.
+
+- **Today:** the "Settings" heading and Close button sit at the top of the dialog body (`src/components/SettingsDialog/SettingsDialog.tsx`) and scroll out of view.
+- **Change:** the heading and Close button stay pinned at the top of the dialog while its contents scroll, on desktop and on the phone bottom sheet. The pinned header has the dialog's own background from theme tokens, so content doesn't show through.
+- **Focus:** tabbing to a control below the header scrolls it fully into view, never hidden under the pinned header. Esc still closes, and focus still returns to the Settings button.
+- **Size:** Close stays at least 44 px on phones; no horizontal scroll at 360 px.
+- **Tests:** a unit test that Close is still present and works; an e2e test that scrolls to Credits and checks Close is visible and clickable on desktop and phone; axe-clean in light and dark.
 
 ## Release groupings
 
