@@ -21,6 +21,8 @@ test.describe('recents', () => {
     await page.getByRole('button', { name: '5 min', exact: true }).click();
     await expect(page.getByTestId('countdown-digits')).toHaveText('5:00');
     await expect(page.getByText('Your last 10 timers will appear here')).toBeHidden();
+    // The presets stay, above the recents.
+    await expect(page.getByRole('list', { name: 'Presets' })).toBeVisible();
     await showRecents(page);
     await expect(page.getByTestId('recent-card')).toHaveCount(1);
   });

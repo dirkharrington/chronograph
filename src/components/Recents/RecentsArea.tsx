@@ -6,7 +6,7 @@ import { RecentsGrid } from './RecentsGrid';
 import { RecentsSheet } from './RecentsSheet';
 import styles from './Recents.module.css';
 
-/** Heading `Recent`, then: empty -> PresetChips + hint; phone -> RecentsSheet around the grid; otherwise the grid. */
+/** PresetChips always first, then: empty -> heading `Recent` + hint; phone -> RecentsSheet around the grid; otherwise heading + grid. */
 export function RecentsArea() {
   const { items } = useRecents();
   const phone = useLayout() === 'phone';
@@ -34,7 +34,6 @@ export function RecentsArea() {
         <h2 id="recents-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
           Recent
         </h2>
-        <PresetChips onStarted={focusTimer} />
         <p className={styles.hint}>Your last 10 timers will appear here</p>
       </>
     );
@@ -61,6 +60,7 @@ export function RecentsArea() {
   }
   return (
     <section aria-labelledby="recents-heading" className={styles.area}>
+      <PresetChips onStarted={focusTimer} />
       {body}
     </section>
   );

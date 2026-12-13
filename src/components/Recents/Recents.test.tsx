@@ -33,11 +33,11 @@ function seed(h: Harness, specs: [string | null, number][]) {
 }
 
 describe('RecentsArea empty', () => {
-  it('shows preset chips and the hint, and a chip starts a timer and moves focus to the timer', async () => {
+  it('shows the preset group and the hint, and a chip starts a timer and moves focus to the timer', async () => {
     const { h } = setup();
     expect(screen.getByRole('heading', { level: 2, name: 'Recent' })).toBeInTheDocument();
     expect(screen.getByText('Your last 10 timers will appear here')).toBeInTheDocument();
-    const chips = within(screen.getByRole('list')).getAllByRole('button');
+    const chips = within(screen.getByRole('list', { name: 'Presets' })).getAllByRole('button');
     expect(chips.map((c) => c.textContent)).toEqual([
       '1 min',
       '3 min',
@@ -51,7 +51,10 @@ describe('RecentsArea empty', () => {
       timer: { durationSeconds: 300 },
     });
     expect(screen.getByRole('region', { name: 'Ready' })).toHaveFocus();
+    // The start added a recent: the hint is gone, the presets stay.
     expect(screen.queryByText('Your last 10 timers will appear here')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Presets' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('recent-card')).toHaveLength(1);
   });
 
   it('tolerates a missing timer section when a chip is used', async () => {
@@ -63,6 +66,29 @@ describe('RecentsArea empty', () => {
       </h.Wrapper>,
     );
     await userEvent.click(screen.getByRole('button', { name: '1 min' }));
+    expect(screen.getAllByTestId('recent-card')).toHaveLength(1);
+  });
+});
+
+describe('RecentsArea with recents', () => {
+  it('keeps the presets above the grid, with no hint, and focus goes to the timer after a preset', async () => {
+    const { h } = setup();
+    seed(h, [['tea', 240]]);
+    const presets = screen.getByRole('list', { name: 'Presets' });
+    const grid = screen.getByTestId('recent-card').closest('ol') as HTMLElement;
+    expect(presets.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText('Your last 10 timers will appear here')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '3 min' }));
+    expect(screen.getByRole('region', { name: 'Ready' })).toHaveFocus();
+    expect(screen.getByRole('list', { name: 'Presets' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('recent-card')).toHaveLength(2);
+  });
+
+  it('presets are not recents: no shortcuts, not counted', () => {
+    const { h } = setup();
+    seed(h, [['tea', 240]]);
+    const chips = within(screen.getByRole('list', { name: 'Presets' })).getAllByRole('button');
+    for (const chip of chips) expect(chip).not.toHaveAttribute('aria-keyshortcuts');
     expect(screen.getAllByTestId('recent-card')).toHaveLength(1);
   });
 });
@@ -135,9 +161,25 @@ describe('RecentsArea phone sheet', () => {
     expect(screen.queryByRole('button', { name: 'Restart tea 4 min' })).toBeNull();
     await userEvent.click(handle);
     expect(handle).toHaveAttribute('aria-expanded', 'true');
-    expect(handle.getAttribute('aria-controls')).toBe(screen.getByRole('list').parentElement?.id);
+    expect(handle.getAttribute('aria-controls')).toBe(
+      screen.getByTestId('recent-card').closest('ol')?.parentElement?.id,
+    );
     expect(screen.getByRole('button', { name: 'Restart tea 4 min' })).toBeVisible();
     await userEvent.click(handle);
+    expect(handle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the presets outside and above the handle, always visible', async () => {
+    const { h } = setup(true);
+    seed(h, [['tea', 240]]);
+    const presets = screen.getByRole('list', { name: 'Presets' });
+    const handle = screen.getByRole('button', { name: 'Recent (1)' });
+    expect(handle).toHaveAttribute('aria-expanded', 'false');
+    expect(presets).toBeVisible();
+    expect(presets.compareDocumentPosition(handle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(presets.contains(handle)).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: '5 min' }));
+    expect(screen.getByRole('region', { name: 'Ready' })).toHaveFocus();
     expect(handle).toHaveAttribute('aria-expanded', 'false');
   });
 
