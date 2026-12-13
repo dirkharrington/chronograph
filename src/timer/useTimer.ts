@@ -11,6 +11,15 @@ export function useTimer(): TimerView {
   return useSyncExternalStore(timer.subscribe, timer.getSnapshot);
 }
 
+/** "Added 1 minute" / "Removed 2 minutes" for whole minutes, else "Added 1 min 30 s". Names the requested step. */
+function adjustAnnouncement(deltaMs: number): string {
+  const verb = deltaMs > 0 ? 'Added' : 'Removed';
+  const abs = Math.abs(deltaMs);
+  if (abs % 60_000 !== 0) return `${verb} ${formatDuration(abs / 1000)}`;
+  const minutes = abs / 60_000;
+  return `${verb} ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+}
+
 /** Actions announce through the polite live region; start() records the timer in recents first. */
 export function useTimerActions(): TimerActions {
   const { timer, recents, announce } = useServices();
@@ -44,6 +53,11 @@ export function useTimerActions(): TimerActions {
         announce('Stopped');
       },
       addMinute: () => timer.addMinute(),
+      adjust(deltaMs: number) {
+        const changed = timer.adjust(deltaMs);
+        if (changed) announce(adjustAnnouncement(deltaMs));
+        return changed;
+      },
       dismissMissed: () => timer.dismissMissed(),
     }),
     [timer, recents, announce],
