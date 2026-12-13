@@ -8,7 +8,8 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   retries: 1,
   // Its own output dir, so the nested run never touches the outer run's test-results.
-  outputDir: join(tmpdir(), 'chronograph-negative-control'),
+  outputDir:
+    process.env['NEGATIVE_CONTROL_OUTPUT'] ?? join(tmpdir(), 'chronograph-negative-control'),
   reporter: [['line'], ['../../e2e/reporters/csp-guard-reporter.ts']],
   projects: [{ name: 'one' }, { name: 'two' }],
 });

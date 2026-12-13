@@ -79,6 +79,37 @@ const playwrightSourceSelectors = [
     })),
   ),
 ];
+// Specs must not forge the guard annotation, shadow the `csp` fixture, or open a second browser context (which the
+// guard never sees). e2e/fixtures.ts is exempt; the reporter may name the annotation (see the block below).
+const forgeSelectors = [
+  {
+    selector: "Literal[value='csp-guard']",
+    message: "The 'csp-guard' annotation is added only by e2e/fixtures.ts.",
+  },
+  {
+    selector: 'TemplateElement[value.raw=/csp-guard/]',
+    message: "The 'csp-guard' annotation is added only by e2e/fixtures.ts.",
+  },
+];
+const guardBypassSelectors = [
+  ...[
+    "Property[computed=false][key.name='csp']",
+    "Property[key.type='Literal'][key.value='csp']",
+    "Property[computed=true][key.type='TemplateLiteral'][key.quasis.0.value.raw='csp']",
+  ].map((key) => ({
+    selector: `CallExpression[callee.property.name=/^(extend|use)$/] > ObjectExpression > ${key}`,
+    message: 'Do not set the csp fixture in test.extend or use: it is the CSP guard.',
+  })),
+  ...['name', 'property.name'].flatMap((browser) =>
+    [
+      `CallExpression[callee.object.${browser}='browser'][callee.property.name=/^(newContext|newPage)$/]`,
+      `CallExpression[callee.object.${browser}='browser'][callee.computed=true][callee.property.value=/^(newContext|newPage)$/]`,
+    ].map((selector) => ({
+      selector,
+      message: 'browser.newContext and browser.newPage open a context without the CSP guard.',
+    })),
+  ),
+];
 const ajvPattern = {
   group: ['ajv', 'ajv/*'],
   message: 'ajv compiles schemas with new Function; do not import it in production code.',
@@ -206,7 +237,25 @@ export default tseslint.config(
           ],
         },
       ],
-      'no-restricted-syntax': ['error', ...restrictedSyntax, ...playwrightSourceSelectors],
+      'no-restricted-syntax': [
+        'error',
+        ...restrictedSyntax,
+        ...playwrightSourceSelectors,
+        ...forgeSelectors,
+        ...guardBypassSelectors,
+      ],
+    },
+  },
+  {
+    // The reporter checks for the annotation, so it must name it.
+    files: ['e2e/reporters/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...restrictedSyntax,
+        ...playwrightSourceSelectors,
+        ...guardBypassSelectors,
+      ],
     },
   },
   {

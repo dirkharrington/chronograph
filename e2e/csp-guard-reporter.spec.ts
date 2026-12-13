@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from './fixtures';
 
 const root = `${import.meta.dirname}/..`;
@@ -7,10 +10,21 @@ test('the reporter fails a run containing a spec that uses plain @playwright/tes
   csp,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'one nested run is enough');
+  // `--reporter=list` or a config edit would drop the reporter and with it the whole runtime check.
+  const reporters = testInfo.config.reporter as unknown as readonly (readonly [string, unknown])[];
+  expect(
+    reporters.some(([path]) => /[\\/]e2e[\\/]reporters[\\/]csp-guard-reporter\.ts$/.test(path)),
+    'the csp-guard reporter is registered',
+  ).toBe(true);
+  const outputDir = mkdtempSync(join(tmpdir(), 'chronograph-negative-control-'));
   const run = spawnSync(
     'npx',
-    ['playwright', 'test', '-c', 'tests/playwright-negative/playwright.config.ts'],
-    { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '' } },
+    ['--no-install', 'playwright', 'test', '-c', 'tests/playwright-negative/playwright.config.ts'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, CI: '', NEGATIVE_CONTROL_OUTPUT: outputDir },
+    },
   );
   const out = `${run.stdout}\n${run.stderr}`;
   expect(csp).toEqual([]);
