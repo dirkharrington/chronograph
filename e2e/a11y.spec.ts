@@ -21,6 +21,7 @@ test.describe('axe in each state', () => {
     await openApp(page);
     await startTimer(page, 'tea 4m');
     await expect(page.getByTestId('countdown-digits')).toHaveText('4:00');
+    await expect(page.getByRole('group', { name: 'Adjust time' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
 
@@ -29,6 +30,19 @@ test.describe('axe in each state', () => {
     await startTimer(page, 'tea 4m');
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(page.getByTestId('paused-badge')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Adjust time' })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('paused in the dark theme', async ({ page }) => {
+    await openApp(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('radio', { name: 'Dark' }).check();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.keyboard.press('Escape');
+    await startTimer(page, 'tea 4m');
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.getByRole('group', { name: 'Adjust time' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
 
