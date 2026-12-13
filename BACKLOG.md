@@ -1,0 +1,166 @@
+# Chronograph feature backlog
+
+Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect the project rules:
+
+- frontend only, with no backend, accounts or runtime network calls;
+- CC0 or public-domain assets, each listed in `ASSETS.md`;
+- theme tokens only;
+- desktop first, with phones down to 360 px and 44 px targets;
+- axe-clean;
+- 100% coverage;
+- OWASP ASVS 4.0.3 L1.
+
+## Status
+
+| ID                                         | Status                        |
+| ------------------------------------------ | ----------------------------- |
+| B1, B4, B5, B6, B7, B8, B10, B12, B18, B19 | Accepted, not started         |
+| All others                                 | Proposed, awaiting a decision |
+
+## Baseline
+
+Chronograph does one job well: you type a name and a time into one bar, and a single timer rings reliably.
+
+- **Strict parser:** see `src/domain/duration.ts`.
+- **Accurate timing:** the timer is stored as an end timestamp, so it survives throttling, sleep and reloads (ADR 0002).
+- **Alarm:** loops until stopped, with a title flash and an optional notification.
+- **Choices:** 7 synthesised sounds, the last 10 timers with Alt+1–0, and 7 backgrounds plus Plain.
+- **Themes:** Light, Dark and System.
+- **Offline:** works offline as a PWA under a strict CSP.
+
+The gaps are in the product, not the plumbing:
+
+- **No time adjustment while running.** Time can only be added while the alarm rings.
+- **Favourites drop off.** Once 10 newer timers are used, a favourite timer disappears.
+- **Presets are hardcoded** and are hidden once you have recents.
+- **The screen can sleep** during a timer.
+- **The alarm never stops on its own.**
+- **No progress outside the tab title.**
+- **Only Chromium is tested end to end.**
+- **No working recents shortcut on Linux.** Alt+1–9 is taken by the browser there.
+
+## Ranked features
+
+Key:
+
+- **NG** reverses a non-goal in design section 1, so it needs your decision.
+- **C** changes the contract (`contracts/modules.md`).
+- **S** changes the storage schema, which needs a v2 migration (design section 5).
+
+| ID  | Feature                                                      | User value                                              | Effort | Risk                                                                | NG / C / S     |
+| --- | ------------------------------------------------------------ | ------------------------------------------------------- | ------ | ------------------------------------------------------------------- | -------------- |
+| B1  | Adjust a running or paused timer (+1 min, +5 min, −1 min)    | Fix a guess without restarting                          | M      | Low                                                                 | C              |
+| B2  | Keep the screen awake while a timer runs (opt-in)            | Countdown stays visible across the room                 | S      | Low; feature-detect the Wake Lock API                               | C, S           |
+| B3  | Auto-silence the alarm after N minutes; the alert stays open | A forgotten alarm doesn't ring for hours                | S      | Low                                                                 | C, S           |
+| B4  | Pin recent timers so they never drop off                     | Daily timers stay one keystroke away                    | M      | Medium; harder ordering and dedupe rules                            | C, S           |
+| B5  | Firefox and WebKit end-to-end tests in CI                    | Safari and Firefox users get the same tested experience | M      | Medium; WebKit audio and service worker can be flaky                | none           |
+| B6  | Countdown progress in the favicon and app badge              | See time left from another tab or the dock              | M      | Medium; a canvas favicon needs `img-src blob:` in the CSP           | C (CSP)        |
+| B7  | Editable preset chips, shown next to recents                 | Start your usual durations without typing               | M      | Low                                                                 | C, S           |
+| B8  | Second shortcut for recents on Linux                         | One-key restart on Linux                                | S      | Low                                                                 | C              |
+| B9  | Focus view (hide the bar and recents, fullscreen)            | Clean countdown on a second screen                      | S      | Low; Esc conflicts with leaving fullscreen                          | C              |
+| B10 | Rename a recent timer                                        | Fix typos without cluttering recents                    | S      | Low                                                                 | C              |
+| B11 | Start from a URL or app shortcut (`?t=tea+4m`)               | Bookmark a timer                                        | M      | Medium; new untrusted input path, and no auto-start without a click | C              |
+| B12 | "Clear all recents"                                          | Privacy reset on a shared machine                       | S      | Low                                                                 | C              |
+| B13 | Alarm at a clock time ("at 14:30")                           | Meetings and departures                                 | M      | Medium; daylight saving and clock changes                           | NG, C, S       |
+| B14 | Pomodoro focus and break cycles                              | Structured focus sessions                               | L      | High; new state machine                                             | NG, C, S       |
+| B15 | Stopwatch or count-up with laps                              | Time open-ended tasks                                   | L      | Medium                                                              | NG, C, S       |
+| B16 | Several timers at once                                       | Cooking several things                                  | L      | High; storage and UI redesign                                       | NG, C, S       |
+| B17 | Localisation                                                 | Non-English users                                       | L      | Medium; the parser grammar is English                               | NG, C          |
+| B18 | Rotate backgrounds automatically                             | A fresh backdrop without visiting Settings              | S      | Low; motion, photo contrast                                         | C, S           |
+| B19 | Always show presets, with recent timers below                | One-click common durations even once you have recents   | S      | Low; layout on 360 px phones, Alt+N still maps to recents           | C (design 2.2) |
+
+## Top six stories
+
+### B1: Adjust a running timer (accepted, not started)
+
+As a desktop user timing tea or a meeting, I want to add or remove a minute while the timer runs, so that I can correct my estimate without restarting.
+
+- **Buttons:** while running or paused, "+1 min" and "−1 min" buttons appear under the countdown. Each is at least 44 px on phones and has an accessible name.
+- **+1 min:** adds 60 s. The progress bar recalculates from the new total and stays between 0 and 100%. The change survives a reload.
+- **−1 min:** disabled when 60 s or less remain. Remaining time never drops below 1 s.
+- **Announcements:** screen readers hear "Added 1 minute" or "Removed 1 minute". Recents are unchanged.
+- **Tests:** unit tests for every timer state. axe-clean in light and dark.
+- **Before building:** the architect defines the new timer events and how the progress bar treats the extra time.
+
+### B2: Keep the screen awake
+
+As someone timing from across the room, I want the screen to stay on while a timer runs.
+
+- **Setting:** Settings has "Keep screen awake while a timer runs". It's off by default and saved.
+- **Behaviour:** while a timer runs and the tab is visible, the app holds a screen wake lock. It releases the lock on pause, stop and idle, and takes it again when you return to the tab.
+- **Unsupported browsers:** where the Wake Lock API is missing, the switch is disabled with "Not available in this browser".
+- **Errors:** failures are silent, and tests use a fake.
+- **Shared migration:** this needs the settings v2 migration, shared with B3 and B7.
+
+### B3: Auto-silence a forgotten alarm
+
+As a user who walked away, I want the sound to stop after a while, with the alert still showing.
+
+- **Setting:** Settings has "Stop sound after": Never (the default, today's behaviour), 1, 5 or 10 minutes.
+- **When the limit passes:** the sound and title flash stop, and the alert stays open with "Silenced after N min".
+- **Buttons still work:** Stop and +1 min still work, and +1 min re-arms the full alarm.
+- **Tests:** a fake-clock test proves the sound stops at exactly N minutes. Another proves Never keeps ringing.
+
+### B4: Pin recent timers (accepted, not started)
+
+As a daily user, I want to pin my regular timers so they never fall off the list.
+
+- **Toggle:** each card has a "Pin <label>" / "Unpin <label>" toggle that works from the keyboard.
+- **Ordering:** pinned cards come first. The list stays at 10, and only unpinned cards are dropped.
+- **Stability:** starting a pinned timer doesn't reorder the pinned cards. Alt+N follows the order on screen.
+- **Migration:** existing recents migrate to v2 with nothing pinned, and the storage fixtures cover valid and invalid shapes.
+- **Edge case:** with all 10 pinned, new timers still start but aren't recorded, and a hint says so.
+
+### B5: Firefox and WebKit end-to-end tests (accepted, not started)
+
+As a Safari or Firefox user, I want the app tested in my browser.
+
+- **Coverage:** Playwright gains desktop Firefox and WebKit projects that run the timer, keyboard, recents, offline and accessibility tests.
+- **CI job:** a separate CI job runs them. It's non-blocking at first.
+- **Skips:** anything a browser doesn't support is skipped with a reason, not deleted.
+- **Guard:** the CSP-guard reporter stays on for every browser.
+
+### B6: Favicon and app-badge progress (accepted, not started)
+
+As a user working in other tabs, I want the tab icon to show time left.
+
+- **Running:** the favicon shows a progress ring, updated at most every 10 s. It returns to the normal icon when idle.
+- **Ringing:** the icon shows an alert state. The installed app's badge shows minutes left where supported.
+- **CSP:** any CSP change is limited to `img-src 'self' blob:` and is recorded in `docs/security/`. The alternative is a few static icons, with no CSP change.
+- **Colours:** they come from theme tokens, and the icon is legible on light and dark browser chrome.
+
+### B18: Rotate backgrounds automatically (accepted, not started)
+
+As someone who leaves Chronograph open all day, I want the background to change on its own, so the screen stays fresh without my picking one.
+
+- **Setting:** in Settings, Background gains a "Rotate" choice alongside the 7 photos and Plain, with an interval (for example every 5, 15 or 60 minutes). It's saved.
+- **Rotation:** the app moves through the bundled photos in order, wrapping round. It skips Plain. It keeps time while the tab is hidden and picks up the right photo on return.
+- **Transition:** a short crossfade. With reduced motion on, the photo swaps instantly.
+- **Readability:** every photo keeps today's text contrast in light and dark (`e2e/photo-contrast.spec.ts`), and the countdown never flickers during a change.
+- **Offline:** uses only the bundled, already-cached photos, with no new assets and no network calls.
+- **Tests:** a fake-clock test proves the order and interval, and choosing a single photo stops rotation.
+
+### B19: Always show presets above recent timers (accepted, not started)
+
+As a regular user, I want the preset durations visible all the time, with my recent timers listed below them, so that I can start a common time in one click whatever my history.
+
+- **Layout:** the preset chips always show, above the recents list. Today they show only when there are no recents (`src/components/Recents/PresetChips.tsx`, design 2.2 "Empty").
+- **Recents unchanged:** recents keep their order, their limit of 10 and their Alt+1–0 shortcuts. Presets get no Alt shortcuts.
+- **Empty state:** with no recents, the presets show with no empty recents section beneath them.
+- **Phones:** at 360 px both sections fit without horizontal scrolling, with 44 px targets.
+- **Tests:** unit tests for both states (no recents, some recents); axe-clean in light and dark, and on photo backgrounds.
+- **Relation to B7:** B19 makes the fixed presets always visible; B7 later makes them editable. Do B19 first.
+
+## Release groupings
+
+- **Now: B1, B2, B3, B5.** These have the most everyday value at low risk. B2 and B3 share one settings migration, and B5 catches Safari problems before more UI ships.
+- **Next: B4, B7, B8, B12, B10.** This is the recents and presets work. B4 and B7 should share one storage version bump.
+- **Later: B6, B9, B11, and B13–B17.** These need a CSP or input review, or your decision to reverse a non-goal.
+
+## Open questions
+
+1. Should auto-silence (B3) default to Never, which keeps today's behaviour, or to a limit such as 10 minutes?
+2. Is any non-goal worth reopening? A clock-time alarm (B13) is the cheapest; several timers at once (B16) is the costliest.
+3. For favicon progress (B6), is widening the CSP to `img-src blob:` acceptable, or should it use static icons only?
+4. Should pinned timers (B4) count toward the 10, or have their own allowance?
+5. Should the Firefox and WebKit tests (B5) become blocking once they're stable?
