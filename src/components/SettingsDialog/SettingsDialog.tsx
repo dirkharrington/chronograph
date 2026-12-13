@@ -117,10 +117,25 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
                   </label>
                   <button
                     type="button"
-                    className={styles['button']}
+                    className={styles['previewButton']}
+                    title={`Preview ${sound.title}`}
                     onClick={() => void audio.preview(sound.id, settings.volume)}
                   >
-                    Preview {sound.title}
+                    <svg
+                      className={styles['bell']}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" />
+                      <path d="M10 21h4" />
+                    </svg>
+                    <span className={styles['srOnly']}>Preview {sound.title}</span>
                   </button>
                 </li>
               ))}

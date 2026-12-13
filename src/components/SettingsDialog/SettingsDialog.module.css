@@ -138,12 +138,35 @@
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
+.previewButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.bell {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
 .button:hover,
-.close:hover {
+.close:hover,
+.previewButton:hover {
   border-color: var(--color-accent);
 }
 
 .button:focus-visible,
+.previewButton:focus-visible,
 .close:focus-visible,
 .range:focus-visible,
 .switch:focus-visible,
@@ -281,6 +304,7 @@
   height: var(--border-thin);
   margin: calc(-1 * var(--border-thin));
   padding: 0;
+  border: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -317,6 +341,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .button,
+  .previewButton,
   .close {
     transition: none;
   }
