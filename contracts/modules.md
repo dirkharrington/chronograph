@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.15.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.16.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -80,6 +80,21 @@ export function normaliseLabel(raw: string): string | null;
  * characters a cut leaves behind). Result is null or 1..MAX_LABEL_LENGTH code points. Never throws.
  */
 export function toDisplayLabel(raw: string | null): string | null;
+
+/** 1.16.0 (B10). A subset of ParseError, so the command bar's messages (ParsePreview) apply unchanged. */
+export type LabelError = 'input-too-long' | 'label-too-long';
+export type LabelCheck =
+  | { readonly ok: true; readonly label: string | null }
+  | { readonly ok: false; readonly error: LabelError };
+/**
+ * 1.16.0 (B10, design 3.4b). The command bar's label rules for a name typed on its own (the Rename field), in this
+ * order: raw.length > MAX_INPUT_CODE_UNITS -> 'input-too-long' (O(1), before any scan); more than MAX_INPUT_LENGTH code
+ * points -> 'input-too-long'; label = normaliseLabel(raw); null (blank, or only removed characters) -> { ok: true,
+ * label: null }; more than MAX_LABEL_LENGTH code points -> 'label-too-long'; otherwise { ok: true, label }.
+ * Never reads a duration: "5m" and "tea 4m" are names here. Linear time, never throws. An ok label always passes the
+ * recents and pins guards (normaliseLabel(label) === label, 1..MAX_LABEL_LENGTH code points).
+ */
+export function checkLabel(raw: string): LabelCheck;
 
 // ---------------------------------------------------------------------------
 // src/domain/timerMachine.ts  (pure)
@@ -532,6 +547,27 @@ export function unpinTimer(lists: RecentsLists, id: string, now: number): Recent
  */
 export function deleteTimer(lists: RecentsLists, id: string): RecentsLists;
 
+// --- 1.16.0 (B10, design 3.4b): rename a card -----------------------------------------------------------------------
+/**
+ * Pure. Gives card `id` the name `label` (null = no name). id, durationSeconds, lastUsedAtMs and the card's place are
+ * kept: a rename is not a use. Returns the SAME lists object (===) when: id is unknown; id is a recent hidden by a pinned
+ * timer (same id or recentKey); label is not null and not a storable Label (normaliseLabel(label) !== label, or more
+ * than MAX_LABEL_LENGTH code points); or label === the current label. Otherwise a new object whose unchanged list keeps
+ * its reference. With K = recentKey({ label, durationSeconds }):
+ * - Pinned id: its label changes in place. Then, walking pinned from index 0, any item whose id or recentKey appeared
+ *   in an earlier item is dropped (an earlier pin with K absorbs the renamed one; a later pin with K is absorbed by it).
+ *   recents loses every entry with the pin's id, its OLD recentKey (older-tab duplicates of the pin, which would
+ *   otherwise stop matching it and appear) or K (the card it merges with).
+ * - Recent id, K equal to a pinned timer's recentKey: recents loses the id (merged into that pin); pinned is unchanged,
+ *   the pin keeps its own label casing.
+ * - Recent id otherwise: its label changes in place. Then, walking recents from index 0, any item whose id or recentKey
+ *   appeared in an earlier item is dropped, so of two cards with K the newer survives (as the recentsKey guard keeps
+ *   the newest).
+ * Every changed list passes recentsKey / pinsKey decode unchanged: order (lastUsedAtMs untouched), no duplicate id or
+ * recentKey, normalised labels.
+ */
+export function renameTimer(lists: RecentsLists, id: string, label: string | null): RecentsLists;
+
 /**
  * Reads and follows recentsKey AND pinsKey (1.13.0). Write order when both keys change: the key that GAINS the timer
  * first (pin: pins then recents; unpin: recents then pins; delete of a pinned timer: recents then pins), so another tab
@@ -550,6 +586,13 @@ export interface RecentsStore {
   pin(id: string): boolean;
   /** 1.13.0. unpinTimer with clock.now(); true when it changed something. */
   unpin(id: string): boolean;
+  /**
+   * 1.16.0 (B10). renameTimer (no clock: a rename is not a use). Writes chronograph.recents first, then
+   * chronograph.pins, each only if it changed: everything recents loses is merged into the renamed or surviving card,
+   * so another tab between the two storage events never shows a card that should be hidden. True when something
+   * changed.
+   */
+  rename(id: string, label: string | null): boolean;
 }
 export function createRecentsStore(deps: { storage: AppStorage; clock: Clock; newId: IdFactory }): RecentsStore;
 
@@ -565,7 +608,17 @@ export function useRecents(): {
    * "4 min"). No-op for an unknown id.
    */
   togglePin(id: string): void;
+  /**
+   * 1.16.0 (B10, design 3.4b). Renames the card with this id through RecentsStore.rename. Before the call, `other` is the
+   * first card in items with a different id and recentKey({ label, durationSeconds: that card's durationSeconds }).
+   * Store true and `other` found: 'merged', announces "Merged with <other's name>". Store true otherwise: 'renamed',
+   * announces "Renamed to <new name>". id not in items, or store false: 'unchanged', nothing announced. <name> as in the
+   * Delete button ("tea, 4 min"; "4 min" with no label).
+   */
+  rename(id: string, label: string | null): RenameResult;
 };
+/** 1.16.0 (B10). */
+export type RenameResult = 'renamed' | 'merged' | 'unchanged';
 
 // ---------------------------------------------------------------------------
 // src/domain/presets.ts (pure) + src/presets/presetsStore.ts + usePresets.ts  (1.13.0, B7, design 3.4a)
@@ -1043,7 +1096,7 @@ export interface KeyLike {
 
 export interface ShortcutContext {
   readonly target: 'command-bar' | 'text-input' | 'interactive' | 'other';
-  readonly modalOpen: boolean;       // settings dialog or time's-up alert
+  readonly modalOpen: boolean;       // any open <dialog>: settings, time's-up alert, Rename timer (1.16.0, B10)
   readonly status: TimerState['status'];
   /**
    * 1.15.0 (B8). Whether plain Alt+digit restarts cards. useGlobalShortcuts passes !services.device.altDigitsTaken.
