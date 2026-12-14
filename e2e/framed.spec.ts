@@ -39,6 +39,13 @@ async function settledChild(page: Page) {
 }
 
 test.describe('frame guard (design 3.12)', () => {
+  test.beforeEach(({ browserName }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'BrowserContext.serviceWorkers() is documented as Chromium-only, and these tests assert on it',
+    );
+  });
+
   test('a framed copy shows only the notice, no command bar, and starts no service worker', async ({
     page,
     context,
