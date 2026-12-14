@@ -10,6 +10,7 @@ import {
 import { synthRecipes } from '../audio/synthRecipes';
 import type { OfflineAudioContextLike } from '../audio/synth';
 import type { Clock, Scheduler, StorageEventSource, VisibilitySource } from '../platform/types';
+import { createPresetsStore } from '../presets/presetsStore';
 import { createRecentsStore } from '../recents/recentsStore';
 import { createSettingsStore } from '../settings/settingsStore';
 import { createAppStorage } from '../storage/appStorage';
@@ -105,6 +106,7 @@ export function createBrowserServices(win: Window): AppServices {
   });
   const settings = createSettingsStore({ storage, manifest });
   const recents = createRecentsStore({ storage, clock, newId: () => win.crypto.randomUUID() });
+  const presets = createPresetsStore({ storage, newId: () => win.crypto.randomUUID() });
   const audio = createAudioService({ ...createAudioPorts(win), manifest, recipes: synthRecipes });
   const notifier = createNotifier({
     NotificationCtor: (win as Window & { Notification?: typeof Notification }).Notification,
@@ -143,6 +145,7 @@ export function createBrowserServices(win: Window): AppServices {
     manifest,
     settings,
     recents,
+    presets,
     timer,
     audio,
     notifier,
