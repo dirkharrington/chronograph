@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Notifier, NotifyPermission } from '../../alerts/notifier';
 import { AppServicesProvider } from '../../app/services';
 import type { AudioService, AudioStatus } from '../../audio/audioService';
+import type { DeviceTraits } from '../../platform/device';
 import { createHarness } from '../../test/fakes/services';
 import { SettingsDialog } from './SettingsDialog';
 
@@ -26,10 +27,19 @@ interface Options {
   permission?: NotifyPermission;
   requestResult?: NotifyPermission;
   status?: AudioStatus;
+  device?: DeviceTraits;
+  notificationsEnabled?: boolean;
+  volume?: number;
 }
 
 function setup(options: Options = {}) {
-  const h = createHarness();
+  const h = createHarness(
+    undefined,
+    options.device === undefined ? {} : { device: options.device },
+  );
+  if (options.volume !== undefined) h.services.settings.update({ volume: options.volume });
+  if (options.notificationsEnabled !== undefined)
+    h.services.settings.update({ notificationsEnabled: options.notificationsEnabled });
   const preview = vi.fn(() => Promise.resolve());
   const setVolume = vi.fn();
   const announce = vi.fn();
@@ -436,5 +446,62 @@ describe('SettingsDialog', () => {
       screen.getAllByTestId('settings-dialog')[1]?.dispatchEvent(new Event('close'));
     });
     expect(onClose2).toHaveBeenCalled();
+  });
+});
+
+describe('Sound check in settings', () => {
+  const block = () => screen.getByTestId('settings-sound-check');
+  const BELL = 'The bell next to each sound plays it at this volume, the same way the alarm will.';
+
+  it('sits in the Alarm sound group after Volume and lists volume 0', () => {
+    setup({ volume: 0 });
+    const group = screen.getByRole('group', { name: 'Alarm sound' });
+    expect(group).toContainElement(block());
+    const slider = screen.getByRole('slider', { name: 'Volume' });
+    expect(slider.compareDocumentPosition(block()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block().querySelector('li[data-check="volume-zero"]')).toHaveTextContent(
+      'The alarm volume is 0%, so the alarm will be silent.',
+    );
+    expect(slider).toHaveAttribute('aria-valuetext', '0%, alarm silent');
+    expect(screen.getByRole('list', { name: 'Sound check' })).toBeInTheDocument();
+  });
+
+  it('says nothing is wrong at volume 70 on desktop, with the bell sentence', () => {
+    setup({ volume: 70 });
+    expect(block()).toHaveTextContent('Nothing found that would keep the alarm silent.');
+    expect(block()).toHaveTextContent(BELL);
+    expect(screen.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-valuetext', '70%');
+  });
+
+  it('with unsupported audio keeps the existing note, and only a mobile caution', () => {
+    const view = setup({ status: 'unsupported' });
+    expect(screen.getByText("Sound isn't available in this browser")).toBeInTheDocument();
+    expect(screen.queryByTestId('settings-sound-check')).toBeNull();
+    view.view.unmount();
+    cleanup();
+    setup({
+      status: 'unsupported',
+      device: { appleTouch: false, mobile: true, audioSession: false },
+    });
+    expect(block().querySelector('li[data-check="unsupported"]')).toBeNull();
+    expect(block().querySelectorAll('li')).toHaveLength(1);
+    expect(block().querySelector('li[data-check="mobile-background"]')).not.toBeNull();
+    expect(block()).not.toHaveTextContent('The bell next to each sound');
+  });
+
+  it('leaves blocked notifications to the notifications row', () => {
+    setup({ permission: 'denied', notificationsEnabled: true });
+    expect(block().querySelector('li[data-check="notifications-blocked"]')).toBeNull();
+    expect(block()).toHaveTextContent('Nothing found');
+  });
+
+  it('is not a live region', () => {
+    setup({
+      volume: 0,
+      device: { appleTouch: true, mobile: true, audioSession: true },
+    });
+    expect(block().querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+    expect(block().closest('[aria-live]')).toBeNull();
+    expect(block().querySelectorAll('li')).toHaveLength(3);
   });
 });
