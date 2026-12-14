@@ -17,6 +17,8 @@ export interface ShortcutContext {
   readonly target: 'command-bar' | 'text-input' | 'interactive' | 'other';
   readonly modalOpen: boolean;
   readonly status: TimerStatus;
+  /** Whether plain Alt+digit restarts cards (false where the browser or desktop uses it). */
+  readonly altDigits: boolean;
 }
 
 export type ShortcutAction =
@@ -30,10 +32,10 @@ const DIGIT_CODE = /^Digit([0-9])$/;
 export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutAction | null {
   if (event.isComposing || ctx.modalOpen) return null;
 
-  // Alt+1..Alt+9, Alt+0: anywhere, including the bar. Ignored on key repeat.
+  // Alt+Shift+digit always, Alt+digit when ctx.altDigits: anywhere, including the bar. Ignored on key repeat.
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     const digit = DIGIT_CODE.exec(event.code)?.[1];
-    if (digit === undefined || event.repeat) return null;
+    if (digit === undefined || event.repeat || !(event.shiftKey || ctx.altDigits)) return null;
     return { type: 'restartRecent', index: (Number(digit) + 9) % 10 };
   }
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -54,4 +56,11 @@ export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutA
   if (event.key === '/') return { type: 'focusBar', insert: null };
   if (event.key.length === 1) return { type: 'focusBar', insert: event.key };
   return null;
+}
+
+/** The aria-keyshortcuts value of the Restart button of card `index` (0..9); null for any other value. */
+export function restartKeyShortcuts(index: number, altDigits: boolean): string | null {
+  if (!Number.isInteger(index) || index < 0 || index > 9) return null;
+  const n = (index + 1) % 10;
+  return altDigits ? `Alt+Shift+${n} Alt+${n}` : `Alt+Shift+${n}`;
 }

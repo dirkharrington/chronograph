@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveShortcut, type KeyLike, type ShortcutContext } from './shortcuts';
+import { resolveShortcut, restartKeyShortcuts, type KeyLike, type ShortcutContext } from './shortcuts';
 
 const key = (k: string, extra: Partial<KeyLike> = {}): KeyLike => ({
   key: k,
@@ -16,6 +16,7 @@ const ctx = (extra: Partial<ShortcutContext> = {}): ShortcutContext => ({
   target: 'other',
   modalOpen: false,
   status: 'idle',
+  altDigits: true,
   ...extra,
 });
 
@@ -162,5 +163,63 @@ describe('IME composing', () => {
     expect(resolveShortcut(key(' ', composing), ctx({ status: 'running' }))).toBeNull();
     expect(resolveShortcut(key('Escape', composing), ctx({ status: 'running' }))).toBeNull();
     expect(resolveShortcut(key('/', composing), ctx())).toBeNull();
+  });
+});
+
+describe('Alt+Shift+digit (B8)', () => {
+  const altShift = (code: string, k = '!', extra: Partial<KeyLike> = {}) =>
+    key(k, { code, altKey: true, shiftKey: true, ...extra });
+  const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+
+  it.each(['!', '\u2044', '1', '&'])('restarts card N for key %s, any target, status, altDigits', (k) => {
+    for (const altDigits of [true, false]) {
+      for (const target of ['other', 'interactive', 'text-input', 'command-bar'] as const) {
+        for (const status of ['idle', 'running', 'paused', 'ringing'] as const) {
+          digits.forEach((n, i) => {
+            expect(
+              resolveShortcut(altShift(`Digit${n}`, k), ctx({ altDigits, target, status })),
+            ).toEqual({ type: 'restartRecent', index: i });
+          });
+        }
+      }
+    }
+  });
+  it('plain Alt+digit needs altDigits (positive controls: altDigits true, and Alt+Shift)', () => {
+    const plain = key('1', { code: 'Digit1', altKey: true });
+    expect(resolveShortcut(plain, ctx({ altDigits: true }))).toEqual({ type: 'restartRecent', index: 0 });
+    expect(resolveShortcut(plain, ctx({ altDigits: false }))).toBeNull();
+    expect(resolveShortcut(altShift('Digit1'), ctx({ altDigits: false }))).toEqual({
+      type: 'restartRecent',
+      index: 0,
+    });
+  });
+  it('is ignored on repeat, composing, modal, Ctrl, Meta, numpad and non-digit codes', () => {
+    expect(resolveShortcut(altShift('Digit1'), ctx())).not.toBeNull();
+    expect(resolveShortcut(altShift('Digit1', '!', { repeat: true }), ctx())).toBeNull();
+    expect(resolveShortcut(altShift('Digit1', '!', { isComposing: true }), ctx())).toBeNull();
+    expect(resolveShortcut(altShift('Digit1'), ctx({ modalOpen: true }))).toBeNull();
+    expect(resolveShortcut(altShift('Digit1', '!', { ctrlKey: true }), ctx())).toBeNull();
+    expect(resolveShortcut(altShift('Digit1', '!', { metaKey: true }), ctx())).toBeNull();
+    expect(resolveShortcut(altShift('Numpad1', '1'), ctx())).toBeNull();
+    expect(resolveShortcut(altShift('KeyA', 'A'), ctx())).toBeNull();
+  });
+  it('Shift+Digit1 without Alt still types into the bar', () => {
+    expect(resolveShortcut(key('!', { code: 'Digit1', shiftKey: true }), ctx())).toEqual({
+      type: 'focusBar',
+      insert: '!',
+    });
+  });
+});
+
+describe('restartKeyShortcuts', () => {
+  it('lists both bindings, or only Alt+Shift where Alt+digit is taken', () => {
+    expect(restartKeyShortcuts(0, true)).toBe('Alt+Shift+1 Alt+1');
+    expect(restartKeyShortcuts(0, false)).toBe('Alt+Shift+1');
+    expect(restartKeyShortcuts(8, true)).toBe('Alt+Shift+9 Alt+9');
+    expect(restartKeyShortcuts(9, true)).toBe('Alt+Shift+0 Alt+0');
+    expect(restartKeyShortcuts(9, false)).toBe('Alt+Shift+0');
+  });
+  it('returns null outside 0..9', () => {
+    for (const bad of [-1, 10, 1.5, Number.NaN]) expect(restartKeyShortcuts(bad, true)).toBeNull();
   });
 });
