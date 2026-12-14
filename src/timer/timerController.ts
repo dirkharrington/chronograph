@@ -32,6 +32,8 @@ export interface TimerActions {
   addMinute(): void;
   /** Change the time left of a running or paused timer by deltaMs (contract 1.10.0). True when the state changed. */
   adjust(deltaMs: number): boolean;
+  /** Remove the name from a running or paused timer (contract 1.11.0, B22). True when the state changed. */
+  clearLabel(): boolean;
   dismissMissed(): void;
 }
 
@@ -215,6 +217,11 @@ export function createTimerController(deps: {
     adjust(deltaMs) {
       const before = state;
       dispatch({ type: 'adjust', deltaMs, now: clock.now() });
+      return state !== before;
+    },
+    clearLabel() {
+      const before = state;
+      dispatch({ type: 'clearLabel' });
       return state !== before;
     },
     dismissMissed() {

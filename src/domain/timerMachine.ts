@@ -27,7 +27,8 @@ export type TimerEvent =
   | { readonly type: 'stop' }
   | { readonly type: 'tick'; readonly now: number }
   | { readonly type: 'addMinute'; readonly now: number }
-  | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number };
+  | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number }
+  | { readonly type: 'clearLabel' };
 
 const IDLE = { status: 'idle' } as const;
 
@@ -110,6 +111,17 @@ export function canAdjust(state: TimerState, remainingMs: number, deltaMs: numbe
   return deltaMs > 0 ? state.segmentMs + deltaMs <= MAX_SEGMENT_MS : remainingMs > -deltaMs;
 }
 
+/** Whether the CountdownBlock shows "Clear label" and clearLabel would change the state (contract 1.11.0, B22). */
+export function canClearLabel(state: TimerState): boolean {
+  return (state.status === 'running' || state.status === 'paused') && state.timer.label !== null;
+}
+
+/** Removes the name from a running or paused timer and changes nothing else (contract 1.11.0, B22). */
+function clearLabelState(state: TimerState): TimerState {
+  if (!canClearLabel(state) || (state.status !== 'running' && state.status !== 'paused')) return state;
+  return { ...state, timer: { ...state.timer, label: null } };
+}
+
 /** Transition table: design doc section 3.2. Ignored events return the SAME state object. */
 export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
   if (event.type === 'start') {
@@ -134,6 +146,8 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
           return IDLE;
         case 'adjust':
           return adjustState(state, event.deltaMs, event.now);
+        case 'clearLabel':
+          return clearLabelState(state);
         case 'tick':
           return event.now >= state.endsAtMs
             ? { status: 'ringing', timer: state.timer, endedAtMs: state.endsAtMs }
@@ -145,6 +159,8 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
       switch (event.type) {
         case 'adjust':
           return adjustState(state, event.deltaMs, event.now);
+        case 'clearLabel':
+          return clearLabelState(state);
         case 'resume':
           return {
             status: 'running',

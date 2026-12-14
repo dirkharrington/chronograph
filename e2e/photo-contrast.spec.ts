@@ -139,4 +139,28 @@ test.describe('text on photo backgrounds', () => {
     const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
     expect(results.violations).toEqual([]);
   });
+
+  test('has no axe violations on a photo in the light theme with a running timer and Clear label', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+      },
+    });
+    await expect(page.getByTestId('background-photo')).toBeVisible();
+    await startTimer(page, 'tea 4m');
+    await expect(page.getByRole('button', { name: 'Clear label tea' })).toBeVisible();
+    await page.clock.resume();
+    const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+    expect(results.violations).toEqual([]);
+  });
 });

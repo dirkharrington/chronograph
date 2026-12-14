@@ -627,3 +627,63 @@ describe('createTimerController: adjust (B1)', () => {
     expect(c.controller.getSnapshot().state).toEqual(expected);
   });
 });
+
+describe('createTimerController: clearLabel (B22)', () => {
+  const LONG: TimerSpec = { label: 'tea', durationSeconds: 240 };
+
+  it('running: true, label null, same deadline, one write, ring at the original time with label null', () => {
+    const t = setup();
+    t.controller.start(LONG);
+    const before = t.controller.getSnapshot();
+    t.writeSpy.mockClear();
+    expect(t.controller.clearLabel()).toBe(true);
+    const after = t.controller.getSnapshot();
+    expect(after).not.toBe(before);
+    expect(after.state).toEqual({
+      status: 'running',
+      timer: { label: null, durationSeconds: 240 },
+      endsAtMs: T0 + 240_000,
+      segmentMs: 240_000,
+    });
+    expect(t.writeSpy).toHaveBeenCalledTimes(1);
+    expect(stored(t.backend)).toContain('"label":null');
+    t.scheduler.advance(240_000);
+    expect(t.onRingStart).toHaveBeenCalledTimes(1);
+    expect(t.onRingStart).toHaveBeenCalledWith({ label: null, durationSeconds: 240 }, expect.anything());
+  });
+
+  it('paused: true, still paused, same remainingMs', () => {
+    const t = setup({ status: 'paused', timer: LONG, remainingMs: 100_000, segmentMs: 240_000 });
+    expect(t.controller.clearLabel()).toBe(true);
+    expect(t.controller.getSnapshot().state).toMatchObject({ status: 'paused', remainingMs: 100_000 });
+  });
+
+  it('idle, ringing and unnamed return false and write nothing; a second clear is false', () => {
+    const idle = setup();
+    const ringing = setup({ status: 'ringing', timer: LONG, endedAtMs: T0 });
+    const unnamed = setup();
+    unnamed.controller.start({ label: null, durationSeconds: 60 });
+    for (const x of [idle, ringing, unnamed]) x.writeSpy.mockClear();
+    expect(idle.controller.clearLabel()).toBe(false);
+    expect(ringing.controller.clearLabel()).toBe(false);
+    expect(unnamed.controller.clearLabel()).toBe(false);
+    for (const x of [idle, ringing, unnamed]) expect(x.writeSpy).not.toHaveBeenCalled();
+    const named = setup();
+    named.controller.start(LONG);
+    named.writeSpy.mockClear();
+    expect(named.controller.clearLabel()).toBe(true);
+    expect(named.writeSpy).toHaveBeenCalledTimes(1);
+    expect(named.controller.clearLabel()).toBe(false);
+  });
+
+  it('another controller adopts the cleared state, and a boot restores it', () => {
+    const a = setup();
+    a.controller.start(LONG);
+    a.controller.clearLabel();
+    const b = setup();
+    b.events.emit('chronograph.active', stored(a.backend) ?? null);
+    expect(b.controller.getSnapshot().state).toEqual(a.controller.getSnapshot().state);
+    const c = setup(a.controller.getSnapshot().state);
+    expect(c.controller.getSnapshot().state).toEqual(a.controller.getSnapshot().state);
+  });
+});
