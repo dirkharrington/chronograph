@@ -481,7 +481,7 @@ describe('Sound check in settings', () => {
     cleanup();
     setup({
       status: 'unsupported',
-      device: { appleTouch: false, mobile: true, audioSession: false },
+      device: { appleTouch: false, mobile: true, audioSession: false, altDigitsTaken: false },
     });
     expect(block().querySelector('li[data-check="unsupported"]')).toBeNull();
     expect(block().querySelectorAll('li')).toHaveLength(1);
@@ -498,7 +498,7 @@ describe('Sound check in settings', () => {
   it('is not a live region', () => {
     setup({
       volume: 0,
-      device: { appleTouch: true, mobile: true, audioSession: true },
+      device: { appleTouch: true, mobile: true, audioSession: true, altDigitsTaken: false },
     });
     expect(block().querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();
     expect(block().closest('[aria-live]')).toBeNull();
