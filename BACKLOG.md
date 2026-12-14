@@ -12,20 +12,22 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 
 ## Status
 
-| ID                         | Status                                                               |
-| -------------------------- | -------------------------------------------------------------------- |
-| B19                        | Done (PR #15)                                                        |
-| B1                         | Done (design PR #16, build PR #20)                                   |
-| B21                        | Done (PR #21)                                                        |
-| B23                        | Done (PR #22)                                                        |
-| B22                        | Done (design PR #23, build PR #24)                                   |
-| B18, B20                   | Designed (PR #25), building                                          |
-| B4, B5                     | Accepted, starting after the B18/B20 design merges                   |
-| B6, B7, B8, B10, B12       | Accepted, not started                                                |
-| B9                         | Accepted, not started                                                |
-| B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal  |
-| B16                        | Accepted, not started; reopens the "several timers at once" non-goal |
-| B2, B3, B11, B14, B15, B17 | Discarded (2026-12-13)                                               |
+| ID                         | Status                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| B19                        | Done (PR #15)                                                                |
+| B1                         | Done (design PR #16, build PR #20)                                           |
+| B21                        | Done (PR #21)                                                                |
+| B23                        | Done (PR #22)                                                                |
+| B22                        | Done (design PR #23, build PR #24)                                           |
+| B18, B20                   | Done (design PR #25, build PR #30)                                           |
+| B5                         | Done (PR #27; fixes #29, #31, #33)                                           |
+| B4, B7                     | Done (design PR #28; builds PR #32, #34)                                     |
+| B6, B8, B10, B12           | Accepted, not started                                                        |
+| B9                         | Accepted, not started                                                        |
+| B24                        | Accepted, not started (requested 2026-12-14 after the iOS silent-switch bug) |
+| B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal          |
+| B16                        | Accepted, not started; reopens the "several timers at once" non-goal         |
+| B2, B3, B11, B14, B15, B17 | Discarded (2026-12-13)                                                       |
 
 ## Baseline
 
@@ -57,31 +59,32 @@ Key:
 - **C** changes the contract (`contracts/modules.md`).
 - **S** changes the storage schema, which needs a v2 migration (design section 5).
 
-| ID  | Feature                                                       | User value                                              | Effort | Risk                                                                | NG / C / S     |
-| --- | ------------------------------------------------------------- | ------------------------------------------------------- | ------ | ------------------------------------------------------------------- | -------------- |
-| B1  | Adjust a running or paused timer (+1 min, +5 min, −1 min)     | Fix a guess without restarting                          | M      | Low                                                                 | C              |
-| B2  | Keep the screen awake while a timer runs (opt-in)             | Countdown stays visible across the room                 | S      | Low; feature-detect the Wake Lock API                               | C, S           |
-| B3  | Auto-silence the alarm after N minutes; the alert stays open  | A forgotten alarm doesn't ring for hours                | S      | Low                                                                 | C, S           |
-| B4  | Pin recent timers so they never drop off                      | Daily timers stay one keystroke away                    | M      | Medium; harder ordering and dedupe rules                            | C, S           |
-| B5  | Firefox and WebKit end-to-end tests in CI                     | Safari and Firefox users get the same tested experience | M      | Medium; WebKit audio and service worker can be flaky                | none           |
-| B6  | Countdown progress in the favicon and app badge               | See time left from another tab or the dock              | M      | Medium; a canvas favicon needs `img-src blob:` in the CSP           | C (CSP)        |
-| B7  | Editable preset chips, shown next to recents                  | Start your usual durations without typing               | M      | Low                                                                 | C, S           |
-| B8  | Second shortcut for recents on Linux                          | One-key restart on Linux                                | S      | Low                                                                 | C              |
-| B9  | Focus view (hide the bar and recents, fullscreen)             | Clean countdown on a second screen                      | S      | Low; Esc conflicts with leaving fullscreen                          | C              |
-| B10 | Rename a recent timer                                         | Fix typos without cluttering recents                    | S      | Low                                                                 | C              |
-| B11 | Start from a URL or app shortcut (`?t=tea+4m`)                | Bookmark a timer                                        | M      | Medium; new untrusted input path, and no auto-start without a click | C              |
-| B12 | "Clear all recents"                                           | Privacy reset on a shared machine                       | S      | Low                                                                 | C              |
-| B13 | Alarm at a clock time ("at 14:30")                            | Meetings and departures                                 | M      | Medium; daylight saving and clock changes                           | NG, C, S       |
-| B14 | Pomodoro focus and break cycles                               | Structured focus sessions                               | L      | High; new state machine                                             | NG, C, S       |
-| B15 | Stopwatch or count-up with laps                               | Time open-ended tasks                                   | L      | Medium                                                              | NG, C, S       |
-| B16 | Several timers at once                                        | Cooking several things                                  | L      | High; storage and UI redesign                                       | NG, C, S       |
-| B17 | Localisation                                                  | Non-English users                                       | L      | Medium; the parser grammar is English                               | NG, C          |
-| B18 | Rotate backgrounds automatically                              | A fresh backdrop without visiting Settings              | S      | Low; motion, photo contrast                                         | C, S           |
-| B19 | Always show presets, with recent timers below                 | One-click common durations even once you have recents   | S      | Low; layout on 360 px phones, Alt+N still maps to recents           | C (design 2.2) |
-| B20 | Progress bar direction: count up (fill) or count down (drain) | Pick the bar that reads naturally to you                | S      | Low; keep the progressbar semantics right                           | C, S           |
-| B21 | Settings button as a cog icon instead of text                 | A cleaner top bar, matching the bell icons              | S      | Low; keep the accessible name "Settings"                            | none           |
-| B22 | Clear a timer's label but keep its time                       | Reuse the same duration without the old name            | S      | Low; label stored in the active timer and recents                   | C              |
-| B23 | Keep the Settings close button visible while scrolling        | Close Settings from anywhere in the dialog              | S      | Low; sticky header must not cover focused controls                  | none           |
+| ID  | Feature                                                       | User value                                              | Effort | Risk                                                                                                  | NG / C / S     |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------- | -------------- |
+| B1  | Adjust a running or paused timer (+1 min, +5 min, −1 min)     | Fix a guess without restarting                          | M      | Low                                                                                                   | C              |
+| B2  | Keep the screen awake while a timer runs (opt-in)             | Countdown stays visible across the room                 | S      | Low; feature-detect the Wake Lock API                                                                 | C, S           |
+| B3  | Auto-silence the alarm after N minutes; the alert stays open  | A forgotten alarm doesn't ring for hours                | S      | Low                                                                                                   | C, S           |
+| B4  | Pin recent timers so they never drop off                      | Daily timers stay one keystroke away                    | M      | Medium; harder ordering and dedupe rules                                                              | C, S           |
+| B5  | Firefox and WebKit end-to-end tests in CI                     | Safari and Firefox users get the same tested experience | M      | Medium; WebKit audio and service worker can be flaky                                                  | none           |
+| B6  | Countdown progress in the favicon and app badge               | See time left from another tab or the dock              | M      | Medium; a canvas favicon needs `img-src blob:` in the CSP                                             | C (CSP)        |
+| B7  | Editable preset chips, shown next to recents                  | Start your usual durations without typing               | M      | Low                                                                                                   | C, S           |
+| B8  | Second shortcut for recents on Linux                          | One-key restart on Linux                                | S      | Low                                                                                                   | C              |
+| B9  | Focus view (hide the bar and recents, fullscreen)             | Clean countdown on a second screen                      | S      | Low; Esc conflicts with leaving fullscreen                                                            | C              |
+| B10 | Rename a recent timer                                         | Fix typos without cluttering recents                    | S      | Low                                                                                                   | C              |
+| B11 | Start from a URL or app shortcut (`?t=tea+4m`)                | Bookmark a timer                                        | M      | Medium; new untrusted input path, and no auto-start without a click                                   | C              |
+| B12 | "Clear all recents"                                           | Privacy reset on a shared machine                       | S      | Low                                                                                                   | C              |
+| B13 | Alarm at a clock time ("at 14:30")                            | Meetings and departures                                 | M      | Medium; daylight saving and clock changes                                                             | NG, C, S       |
+| B14 | Pomodoro focus and break cycles                               | Structured focus sessions                               | L      | High; new state machine                                                                               | NG, C, S       |
+| B15 | Stopwatch or count-up with laps                               | Time open-ended tasks                                   | L      | Medium                                                                                                | NG, C, S       |
+| B16 | Several timers at once                                        | Cooking several things                                  | L      | High; storage and UI redesign                                                                         | NG, C, S       |
+| B17 | Localisation                                                  | Non-English users                                       | L      | Medium; the parser grammar is English                                                                 | NG, C          |
+| B18 | Rotate backgrounds automatically                              | A fresh backdrop without visiting Settings              | S      | Low; motion, photo contrast                                                                           | C, S           |
+| B19 | Always show presets, with recent timers below                 | One-click common durations even once you have recents   | S      | Low; layout on 360 px phones, Alt+N still maps to recents                                             | C (design 2.2) |
+| B20 | Progress bar direction: count up (fill) or count down (drain) | Pick the bar that reads naturally to you                | S      | Low; keep the progressbar semantics right                                                             | C, S           |
+| B21 | Settings button as a cog icon instead of text                 | A cleaner top bar, matching the bell icons              | S      | Low; keep the accessible name "Settings"                                                              | none           |
+| B22 | Clear a timer's label but keep its time                       | Reuse the same duration without the old name            | S      | Low; label stored in the active timer and recents                                                     | C              |
+| B23 | Keep the Settings close button visible while scrolling        | Close Settings from anywhere in the dialog              | S      | Low; sticky header must not cover focused controls                                                    | none           |
+| B24 | Warn when something could stop the alarm sound                | Know before the timer ends that it may be silent        | S      | Medium; the iOS silent switch and system volume cannot be read, so warnings must be hints, not claims | C              |
 
 ## Top six stories
 
@@ -207,11 +210,28 @@ As a user, I want the Settings dialog's Close button to stay on screen when I sc
 - **Size:** Close stays at least 44 px on phones; no horizontal scroll at 360 px.
 - **Tests:** a unit test that Close is still present and works; an e2e test that scrolls to Credits and checks Close is visible and clickable on desktop and phone; axe-clean in light and dark.
 
+### B24: Warn when something could stop the alarm sound
+
+As someone relying on the alarm, I want to be told when a setting could keep it silent, so I can fix it before the timer ends.
+
+- **What the app can detect and say:**
+  - sound is still locked because there has been no tap or key press yet;
+  - the in-app volume is at 0;
+  - the browser can't play web audio at all;
+  - on iOS before Safari 16.4, the Ring/Silent switch will mute the alarm (no `navigator.audioSession`);
+  - the timer may not ring while the phone is locked or Safari is in the background;
+  - notifications are blocked, so a background alarm can't be shown.
+- **What it can't detect:** the iOS silent switch position, the system volume or Do Not Disturb. For these it shows a one-time hint on iPhone and iPad ("Check that your ringer is on and the volume is up"), never a claim.
+- **Where:** a dismissible notice near the timer bar when a timer starts with a known problem, and a "Sound check" line in Settings beside the sound choice. No new network calls; theme tokens only; 44 px targets; screen-reader text says the same as the notice.
+- **Open questions:**
+  - Should a dismissed hint stay dismissed (a new saved setting, so a contract change), or come back each visit?
+  - Should Settings offer a "Test sound" that plays the chosen alarm at the current volume? The bell already previews it.
+
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
-- **Now:** B18 and B20 (one design, one storage key), then B5 and B4.
-- **Next:** B7, B8, B10, B12, and B9. B4 and B7 should share one storage change.
+- **Done since:** B18, B20, B5, B4, B7.
+- **Next:** B24, B8, B10, B12, and B9.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
