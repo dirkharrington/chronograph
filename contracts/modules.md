@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.12.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.13.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -268,8 +268,17 @@ export type StorageStatus = 'ok' | 'unavailable';
  * accepts a key is therefore generic in T; never widen a parameter to PersistedKey<unknown>.
  */
 export interface PersistedKey<T> {
-  /** 1.12.0: 'chronograph.display' added (ADR 0007). AppStorage's KEY_NAMES (storage events it delivers) lists all four. */
-  readonly key: 'chronograph.settings' | 'chronograph.display' | 'chronograph.recents' | 'chronograph.active';
+  /**
+   * 1.12.0: 'chronograph.display' added (ADR 0007). 1.13.0: 'chronograph.pins' (B4) and 'chronograph.presets' (B7)
+   * added (ADR 0009). AppStorage's KEY_NAMES (storage events it delivers) lists all six.
+   */
+  readonly key:
+    | 'chronograph.settings'
+    | 'chronograph.display'
+    | 'chronograph.recents'
+    | 'chronograph.pins'
+    | 'chronograph.presets'
+    | 'chronograph.active';
   readonly currentVersion: number;
   /** vN -> vN+1, keyed by N. Empty for v1. */
   readonly migrations: Readonly<Record<number, (old: unknown) => unknown>>;
@@ -312,7 +321,7 @@ export interface AppStorage {
   /**
    * Never throws. Removes the key from the active store WITHOUT the version gate, so newer-version data is deleted too.
    * Only for the explicit "Reset saved data" action (ErrorBoundary), which calls it for settingsKey, displayKey (1.12.0),
-   * recentsKey and activeKey, then reloads. Does not notify this tab's onExternalChange listeners. On failure switches to memory mode
+   * recentsKey, pinsKey and presetsKey (1.13.0) and activeKey, then reloads. Does not notify this tab's onExternalChange listeners. On failure switches to memory mode
    * and removes the key from the map.
    */
   forceRemove<T>(key: PersistedKey<T>): void;
@@ -355,6 +364,20 @@ export const displayKey: PersistedKey<DisplayPrefs>;
  *    and a timestamp tie keeps the lower index. Decoding doesn't write the deduped list back.
  */
 export const recentsKey: PersistedKey<readonly RecentTimer[]>;
+/**
+ * 1.13.0 (B4, ADR 0009). chronograph.pins v1, schema PinsV1. decode: own keys exactly version, items; version === 1;
+ * items an array of at most MAX_PINNED; each item's own keys exactly id (UUID), label (null or a normalised Label, as
+ * recents), durationSeconds (integer 1..86_400); any invalid item makes the whole key decode to null (fallback []).
+ * Then, walking from index 0, drop any item whose id OR recentKey(item) appeared in an earlier item (the first
+ * survives). No order rule: the stored order is the display order. Returns NEW objects; decoding doesn't write back.
+ * encode = { version: 1, items } with each item copied field by field. fallback = a frozen [].
+ */
+export const pinsKey: PersistedKey<readonly SavedTimer[]>;
+/**
+ * 1.13.0 (B7, ADR 0009). chronograph.presets v1, schema PresetsV1. decode exactly as pinsKey, except items has at most
+ * MAX_PRESETS and may be empty (the user removed every preset). fallback = DEFAULT_PRESETS (absent or invalid).
+ */
+export const presetsKey: PersistedKey<readonly SavedTimer[]>;
 /**
  * 'idle' is persisted by REMOVING the key (AppStorage.remove), never written: encode throws a TypeError for
  * { status: 'idle' }, and AppStorage.write drops encode errors, so a write(activeKey, idle) would leave the previous
@@ -461,20 +484,133 @@ export function recentKey(spec: TimerSpec): string;
 export function addRecent(list: readonly RecentTimer[], spec: TimerSpec, now: number, newId: IdFactory): readonly RecentTimer[];
 export function removeRecent(list: readonly RecentTimer[], id: string): readonly RecentTimer[];
 
+// --- 1.13.0 (B4, ADR 0009, design 3.4): pinned timers ---------------------------------------------------------------
+/** Pinned timers count toward the MAX_RECENTS cards shown; at most this many can be pinned. */
+export const MAX_PINNED = 10; // === MAX_RECENTS
+/** A pinned timer as stored in chronograph.pins (SavedTimerV1). */
+export interface SavedTimer {
+  readonly id: string;               // uuid; the id it had as a recent, kept on unpin
+  readonly label: string | null;
+  readonly durationSeconds: number;
+}
+/** One card on screen. */
+export interface RecentCard extends SavedTimer {
+  readonly pinned: boolean;
+}
+/** Both stored lists. recents holds unpinned timers only (newest first, up to MAX_RECENTS, even when fewer show). */
+export interface RecentsLists {
+  readonly pinned: readonly SavedTimer[];
+  readonly recents: readonly RecentTimer[];
+}
+/**
+ * Pure. All pinned (stored order, pinned: true), then the recents whose id and recentKey match no pinned timer, in
+ * stored order, cut to MAX_RECENTS - pinned.length (pinned: false). So at most MAX_RECENTS cards, and Alt+N is
+ * cards[N-1].
+ */
+export function visibleCards(lists: RecentsLists): readonly RecentCard[];
+/**
+ * Pure; every function below returns the SAME lists object (===) when nothing changes, and otherwise a new object
+ * whose unchanged list keeps its reference, so the store can write only the keys that changed.
+ * recordStart: if recentKey(spec) matches a pinned timer, pinned is unchanged (no reorder, its label casing kept) and
+ * recents loses any entry with that key (=== if none). Otherwise recents = addRecent(recents without entries matching
+ * any pinned timer, spec, now, newId).
+ */
+export function recordStart(lists: RecentsLists, spec: TimerSpec, now: number, newId: IdFactory): RecentsLists;
+/**
+ * id must be a recent that is not hidden by a pinned match, and pinned.length < MAX_PINNED; otherwise no-op.
+ * pinned gains { id, label, durationSeconds } at the END; recents loses that id and any entry with its recentKey.
+ */
+export function pinTimer(lists: RecentsLists, id: string): RecentsLists;
+/**
+ * id must be pinned; otherwise no-op. pinned loses it; recents gets it at the FRONT with the same id and
+ * lastUsedAtMs = now, after dropping any entry with its id or recentKey, capped at MAX_RECENTS (the oldest drops).
+ */
+export function unpinTimer(lists: RecentsLists, id: string, now: number): RecentsLists;
+/**
+ * Pinned id: pinned loses it and recents loses every entry with its recentKey, so it doesn't come back as a recent.
+ * Recent id: recents = removeRecent(recents, id). Unknown id: no-op.
+ */
+export function deleteTimer(lists: RecentsLists, id: string): RecentsLists;
+
+/**
+ * Reads and follows recentsKey AND pinsKey (1.13.0). Write order when both keys change: the key that GAINS the timer
+ * first (pin: pins then recents; unpin: recents then pins; delete of a pinned timer: recents then pins), so another tab
+ * never sees the timer missing, only a duplicate that visibleCards hides. Changes from another tab are adopted without
+ * writing back. getSnapshot returns visibleCards(lists), referentially stable until either list changes.
+ */
 export interface RecentsStore {
-  getSnapshot(): readonly RecentTimer[];
+  /** 1.13.0: RecentCard (was RecentTimer; no app code read lastUsedAtMs). */
+  getSnapshot(): readonly RecentCard[];
   subscribe(listener: () => void): () => void;
+  /** recordStart with clock.now(); writes chronograph.recents only if it changed. */
   add(spec: TimerSpec): void;
+  /** deleteTimer. */
   remove(id: string): void;
+  /** 1.13.0. pinTimer; true when it changed something. */
+  pin(id: string): boolean;
+  /** 1.13.0. unpinTimer with clock.now(); true when it changed something. */
+  unpin(id: string): boolean;
 }
 export function createRecentsStore(deps: { storage: AppStorage; clock: Clock; newId: IdFactory }): RecentsStore;
 
 export function useRecents(): {
-  readonly items: readonly RecentTimer[];
+  /** 1.13.0: visible cards, pinned first. */
+  readonly items: readonly RecentCard[];
   remove(id: string): void;
   /** Starts items[index] (0-based) through useTimerActions().start. No-op if out of range. */
   restart(index: number): void;
+  /**
+   * 1.13.0. Pins or unpins items with this id (by its current pinned flag). Announces "Pinned <name>" / "Unpinned
+   * <name>" only when the store returns true, <name> being the card's name as in its Delete button ("tea, 4 min",
+   * "4 min"). No-op for an unknown id.
+   */
+  togglePin(id: string): void;
 };
+
+// ---------------------------------------------------------------------------
+// src/domain/presets.ts (pure) + src/presets/presetsStore.ts + usePresets.ts  (1.13.0, B7, design 3.4a)
+// ---------------------------------------------------------------------------
+export const MAX_PRESETS = 8;
+/**
+ * The built-in chips, shown while chronograph.presets is absent or invalid: label null and 1, 3, 5, 10, 25 min, with
+ * the fixed ids '00000000-0000-4000-8000-00000000000' + 1..5 (valid UUIDs, so they survive the guard when written).
+ */
+export const DEFAULT_PRESETS: readonly SavedTimer[];
+export type PresetError = 'full' | 'duplicate';
+/**
+ * Pure. Each returns a NEW list, or the error. 'duplicate': another preset (not `id` itself, for edit) has the same
+ * recentKey. 'full': the list already has MAX_PRESETS. A new preset is appended last with newId(); an edit keeps the
+ * id and position.
+ */
+export function addPreset(list: readonly SavedTimer[], spec: TimerSpec, newId: IdFactory): readonly SavedTimer[] | PresetError;
+export function editPreset(list: readonly SavedTimer[], id: string, spec: TimerSpec): readonly SavedTimer[] | PresetError;
+/** Same list (===) when the id is not present. */
+export function removePreset(list: readonly SavedTimer[], id: string): readonly SavedTimer[];
+/**
+ * Text to prefill the edit field: label + ' ' + formatDuration(seconds), or formatDuration(seconds) for no label.
+ * Intended to re-parse to the same preset (parseDuration(presetText(p)) ok with p's label and seconds); the B7a test
+ * proves it for a fixed sample list. It is only a prefill: the user can change it, and Save parses it again.
+ */
+export function presetText(spec: TimerSpec): string;
+
+export interface PresetsSnapshot {
+  readonly items: readonly SavedTimer[];
+  /** True while chronograph.presets is absent or invalid (items === DEFAULT_PRESETS). */
+  readonly isDefault: boolean;
+}
+/** Reads and follows presetsKey; changes from another tab are adopted without writing back. */
+export interface PresetsStore {
+  getSnapshot(): PresetsSnapshot;    // referentially stable until a change
+  subscribe(listener: () => void): () => void;
+  /** Writes presetsKey on success; returns the error otherwise (nothing written). */
+  add(spec: TimerSpec): PresetError | null;
+  edit(id: string, spec: TimerSpec): PresetError | null;
+  remove(id: string): void;
+  /** storage.remove(presetsKey) (gated); items become DEFAULT_PRESETS. No-op while isDefault. */
+  restoreDefaults(): void;
+}
+export function createPresetsStore(deps: { storage: AppStorage; newId: IdFactory }): PresetsStore;
+export function usePresets(): PresetsSnapshot & Pick<PresetsStore, 'add' | 'edit' | 'remove' | 'restoreDefaults'>;
 
 // ---------------------------------------------------------------------------
 // src/settings/settingsStore.ts + useSettings.ts
@@ -854,6 +990,7 @@ export interface AppServices {
   readonly manifest: AssetManifest;
   readonly settings: SettingsStore;
   readonly recents: RecentsStore;
+  readonly presets: PresetsStore;      // 1.13.0 (B7)
   readonly timer: TimerController;
   readonly audio: AudioService;
   readonly notifier: Notifier;
@@ -883,8 +1020,8 @@ export function Toasts(props: { readonly pwa: PwaStatus }): React.JSX.Element;
 // src/components/ErrorBoundary/ErrorBoundary.tsx (class component; outermost, OUTSIDE AppServicesProvider)
 /**
  * Render errors show a fallback <main> (data-testid="error-fallback") with no error text: "Reload" calls reload();
- * "Reset saved data" calls storage.forceRemove for settingsKey, displayKey (1.12.0), recentsKey and activeKey, then
- * reload().
+ * "Reset saved data" calls storage.forceRemove for settingsKey, displayKey (1.12.0), recentsKey, pinsKey and
+ * presetsKey (1.13.0) and activeKey, then reload().
  * componentDidCatch logs with console.error only (T7).
  */
 export class ErrorBoundary extends React.Component<{
@@ -937,7 +1074,7 @@ Playwright selects by role and accessible name first. Where that's ambiguous, th
 |---|---|
 | `countdown-digits` | the large remaining-time text |
 | `parse-preview` | live preview under the command bar |
-| `recent-card` | each recents card (ordered, newest first) |
+| `recent-card` | each recents card in screen order: pinned first, then newest first. Since 1.13.0 (B4) it carries `data-pinned="true"` or `"false"`; inert, never read by app code |
 | `status-offline` | offline chip |
 | `status-storage` | "Not saving" chip |
 | `times-up` | time's-up alertdialog |
