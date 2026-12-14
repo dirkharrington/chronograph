@@ -389,6 +389,21 @@ describe('SettingsDialog', () => {
     });
   });
 
+  it('puts Keyboard shortcuts after Presets and before Credits', () => {
+    setup();
+    const order = [
+      screen.getByText('Presets'),
+      screen.getByText('Keyboard shortcuts'),
+      screen.getByText('Credits'),
+    ];
+    expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(order[1]?.compareDocumentPosition(order[2] as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it('lists credits as text with safe source links', async () => {
     const { h, view } = setup();
     await userEvent.click(screen.getByText('Credits'));

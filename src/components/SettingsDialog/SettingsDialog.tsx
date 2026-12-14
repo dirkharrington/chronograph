@@ -16,6 +16,7 @@ import type {
 import { useSettings } from '../../settings/useSettings';
 import { Credits } from './Credits';
 import { SoundCheck } from './SoundCheck';
+import { KeyboardShortcuts } from './KeyboardShortcuts';
 import { PresetsEditor } from './PresetsEditor';
 import styles from './SettingsDialog.module.css';
 
@@ -346,6 +347,8 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
       </fieldset>
 
       <PresetsEditor />
+
+      <KeyboardShortcuts />
 
       <Credits credits={manifest.credits} />
     </div>
