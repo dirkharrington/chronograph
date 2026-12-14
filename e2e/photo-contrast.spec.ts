@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, openApp, startTimer, test } from './fixtures';
+import { expect, NOW, openApp, startTimer, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 interface Photo {
@@ -163,4 +163,103 @@ test.describe('text on photo backgrounds', () => {
     const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
     expect(results.violations).toEqual([]);
   });
+
+  test('has no axe violations on a photo with a running timer and Drain down', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+        'chronograph.display': { version: 1, progressDirection: 'drain', rotation: null },
+      },
+    });
+    await expect(page.getByTestId('background-photo')).toBeVisible();
+    await startTimer(page, 'tea 4m');
+    await expect(page.getByRole('progressbar', { name: 'Remaining' })).toBeVisible();
+    await page.clock.resume();
+    const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  // B18: a light photo fading into a dark one. Both layers are opaque, so the worst case is the mix at 50%.
+  const lightIndex = PHOTOS.findIndex(
+    (p, i) => p.tone === 'light' && PHOTOS[(i + 1) % PHOTOS.length]?.tone === 'dark',
+  );
+  for (const theme of ['light', 'dark'] as const) {
+    test(`mid-crossfade from a light to a dark photo keeps text contrast (${theme} theme)`, async ({
+      page,
+    }) => {
+      expect(
+        lightIndex,
+        'the manifest has a light photo followed by a dark one',
+      ).toBeGreaterThanOrEqual(0);
+      const from = PHOTOS[lightIndex] as Photo;
+      const to = PHOTOS[(lightIndex + 1) % PHOTOS.length] as Photo;
+      await openApp(page, {
+        seed: {
+          'chronograph.settings': {
+            version: 1,
+            soundId: 'chime',
+            volume: 70,
+            backgroundId: from.id,
+            theme,
+            notificationsEnabled: false,
+          },
+          'chronograph.display': {
+            version: 1,
+            progressDirection: 'fill',
+            rotation: { intervalMinutes: 5, anchorAtMs: NOW, startBackgroundId: from.id },
+          },
+        },
+      });
+      await expect(page.getByTestId('background-photo')).toHaveAttribute(
+        'data-background-id',
+        from.id,
+      );
+      await startTimer(page, 'tea 30m');
+      await expect(page.getByTestId('countdown-digits')).toHaveText('30:00');
+      await page.evaluate('document.fonts.ready');
+      await page.waitForTimeout(700); // let the first photo's own entry fade finish
+      await page.clock.runFor(5 * 60_000);
+      await expect(page.getByTestId('background-photo')).toHaveAttribute(
+        'data-background-id',
+        to.id,
+      );
+      // Freeze every animation halfway (linear, so 300 ms of 600 ms is exactly 50% opacity).
+      await page.evaluate(`document.getAnimations().forEach((a) => {
+        a.pause();
+        a.effect.setKeyframes(a.effect.getKeyframes().map((k) => ({ ...k, easing: 'linear' })));
+        a.currentTime = a.effect.getComputedTiming().duration / 2;
+      })`);
+      const opacity = await page.evaluate<number>(
+        `Number(getComputedStyle(document.querySelector('[data-testid="background-photo"]').parentElement).opacity)`,
+      );
+      expect(opacity).toBeGreaterThan(0.4);
+      expect(opacity).toBeLessThan(0.6);
+      expect(
+        await page.evaluate<number>(
+          `document.querySelector('[data-testid="background"]').children.length`,
+        ),
+      ).toBe(2);
+
+      const ratios = {
+        label: await worstRatio(page, '#timer-label'),
+        digits: await worstRatio(page, '[data-testid="countdown-digits"]'),
+        recent: await worstRatio(page, '#recents-heading'),
+      };
+      test.info().annotations.push({
+        type: 'ratios',
+        description: `label ${ratios.label.toFixed(2)}, digits ${ratios.digits.toFixed(2)}, recent ${ratios.recent.toFixed(2)}`,
+      });
+      expect(ratios.label, 'label >= 3').toBeGreaterThanOrEqual(3);
+      expect(ratios.digits, 'digits >= 3').toBeGreaterThanOrEqual(3);
+      expect(ratios.recent, 'recent >= 4.5').toBeGreaterThanOrEqual(4.5);
+    });
+  }
 });

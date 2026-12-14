@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "progressDirection": "fill",
+  "rotation": null,
+  "constructor": { "prototype": { "polluted": true } }
+}

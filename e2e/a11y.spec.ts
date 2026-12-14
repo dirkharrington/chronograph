@@ -87,6 +87,42 @@ test.describe('axe in each state', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('running with Drain down, light and dark, and the Progress bar group in an open-Settings scan', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const group = page.getByRole('group', { name: 'Progress bar' });
+    await group.getByRole('radio', { name: 'Drain down' }).check();
+    await expect(group).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.keyboard.press('Escape');
+    await startTimer(page, 'tea 4m');
+    await expect(page.getByRole('progressbar', { name: 'Remaining' })).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('radio', { name: 'Dark' }).check();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('progressbar', { name: 'Remaining' })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`settings open with Rotate checked and Change every visible (${theme})`, async ({
+      page,
+    }) => {
+      await openApp(page);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      await dialog.getByRole('radio', { name: theme, exact: true }).check();
+      await dialog.getByRole('radio', { name: 'Rotate' }).check();
+      await expect(dialog.getByRole('radio', { name: 'Rotate' })).toBeChecked();
+      await expect(dialog.getByRole('group', { name: 'Change every' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('recents (grid on desktop, open sheet on the phone)', async ({ page }) => {
     await openApp(page);
     await startTimer(page, 'tea 4m');

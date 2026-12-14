@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { KeyValueBackend } from '../platform/types';
 import { FakeBackend, FakeStorageEvents } from '../test/fakes/fakeStorage';
+import { displayKey } from './keys';
 import { createAppStorage, type PersistedKey } from './appStorage';
 
 interface Counter {
@@ -658,5 +659,49 @@ describe('typing', () => {
     const { storage } = setup();
     storage.remove(makeKey());
     storage.forceRemove(makeKey());
+  });
+});
+
+describe('chronograph.display (1.12.0)', () => {
+  const dkey = (): PersistedKey<Counter> => makeKey({ key: 'chronograph.display' });
+
+  it('delivers storage events for the display key and the null-key fallback', () => {
+    const { events, storage } = setup();
+    const listener = vi.fn();
+    storage.onExternalChange(displayKey, listener);
+    events.emit(
+      'chronograph.display',
+      JSON.stringify({ version: 1, progressDirection: 'drain', rotation: null }),
+    );
+    expect(listener).toHaveBeenLastCalledWith({ progressDirection: 'drain', rotation: null });
+    events.emit(null, null);
+    expect(listener).toHaveBeenLastCalledWith({ progressDirection: 'fill', rotation: null });
+  });
+
+  it('ignores a storage event for a key it does not own', () => {
+    const { events, storage } = setup();
+    const listener = vi.fn();
+    storage.onExternalChange(displayKey, listener);
+    events.emit('chronograph.other', '{}');
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('refuses to write over a newer display version, but writes over v1', () => {
+    const { backend, storage } = setup();
+    const v2 = JSON.stringify({ version: 2, progressDirection: 'fill', rotation: null });
+    backend.data.set('chronograph.display', v2);
+    storage.write(displayKey, { progressDirection: 'drain', rotation: null });
+    expect(backend.data.get('chronograph.display')).toBe(v2);
+    backend.data.set(
+      'chronograph.display',
+      JSON.stringify({ version: 1, progressDirection: 'fill', rotation: null }),
+    );
+    storage.write(displayKey, { progressDirection: 'drain', rotation: null });
+    expect(JSON.parse(backend.data.get('chronograph.display') ?? '')).toEqual({
+      version: 1,
+      progressDirection: 'drain',
+      rotation: null,
+    });
+    expect(dkey().key).toBe('chronograph.display');
   });
 });

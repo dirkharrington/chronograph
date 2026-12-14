@@ -6,6 +6,12 @@
   pointer-events: none;
 }
 
+.layer {
+  position: absolute;
+  inset: 0;
+  animation: fade-in var(--duration-crossfade) var(--ease-standard);
+}
+
 .photo {
   position: absolute;
   inset: 0;
@@ -13,7 +19,6 @@
   background-position: var(--bg-position);
   background-size: cover;
   background-repeat: no-repeat;
-  animation: fade-in var(--duration-base) var(--ease-standard);
 }
 
 .scrim {
@@ -40,7 +45,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .photo {
+  .layer {
     animation: none;
+  }
+
+  .outgoing {
+    display: none;
   }
 }

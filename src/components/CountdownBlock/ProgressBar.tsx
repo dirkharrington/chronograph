@@ -1,14 +1,27 @@
+import type { TimerState } from '../../domain/timerMachine';
+import type { ProgressDirection } from '../../settings/settingsStore';
 import styles from './CountdownBlock.module.css';
 
-/** Elapsed share of the current timer, 0..1. Out-of-range or non-finite values are clamped. */
-export function ProgressBar(props: { value: number }) {
+/**
+ * Progress of the current timer. `value` is the elapsed fraction 0..1 (out-of-range or non-finite values are clamped).
+ * 'fill' shows E = the rounded elapsed percent, named "Elapsed". 'drain' shows 100 - E, named "Remaining", so the two
+ * always add up to 100. With no timer (idle) the bar is empty in both directions. The drawn width and the
+ * announced value are the same number.
+ */
+export function ProgressBar(props: {
+  value: number;
+  status: TimerState['status'];
+  direction: ProgressDirection;
+}) {
   const fraction = Number.isFinite(props.value) ? Math.min(1, Math.max(0, props.value)) : 0;
-  const percent = Math.round(fraction * 100);
+  const elapsed = Math.round(fraction * 100);
+  const drain = props.direction === 'drain';
+  const percent = props.status === 'idle' ? 0 : drain ? 100 - elapsed : elapsed;
   return (
     <div
       className={styles.track}
       role="progressbar"
-      aria-label="Elapsed"
+      aria-label={drain ? 'Remaining' : 'Elapsed'}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}

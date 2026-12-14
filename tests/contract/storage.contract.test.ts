@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import type { PersistedKey } from '../../src/storage/appStorage';
-import { activeKey, recentsKey, settingsKey } from '../../src/storage/keys';
+import { activeKey, displayKey, recentsKey, settingsKey } from '../../src/storage/keys';
 
 /**
  * Contract conformance (design section 5): every fixture is validated by Ajv 2020 against contracts/storage.schema.json
@@ -30,6 +30,7 @@ ajv.addSchema(schema);
 
 const KEYS = {
   settings: { key: settingsKey, name: 'chronograph.settings', def: 'SettingsV1' },
+  display: { key: displayKey, name: 'chronograph.display', def: 'DisplayV1' },
   recents: { key: recentsKey, name: 'chronograph.recents', def: 'RecentsV1' },
   active: { key: activeKey, name: 'chronograph.active', def: 'ActiveTimerV1' },
 } as const;
@@ -81,17 +82,35 @@ describe('storage contract: fixtures', () => {
       expect(valid.some((f) => f.id === id)).toBe(true);
       expect(invalid.some((f) => f.id === id)).toBe(true);
     }
-    // settings has no rule beyond its schema, so only recents and active have guard-only fixtures
+    // settings and display have no rule beyond their schema, so only recents and active have guard-only fixtures
     for (const id of ['recents', 'active']) expect(guardOnly.some((f) => f.id === id)).toBe(true);
     expect(invalid.map((f) => f.file)).toEqual(
       expect.arrayContaining([
         'settings.proto-key.json',
         'settings.constructor-key.json',
+        'display.proto-key.json',
+        'display.constructor-key.json',
         'recents.proto-in-item.json',
         'active.constructor-in-timer.json',
         'active.proto-state.json',
       ]),
     );
+  });
+
+  it('decodes display fixtures to new objects (and a new rotation) that survive encode then decode', () => {
+    const displays = valid.filter((f) => f.id === 'display');
+    expect(displays.length).toBe(5);
+    for (const { payload } of displays) {
+      const decoded = displayKey.decode(payload);
+      expect(decoded).not.toBeNull();
+      const again = displayKey.decode(displayKey.encode(decoded as never));
+      expect(again).toEqual(decoded);
+      const input = payload as { rotation: object | null };
+      if (input.rotation !== null) {
+        expect(decoded?.rotation).not.toBe(input.rotation);
+        expect(again?.rotation).not.toBe(decoded?.rotation);
+      }
+    }
   });
 
   it('keeps the prototype keys as own properties after JSON.parse', () => {
@@ -145,6 +164,7 @@ describe('storage contract: fixtures', () => {
 describe('storage contract: schema examples', () => {
   it.each([
     ['settings', 'SettingsV1'],
+    ['display', 'DisplayV1'],
     ['recents', 'RecentsV1'],
     ['active', 'ActiveTimerV1'],
   ] as const)('every %s example validates and passes the guard', (id, def) => {
@@ -158,6 +178,7 @@ describe('storage contract: schema examples', () => {
 
   it('the fallbacks are valid payloads once encoded (except idle, which removes the key)', () => {
     expect(schemaAccepts('settings', settingsKey.encode(settingsKey.fallback))).toBe(true);
+    expect(schemaAccepts('display', displayKey.encode(displayKey.fallback))).toBe(true);
     expect(schemaAccepts('recents', recentsKey.encode(recentsKey.fallback))).toBe(true);
   });
 });

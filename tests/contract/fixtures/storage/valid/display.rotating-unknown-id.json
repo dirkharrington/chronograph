@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "progressDirection": "drain",
+  "rotation": { "intervalMinutes": 5, "anchorAtMs": 1796904000000, "startBackgroundId": "gone" }
+}

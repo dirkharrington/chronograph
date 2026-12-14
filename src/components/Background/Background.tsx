@@ -1,43 +1,160 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useServices } from '../../app/services';
-import { findBackground } from '../../assets/assets';
+import { findBackground, type BackgroundAsset } from '../../assets/assets';
+import {
+  msUntilNextRotation,
+  rotationPhotoIds,
+  shownBackgroundId,
+} from '../../settings/backgroundRotation';
 import { useSettings } from '../../settings/useSettings';
 import styles from './Background.module.css';
+
+/** One photo and its tone scrim inside one wrapper, so the pair fades together (design 2.1, B18). */
+interface Layer {
+  readonly n: number; // change counter: the React key, so a repeated photo is still a new layer
+  readonly id: string;
+}
+
+function PhotoLayer({
+  layer,
+  photo,
+  incoming,
+  onFaded,
+}: {
+  readonly layer: Layer;
+  readonly photo: BackgroundAsset;
+  readonly incoming: boolean;
+  readonly onFaded: () => void;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = el.current as HTMLDivElement; // always mounted
+    node.style.setProperty('--bg-image', `url(${JSON.stringify(photo.url)})`);
+    node.style.setProperty('--bg-position', photo.objectPosition);
+  }, [photo]);
+  // A native listener (not React's onAnimationEnd): the photo and scrim have no animation of their own, so the only
+  // animationend that reaches the wrapper is its own fade.
+  const wrapper = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = wrapper.current as HTMLDivElement;
+    if (!incoming) return;
+    node.addEventListener('animationend', onFaded);
+    return () => {
+      node.removeEventListener('animationend', onFaded);
+    };
+  }, [incoming, onFaded]);
+  const tone = styles[photo.tone === 'light' ? 'light' : 'dark'];
+  return (
+    <div ref={wrapper} className={`${styles['layer']} ${incoming ? '' : styles['outgoing']}`}>
+      <div
+        ref={el}
+        className={styles['photo']}
+        data-testid={incoming ? 'background-photo' : undefined}
+        data-background-id={layer.id}
+      />
+      <div
+        className={`${styles['scrim']} ${tone}`}
+        data-testid={incoming ? 'background-scrim' : undefined}
+      />
+    </div>
+  );
+}
 
 /**
  * Decorative layer behind the page. "plain" (or an id the manifest doesn't know) shows the theme background colour; a
  * photo is applied through the CSSOM (`--bg-image`, `--bg-position`) so no inline style attribute reaches the markup,
  * with a scrim picked by the photo's tone to keep text readable.
+ *
+ * Rotation (B18, ADR 0008): while `settings.rotation` is set, one scheduler timeout per step (plus a wake listener)
+ * recomputes the shown photo from the clock, in this component's own state, so a step never re-renders the countdown.
  */
 export function Background() {
-  const { manifest } = useServices();
+  const { manifest, clock, scheduler, visibility } = useServices();
   const { settings } = useSettings();
-  const photo = findBackground(manifest, settings.backgroundId);
-  const layer = useRef<HTMLDivElement>(null);
+  const photoIds = useMemo(() => rotationPhotoIds(manifest), [manifest]);
+  const { rotation } = settings;
+  const interval = rotation?.intervalMinutes;
+  const anchor = rotation?.anchorAtMs;
+  const start = rotation?.startBackgroundId;
+  const rotKey = rotation === null ? null : `${interval}:${anchor}:${start}`;
 
+  const [rotState, setRotState] = useState<{ key: string | null; id: string }>(() => ({
+    key: rotKey,
+    id: shownBackgroundId(settings, photoIds, clock.now()),
+  }));
+  // Until the effect below has stored the id for the current rotation, compute it directly (no stale photo).
+  const displayedId =
+    rotation === null
+      ? settings.backgroundId
+      : rotState.key === rotKey
+        ? rotState.id
+        : shownBackgroundId(settings, photoIds, clock.now());
+
+  const [layers, setLayers] = useState<readonly Layer[]>(() => {
+    const first = findBackground(manifest, displayedId);
+    return first === undefined ? [] : [{ n: 1, id: first.id }];
+  });
+  const [seenId, setSeenId] = useState(displayedId);
+  if (seenId !== displayedId) {
+    setSeenId(displayedId);
+    const incoming = findBackground(manifest, displayedId);
+    setLayers((prev) => {
+      if (incoming === undefined) return [];
+      const top = prev[prev.length - 1];
+      return [...prev.slice(-1), { n: (top?.n ?? 0) + 1, id: incoming.id }];
+    });
+  }
+
+  const backgroundId = settings.backgroundId;
   useLayoutEffect(() => {
-    const el = layer.current;
-    if (el === null || photo === undefined) return;
-    el.style.setProperty('--bg-image', `url(${JSON.stringify(photo.url)})`);
-    el.style.setProperty('--bg-position', photo.objectPosition);
-  }, [photo]);
+    if (interval === undefined || anchor === undefined || start === undefined) return;
+    const current = { intervalMinutes: interval, anchorAtMs: anchor, startBackgroundId: start };
+    let handle = 0; // always set by arm() before anything can clear it
+    const recompute = (): void => {
+      const id = shownBackgroundId({ backgroundId, rotation: current }, photoIds, clock.now());
+      setRotState((prev) => (prev.key === rotKey && prev.id === id ? prev : { key: rotKey, id }));
+    };
+    const arm = (): void => {
+      handle = scheduler.setTimeout(
+        () => {
+          if (!visibility.isVisible()) return; // the wake handler catches up
+          recompute();
+          arm();
+        },
+        msUntilNextRotation(current, clock.now()),
+      );
+    };
+    const stopWake = visibility.onWake(() => {
+      scheduler.clearTimeout(handle);
+      recompute();
+      arm();
+    });
+    recompute();
+    arm();
+    return () => {
+      stopWake();
+      scheduler.clearTimeout(handle);
+    };
+  }, [interval, anchor, start, rotKey, backgroundId, photoIds, clock, scheduler, visibility]);
 
+  const onFaded = useCallback(() => {
+    setLayers((prev) => (prev.length > 1 ? prev.slice(-1) : prev));
+  }, []);
+  const top = layers.length - 1;
   return (
     <div className={styles['root']} aria-hidden="true" data-testid="background">
-      {photo === undefined ? null : (
-        <>
-          <div
-            key={photo.id}
-            ref={layer}
-            className={styles['photo']}
-            data-testid="background-photo"
+      {layers.map((layer, i) => {
+        const photo = findBackground(manifest, layer.id) as BackgroundAsset; // layers hold manifest photos only
+        return (
+          <PhotoLayer
+            key={layer.n}
+            layer={layer}
+            photo={photo}
+            incoming={i === top}
+            onFaded={onFaded}
           />
-          <div
-            className={`${styles['scrim']} ${styles[photo.tone === 'light' ? 'light' : 'dark']}`}
-            data-testid="background-scrim"
-          />
-        </>
-      )}
+        );
+      })}
     </div>
   );
 }

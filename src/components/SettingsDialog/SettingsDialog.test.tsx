@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { createRef, useState } from 'react';
@@ -171,7 +171,7 @@ describe('SettingsDialog', () => {
     const { h } = setup();
     const group = screen.getByRole('group', { name: 'Background' });
     const radios = within(group).getAllByRole('radio');
-    expect(radios).toHaveLength(h.services.manifest.backgrounds.length + 1);
+    expect(radios).toHaveLength(h.services.manifest.backgrounds.length + 2);
     const first = h.services.manifest.backgrounds[0];
     if (first === undefined) throw new Error('manifest has no background');
     expect(within(group).getByRole('radio', { name: 'Plain' })).toBeChecked();
@@ -188,6 +188,195 @@ describe('SettingsDialog', () => {
     expect(within(group).getByRole('radio', { name: 'System' })).toBeChecked();
     await userEvent.click(within(group).getByRole('radio', { name: 'Dark' }));
     expect(h.services.settings.getSnapshot().theme).toBe('dark');
+  });
+
+  describe('Rotate (B18)', () => {
+    const bgGroup = () => screen.getByRole('group', { name: 'Background' });
+    const every = () => screen.getByRole('group', { name: 'Change every' });
+    const photos = (h: ReturnType<typeof setup>['h']) => h.services.manifest.backgrounds;
+    const MIN = 60_000;
+
+    it('puts a Rotate radio after Plain, and omits it when the manifest has no photos', () => {
+      setup();
+      const names = within(bgGroup())
+        .getAllByRole('radio')
+        .map((r) => r.closest('label')?.textContent);
+      expect(names.slice(-2)).toEqual(['Plain', 'Rotate']);
+      cleanup();
+      const h = createHarness();
+      const services = { ...h.services, manifest: { ...h.services.manifest, backgrounds: [] } };
+      render(
+        <AppServicesProvider services={services}>
+          <SettingsDialog open onClose={() => undefined} />
+        </AppServicesProvider>,
+      );
+      expect(screen.queryByRole('radio', { name: 'Rotate' })).toBeNull();
+      expect(within(bgGroup()).getByRole('radio', { name: 'Plain' })).toBeChecked();
+    });
+
+    it('is absent without rotation (positive control: present with one)', async () => {
+      const { h } = setup();
+      expect(screen.queryByRole('group', { name: 'Change every' })).toBeNull();
+      await userEvent.click(screen.getByRole('radio', { name: 'Rotate' }));
+      expect(every()).toBeInTheDocument();
+      expect(h.services.settings.getSnapshot().rotation).not.toBeNull();
+    });
+
+    it('Rotate keeps the photo on screen, checks itself, shows Change every at 15 min and keeps focus', async () => {
+      const { h } = setup();
+      const x = photos(h)[1];
+      if (x === undefined) throw new Error('need two photos');
+      h.services.settings.update({ backgroundId: x.id });
+      const update = vi.spyOn(h.services.settings, 'update');
+      const rotate = screen.getByRole('radio', { name: 'Rotate' });
+      await userEvent.click(rotate);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith({
+        rotation: { intervalMinutes: 15, anchorAtMs: h.clock.now(), startBackgroundId: x.id },
+      });
+      expect(rotate).toBeChecked();
+      expect(within(bgGroup()).getByRole('radio', { name: x.title })).not.toBeChecked();
+      expect(within(every()).getByRole('radio', { name: '15 min' })).toBeChecked();
+      expect(
+        within(every())
+          .getAllByRole('radio')
+          .map((r) => r.closest('label')?.textContent),
+      ).toEqual(['5 min', '15 min', '1 hour']);
+      expect(every().compareDocumentPosition(screen.getByRole('group', { name: 'Theme' }))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(bgGroup().compareDocumentPosition(every())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(rotate).toHaveFocus();
+    });
+
+    it('from Plain, Rotate starts at the first photo', async () => {
+      const { h } = setup();
+      await userEvent.click(screen.getByRole('radio', { name: 'Rotate' }));
+      expect(h.services.settings.getSnapshot().rotation?.startBackgroundId).toBe(photos(h)[0]?.id);
+    });
+
+    it('changing the interval keeps the current photo and counts from now', async () => {
+      const { h } = setup();
+      const [first, second] = photos(h);
+      if (first === undefined || second === undefined) throw new Error('need two photos');
+      const t = h.clock.now();
+      act(() => {
+        h.services.settings.update({
+          rotation: { intervalMinutes: 15, anchorAtMs: t, startBackgroundId: first.id },
+        });
+      });
+      h.clock.advance(20 * MIN); // one 15-min step has passed: the second photo is showing
+      const five = within(every()).getByRole('radio', { name: '5 min' });
+      await userEvent.click(five);
+      expect(h.services.settings.getSnapshot().rotation).toEqual({
+        intervalMinutes: 5,
+        anchorAtMs: t + 20 * MIN,
+        startBackgroundId: second.id,
+      });
+      expect(five).toBeChecked();
+      expect(five).toHaveFocus();
+    });
+
+    it('picking a photo while rotating stops rotation in one update, settings written before display', async () => {
+      const { h } = setup();
+      await userEvent.click(screen.getByRole('radio', { name: 'Rotate' }));
+      const y = photos(h)[2];
+      if (y === undefined) throw new Error('need three photos');
+      const update = vi.spyOn(h.services.settings, 'update');
+      const setItem = vi.spyOn(h.backend, 'setItem');
+      await userEvent.click(within(bgGroup()).getByRole('radio', { name: y.title }));
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith({ backgroundId: y.id, rotation: null });
+      expect(setItem.mock.calls.map((c) => c[0])).toEqual([
+        'chronograph.settings',
+        'chronograph.display',
+      ]);
+      expect(screen.queryByRole('group', { name: 'Change every' })).toBeNull();
+      expect(within(bgGroup()).getByRole('radio', { name: y.title })).toBeChecked();
+      expect(screen.getByRole('radio', { name: 'Rotate' })).not.toBeChecked();
+    });
+
+    it('picking Plain while rotating also stops it', async () => {
+      const { h } = setup();
+      await userEvent.click(screen.getByRole('radio', { name: 'Rotate' }));
+      await userEvent.click(within(bgGroup()).getByRole('radio', { name: 'Plain' }));
+      expect(h.services.settings.getSnapshot()).toMatchObject({
+        backgroundId: 'plain',
+        rotation: null,
+      });
+    });
+
+    it('is axe-clean with Rotate checked and Change every visible', async () => {
+      const { view } = setup();
+      await userEvent.click(screen.getByRole('radio', { name: 'Rotate' }));
+      expect(await axeViolations(view.container)).toEqual([]);
+    });
+  });
+
+  describe('Progress bar (B20)', () => {
+    const group = () => screen.getByRole('group', { name: 'Progress bar' });
+
+    it('comes after Theme and before Credits, with Fill up checked by default', () => {
+      setup();
+      const order = [
+        screen.getByRole('group', { name: 'Theme' }),
+        group(),
+        screen.getByText('Credits'),
+      ];
+      expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(order[1]?.compareDocumentPosition(order[2] as Node)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(
+        within(group())
+          .getAllByRole('radio')
+          .map((r) => r.closest('label')?.textContent),
+      ).toEqual(['Fill up', 'Drain down']);
+      expect(within(group()).getByRole('radio', { name: 'Fill up' })).toBeChecked();
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).not.toBeChecked();
+    });
+
+    it('Drain down updates once, writes only the display key, and checks the radio', async () => {
+      const { h } = setup();
+      const settingsBefore = h.backend.data.get('chronograph.settings');
+      const update = vi.spyOn(h.services.settings, 'update');
+      await userEvent.click(within(group()).getByRole('radio', { name: 'Drain down' }));
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith({ progressDirection: 'drain' });
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).toBeChecked();
+      expect(JSON.parse(h.backend.data.get('chronograph.display') ?? '{}')).toMatchObject({
+        progressDirection: 'drain',
+      });
+      expect(h.backend.data.get('chronograph.settings')).toBe(settingsBefore);
+      // positive control: a Theme click does change the settings string
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Theme' })).getByRole('radio', { name: 'Dark' }),
+      );
+      expect(h.backend.data.get('chronograph.settings')).not.toBe(settingsBefore);
+    });
+
+    it('follows a display storage event while open, and uses the 44 px choice rows', () => {
+      const { h } = setup();
+      act(() => {
+        h.events.emit(
+          'chronograph.display',
+          JSON.stringify({ version: 1, progressDirection: 'drain', rotation: null }),
+        );
+      });
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).toBeChecked();
+      for (const radio of within(group()).getAllByRole('radio')) {
+        expect(radio.closest('label')?.className).toContain('choice');
+      }
+    });
+
+    it('opens with Drain down checked when the store holds drain', () => {
+      const h = createHarness();
+      h.services.settings.update({ progressDirection: 'drain' });
+      render(<SettingsDialog open onClose={() => undefined} />, { wrapper: h.Wrapper });
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).toBeChecked();
+    });
   });
 
   it('lists credits as text with safe source links', async () => {
