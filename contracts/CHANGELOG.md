@@ -1,5 +1,18 @@
 # Contract changelog
 
+## 1.15.0 (2026-12-14)
+Backlog B8, "A second restart shortcut that works on Linux" (design 2.1, 2.3, 2.3.1, T11, T18; resolves Q7, with
+Q36-Q39). Minor. No persisted shape changes: both schemas change their version only. `ShortcutAction` is unchanged.
+Callers that build a `ShortcutContext` or a `DeviceTraits` (useGlobalShortcuts, the fake services, tests) add one field.
+- `ShortcutContext.altDigits`. `resolveShortcut` now documents Alt+Shift+digit as a binding on every platform. It
+  already matched, because the Alt row never read `shiftKey`. Plain Alt+digit restarts only when `altDigits` is true;
+  otherwise it returns null, so the key isn't prevented.
+- New pure `restartKeyShortcuts(index, altDigits)` for the Restart buttons' `aria-keyshortcuts`.
+- `DeviceTraits.altDigitsTaken` (user agent has `X11`, `Linux` or `CrOS`), read once in memory like the other traits.
+- DOM hook: `keyboard-shortcuts` (the Settings list).
+- If the user answers Q36 "keep Alt+1-0 everywhere", `altDigits` and `altDigitsTaken` are removed from this version
+  before B8a lands, and `restartKeyShortcuts` takes `index` only and returns `Alt+Shift+N Alt+N`.
+
 ## 1.14.0 (2026-12-14)
 Backlog B25, "Claim iOS media playback only while a sound plays", and B24, "Warn when something could stop the alarm
 sound" (ADR 0010; design 2, 2.1, 3.6, 3.13, 8 T11, T17, T18). Minor. No persisted shape changes, and both schemas
