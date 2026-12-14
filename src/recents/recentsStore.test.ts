@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { addRecent } from '../domain/recents';
 import { createAppStorage } from '../storage/appStorage';
 import { recentsKey } from '../storage/keys';
 import { FakeClock } from '../test/fakes/fakeClock';
@@ -8,9 +9,10 @@ import { createRecentsStore } from './recentsStore';
 
 const ID = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
 
-function setup(initial?: string) {
+function setup(initial?: string, pins?: string) {
   const backend = new FakeBackend();
   if (initial !== undefined) backend.data.set('chronograph.recents', initial);
+  if (pins !== undefined) backend.data.set('chronograph.pins', pins);
   const events = new FakeStorageEvents();
   const storage = createAppStorage({ getBackend: () => backend, events });
   const clock = new FakeClock(1000);
@@ -39,11 +41,11 @@ describe('createRecentsStore', () => {
     store.subscribe(listener);
     store.add({ label: 'tea', durationSeconds: 240 });
     expect(store.getSnapshot()).toEqual([
-      { id: 'id-1', label: 'tea', durationSeconds: 240, lastUsedAtMs: 1000 },
+      { id: 'id-1', label: 'tea', durationSeconds: 240, pinned: false },
     ]);
     expect(JSON.parse(backend.data.get('chronograph.recents') ?? '')).toEqual({
       version: 1,
-      items: store.getSnapshot(),
+      items: [{ id: 'id-1', label: 'tea', durationSeconds: 240, lastUsedAtMs: 1000 }],
     });
     expect(listener).toHaveBeenCalledTimes(1);
   });
@@ -54,9 +56,9 @@ describe('createRecentsStore', () => {
     store.add({ label: 'eggs', durationSeconds: 90 });
     clock.advance(500);
     store.add({ label: 'Tea', durationSeconds: 240 });
-    expect(store.getSnapshot().map((i) => [i.id, i.label, i.lastUsedAtMs])).toEqual([
-      ['id-1', 'Tea', 1500],
-      ['id-2', 'eggs', 1000],
+    expect(store.getSnapshot().map((i) => [i.id, i.label])).toEqual([
+      ['id-1', 'Tea'],
+      ['id-2', 'eggs'],
     ]);
   });
 
@@ -99,12 +101,12 @@ describe('createRecentsStore', () => {
     const other = payload([{ id: ID, label: 'tea', durationSeconds: 240, lastUsedAtMs: 5 }]);
     events.emit('chronograph.recents', other);
     expect(store.getSnapshot()).toEqual([
-      { id: ID, label: 'tea', durationSeconds: 240, lastUsedAtMs: 5 },
+      { id: ID, label: 'tea', durationSeconds: 240, pinned: false },
     ]);
     expect(listener).toHaveBeenCalledTimes(1);
     expect(backend.data.has('chronograph.recents')).toBe(false);
     events.emit('chronograph.recents', null);
-    expect(store.getSnapshot()).toBe(recentsKey.fallback);
+    expect(store.getSnapshot()).toEqual([]);
   });
 
   it('keeps working when storage is unavailable', () => {
@@ -112,5 +114,163 @@ describe('createRecentsStore', () => {
     const store = createRecentsStore({ storage, clock: new FakeClock(1), newId: createFakeIds() });
     store.add({ label: 'tea', durationSeconds: 240 });
     expect(store.getSnapshot()).toHaveLength(1);
+  });
+});
+
+describe('createRecentsStore with pins (B4)', () => {
+  const ID2 = '0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
+  const ID3 = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e';
+  const recent = (id: string, label: string | null, d: number, at: number) => ({
+    id,
+    label,
+    durationSeconds: d,
+    lastUsedAtMs: at,
+  });
+  const pinsPayload = (items: unknown[]) => JSON.stringify({ version: 1, items });
+  const seeded = () =>
+    setup(
+      payload([recent(ID, 'tea', 240, 9), recent(ID2, null, 90, 8)]),
+      pinsPayload([{ id: ID3, label: 'eggs', durationSeconds: 300 }]),
+    );
+  /** Names of the keys written, in order. */
+  function writes(storage: ReturnType<typeof setup>['storage']) {
+    const spy = vi.spyOn(storage, 'write');
+    return () => spy.mock.calls.map(([key]) => key.key);
+  }
+
+  it('an existing user: only recents stored gives unpinned cards and writes nothing at boot', () => {
+    const { backend, store } = setup(payload([recent(ID, 'tea', 240, 9)]));
+    expect(store.getSnapshot()).toEqual([
+      { id: ID, label: 'tea', durationSeconds: 240, pinned: false },
+    ]);
+    expect(backend.data.has('chronograph.pins')).toBe(false);
+  });
+
+  it('shows pins first', () => {
+    expect(
+      seeded()
+        .store.getSnapshot()
+        .map((c) => [c.id, c.pinned]),
+    ).toEqual([
+      [ID3, true],
+      [ID, false],
+      [ID2, false],
+    ]);
+  });
+
+  it('pin writes pins then recents and leaves recents valid for older tabs', () => {
+    const { backend, storage, store } = seeded();
+    const keys = writes(storage);
+    expect(store.pin(ID)).toBe(true);
+    expect(keys()).toEqual(['chronograph.pins', 'chronograph.recents']);
+    expect(store.getSnapshot().map((c) => c.id)).toEqual([ID3, ID, ID2]);
+    expect(store.getSnapshot()[1]?.pinned).toBe(true);
+    expect(JSON.parse(backend.data.get('chronograph.recents') ?? '')).toEqual({
+      version: 1,
+      items: [recent(ID2, null, 90, 8)],
+    });
+    expect(store.pin(ID)).toBe(false);
+    expect(store.pin('nope')).toBe(false);
+  });
+
+  it('unpin writes recents then pins and shows the card first among the unpinned', () => {
+    const { storage, store } = seeded();
+    const keys = writes(storage);
+    expect(store.unpin(ID3)).toBe(true);
+    expect(keys()).toEqual(['chronograph.recents', 'chronograph.pins']);
+    expect(store.getSnapshot().map((c) => [c.id, c.pinned])).toEqual([
+      [ID3, false],
+      [ID, false],
+      [ID2, false],
+    ]);
+    expect(store.unpin(ID3)).toBe(false);
+  });
+
+  it('deleting a pinned card writes recents (if changed) then pins; no duplicate means pins only', () => {
+    const { backend, storage, store } = setup(
+      payload([recent(ID, 'Eggs', 300, 9)]),
+      pinsPayload([{ id: ID3, label: 'eggs', durationSeconds: 300 }]),
+    );
+    const keys = writes(storage);
+    store.remove(ID3);
+    expect(keys()).toEqual(['chronograph.recents', 'chronograph.pins']);
+    expect(store.getSnapshot()).toEqual([]);
+    expect(JSON.parse(backend.data.get('chronograph.recents') ?? '')).toEqual({
+      version: 1,
+      items: [],
+    });
+
+    const again = seeded();
+    const keys2 = writes(again.storage);
+    again.store.remove(ID3);
+    expect(keys2()).toEqual(['chronograph.pins']);
+  });
+
+  it('add writes only recents for an unpinned spec and nothing for a pinned one', () => {
+    const { storage, store } = seeded();
+    const keys = writes(storage);
+    store.add({ label: 'Eggs', durationSeconds: 300 });
+    expect(keys()).toEqual([]);
+    expect(store.getSnapshot()[0]).toMatchObject({ id: ID3, label: 'eggs', pinned: true });
+    store.add({ label: 'new', durationSeconds: 5 });
+    expect(keys()).toEqual(['chronograph.recents']);
+  });
+
+  it('an older tab filling recents never touches the pins', () => {
+    const { backend, storage, store } = seeded();
+    store.pin(ID);
+    const pinsRaw = backend.data.get('chronograph.pins');
+    const recentsRaw = backend.data.get('chronograph.recents');
+    let list = storage.read(recentsKey);
+    for (let i = 0; i < 11; i += 1) {
+      list = addRecent(
+        list,
+        { label: `n${String(i)}`, durationSeconds: 10 + i },
+        100 + i,
+        () => `${String(10_000_000 + i)}-1e2f-4a3b-8c9d-0e1f2a3b4c5d`,
+      );
+    }
+    storage.write(recentsKey, list);
+    expect(backend.data.get('chronograph.recents')).not.toBe(recentsRaw);
+    expect(backend.data.get('chronograph.pins')).toBe(pinsRaw);
+    const fresh = createRecentsStore({ storage, clock: new FakeClock(1), newId: createFakeIds() });
+    expect(
+      fresh
+        .getSnapshot()
+        .slice(0, 2)
+        .map((c) => c.pinned),
+    ).toEqual([true, true]);
+    expect(fresh.getSnapshot()).toHaveLength(10);
+  });
+
+  it('a second store adopts both keys without writing, never losing the card in between', () => {
+    const first = seeded();
+    const second = createRecentsStore({
+      storage: first.storage,
+      clock: first.clock,
+      newId: createFakeIds(),
+    });
+    const spy = vi.spyOn(first.storage, 'write');
+    const listener = vi.fn();
+    second.subscribe(listener);
+    first.store.pin(ID);
+    // between the two key events the card appears once: pins event first, recents event second
+    first.events.emit('chronograph.pins', first.backend.data.get('chronograph.pins') ?? null);
+    expect(second.getSnapshot().filter((c) => c.id === ID)).toHaveLength(1);
+    first.events.emit('chronograph.recents', first.backend.data.get('chronograph.recents') ?? null);
+    expect(second.getSnapshot().filter((c) => c.id === ID)).toHaveLength(1);
+    expect(second.getSnapshot()[1]?.pinned).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(2); // only the first store's own writes
+    first.events.emit('chronograph.pins', null);
+    expect(second.getSnapshot().every((c) => !c.pinned)).toBe(true);
+  });
+
+  it('keeps the snapshot stable until a list changes', () => {
+    const { store } = seeded();
+    const a = store.getSnapshot();
+    expect(store.getSnapshot()).toBe(a);
+    store.pin(ID);
+    expect(store.getSnapshot()).not.toBe(a);
   });
 });

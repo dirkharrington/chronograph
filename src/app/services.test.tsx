@@ -238,6 +238,29 @@ describe('useRecents', () => {
   });
 });
 
+describe('useRecents togglePin (B4)', () => {
+  it('announces Pinned and Unpinned once each, and nothing for an unknown id', () => {
+    const h = createHarness();
+    h.services.recents.add({ label: 'tea', durationSeconds: 240 });
+    h.services.recents.add({ label: null, durationSeconds: 90 });
+    const { result } = renderHook(() => useRecents(), { wrapper: h.Wrapper });
+    const text = () => screen.getByTestId('live-announcer').textContent;
+    const [first] = result.current.items;
+    const tea = result.current.items.find((i) => i.label === 'tea')?.id ?? '';
+    expect(first?.label).toBeNull();
+    act(() => result.current.togglePin('nope'));
+    expect(text()).toBe('');
+    act(() => result.current.togglePin(tea));
+    expect(text()).toBe('Pinned tea, 4 min');
+    expect(result.current.items[0]).toMatchObject({ id: tea, pinned: true });
+    act(() => result.current.togglePin(tea));
+    expect(text()).toBe('Unpinned tea, 4 min');
+    const bare = result.current.items.find((i) => i.label === null)?.id ?? '';
+    act(() => result.current.togglePin(bare));
+    expect(text()).toBe('Pinned 1 min 30 s');
+  });
+});
+
 describe('useSettings', () => {
   it('returns and updates settings', () => {
     const h = createHarness();
