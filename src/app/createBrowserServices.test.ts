@@ -275,6 +275,25 @@ describe('createAudioPorts', () => {
     expect(() => createAudioPorts(makeWin()).createOfflineContext(1, 1)).toThrow('unavailable');
   });
 
+  it('falls back to webkitOfflineAudioContext', () => {
+    class Offline {}
+    expect(
+      createAudioPorts(makeWin({ webkitOfflineAudioContext: Offline })).createOfflineContext(1, 1),
+    ).toBeInstanceOf(Offline);
+  });
+
+  it('sets the audio session to playback where it exists, once', () => {
+    const audioSession = { type: 'auto' };
+    createAudioPorts(makeWin({ navigator: { audioSession } })).prepareSession?.();
+    expect(audioSession.type).toBe('playback');
+    createAudioPorts(makeWin({ navigator: { audioSession } })).prepareSession?.();
+    expect(audioSession.type).toBe('playback');
+  });
+
+  it('skips the audio session where the browser has none', () => {
+    expect(() => createAudioPorts(makeWin()).prepareSession?.()).not.toThrow();
+  });
+
   it('fetches sounds as ArrayBuffers and rejects on a failed response', async () => {
     const buffer = new ArrayBuffer(4);
     const fetch = vi

@@ -42,6 +42,34 @@ function useAudioUnlock(): void {
 }
 
 /**
+ * iOS leaves the audio context suspended or interrupted after a call, Siri or a lock, and a ringing loop is silent
+ * until it resumes. Once audio is ready, becoming visible again, a pageshow or the next gesture asks unlock() to
+ * resume it (a no-op while the context is running). While locked, `useAudioUnlock` owns the gestures.
+ */
+function useAudioRecovery(): void {
+  const { audio } = useServices();
+  useEffect(() => {
+    const recover = (): void => {
+      if (audio.getStatus() !== 'ready') return;
+      audio.unlock().catch(() => undefined);
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') recover();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', recover);
+    document.addEventListener('pointerup', recover);
+    document.addEventListener('keydown', recover);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', recover);
+      document.removeEventListener('pointerup', recover);
+      document.removeEventListener('keydown', recover);
+    };
+  }, [audio]);
+}
+
+/**
  * Page assembly (design 2). Must be rendered inside `AppServicesProvider`. TimesUpAlert is mounted for the page's whole
  * life, never behind the ringing state: unmounting it while the alarm sounds would leave no Stop control.
  * `usePwa` is a hook passed in so the PWA registration stays at the composition root (main.tsx); pass a stable function.
@@ -58,6 +86,7 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
   useTheme(settings.theme); // keeps data-theme in step with the setting and the system
   useGlobalShortcuts();
   useAudioUnlock();
+  useAudioRecovery();
 
   return (
     <>

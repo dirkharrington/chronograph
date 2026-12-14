@@ -1,4 +1,9 @@
-import { formatDuration, toDisplayLabel, type ParseError, type ParseResult } from '../../domain/duration';
+import {
+  formatDuration,
+  toDisplayLabel,
+  type ParseError,
+  type ParseResult,
+} from '../../domain/duration';
 import styles from './ParsePreview.module.css';
 
 export const PREVIEW_ID = 'parse-preview';

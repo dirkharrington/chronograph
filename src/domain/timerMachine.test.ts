@@ -345,7 +345,8 @@ describe('timerReducer: adjust (B1)', () => {
     remainingMs: remaining,
     segmentMs,
   });
-  const adj = (state: TimerState, deltaMs: number, now = NOW) => timerReducer(state, { type: 'adjust', deltaMs, now });
+  const adj = (state: TimerState, deltaMs: number, now = NOW) =>
+    timerReducer(state, { type: 'adjust', deltaMs, now });
 
   it('ignores idle and ringing, and addMinute stays (positive control: running adjusts)', () => {
     const ringing: TimerState = { status: 'ringing', timer: tea, endedAtMs: NOW };
@@ -358,7 +359,12 @@ describe('timerReducer: adjust (B1)', () => {
   it('adds to remaining and segment together, keeping elapsed', () => {
     const r = run(60_000, 240_000);
     const a = adj(r, 60_000);
-    expect(a).toEqual({ status: 'running', timer: tea, endsAtMs: NOW + 120_000, segmentMs: 300_000 });
+    expect(a).toEqual({
+      status: 'running',
+      timer: tea,
+      endsAtMs: NOW + 120_000,
+      segmentMs: 300_000,
+    });
     expect(progress(r, NOW)).toBeCloseTo(0.75);
     expect(progress(a, NOW)).toBeCloseTo(0.6);
     const p = adj(pause(60_000, 240_000), 60_000);
@@ -438,8 +444,18 @@ describe('timerReducer: adjust (B1)', () => {
 });
 
 describe('canAdjust (B1)', () => {
-  const run = (segmentMs: number): TimerState => ({ status: 'running', timer: tea, endsAtMs: NOW + 1000, segmentMs });
-  const pause = (segmentMs: number): TimerState => ({ status: 'paused', timer: tea, remainingMs: 1000, segmentMs });
+  const run = (segmentMs: number): TimerState => ({
+    status: 'running',
+    timer: tea,
+    endsAtMs: NOW + 1000,
+    segmentMs,
+  });
+  const pause = (segmentMs: number): TimerState => ({
+    status: 'paused',
+    timer: tea,
+    remainingMs: 1000,
+    segmentMs,
+  });
   it('is false for idle and ringing', () => {
     expect(canAdjust(idle, 0, 60_000)).toBe(false);
     expect(canAdjust({ status: 'ringing', timer: tea, endedAtMs: NOW }, 0, 60_000)).toBe(false);
@@ -456,13 +472,19 @@ describe('canAdjust (B1)', () => {
   it('handles remaining 0 and invalid deltas', () => {
     expect(canAdjust(run(240_000), 0, 60_000)).toBe(false);
     expect(canAdjust(pause(240_000), 0, 60_000)).toBe(true);
-    for (const d of [0, 1.5, NaN, Infinity, 2 ** 53]) expect(canAdjust(run(240_000), 100_000, d)).toBe(false);
+    for (const d of [0, 1.5, NaN, Infinity, 2 ** 53])
+      expect(canAdjust(run(240_000), 100_000, d)).toBe(false);
   });
 });
 
 describe('timerReducer: clearLabel (B22)', () => {
   const clear = (state: TimerState) => timerReducer(state, { type: 'clearLabel' });
-  const run: TimerState = { status: 'running', timer: tea, endsAtMs: NOW + 100_000, segmentMs: 240_000 };
+  const run: TimerState = {
+    status: 'running',
+    timer: tea,
+    endsAtMs: NOW + 100_000,
+    segmentMs: 240_000,
+  };
   const pau: TimerState = { status: 'paused', timer: tea, remainingMs: 90_000, segmentMs: 240_000 };
 
   it('running: a new object with only the label null, input untouched', () => {
@@ -491,12 +513,7 @@ describe('timerReducer: clearLabel (B22)', () => {
 
   it('is a no-op for idle, ringing and unnamed timers (positive control: running changes)', () => {
     const ringing: TimerState = { status: 'ringing', timer: tea, endedAtMs: NOW };
-    for (const s of [
-      idle,
-      ringing,
-      { ...run, timer: other },
-      { ...pau, timer: other },
-    ]) {
+    for (const s of [idle, ringing, { ...run, timer: other }, { ...pau, timer: other }]) {
       expect(clear(s)).toBe(s);
     }
     expect(clear(run)).not.toBe(run);

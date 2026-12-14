@@ -1,4 +1,11 @@
-import { useId, useMemo, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  useId,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { MAX_INPUT_CODE_UNITS, parseDuration, type ParseResult } from '../../domain/duration';
 import { useTimerActions } from '../../timer/useTimer';
 import styles from './CommandBar.module.css';

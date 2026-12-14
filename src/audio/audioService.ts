@@ -37,6 +37,8 @@ export interface AudioService {
 export interface AudioServiceDeps {
   createContext: () => AudioContextLike | null; // null -> 'unsupported'
   createOfflineContext: CreateOfflineContext;
+  /** Runs before every create/resume, e.g. to mark the page's audio as playback so iOS's silent switch does not mute it. */
+  prepareSession?: () => void;
   fetchSound: (url: string) => Promise<ArrayBuffer>; // same-origin, served from SW precache
   manifest: AssetManifest;
   recipes: Readonly<Record<string, SynthRecipe>>;
@@ -179,21 +181,34 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     loop = play(context, looped, volumeToGain(vol), true);
   }
 
+  /**
+   * The work up to the first await runs synchronously inside the gesture: the silent source is started and
+   * resume() is called before anything is awaited, because iOS Safari can drop the user activation across an await.
+   * Also recovers a context that iOS left suspended or interrupted (call, Siri, lock) or closed.
+   */
   async function unlock(): Promise<void> {
     if (status === 'unsupported') return;
-    ctx ??= deps.createContext();
+    deps.prepareSession?.();
+    if (ctx === null || ctx.state === 'closed') ctx = deps.createContext();
     if (ctx === null) {
       setStatus('unsupported');
       return;
     }
     const context = ctx;
+    if (status === 'ready' && context.state === 'running') return;
+    // A silent one-frame buffer finishes the unlock on browsers that need a started source.
+    play(context, context.createBuffer(1, 1, context.sampleRate), 0, false);
+    let resumed: Promise<void>;
     try {
-      await context.resume();
+      resumed = context.resume();
     } catch {
       return; // still locked; the next gesture tries again
     }
-    // A silent one-frame buffer finishes the unlock on browsers that need a started source.
-    play(context, context.createBuffer(1, 1, context.sampleRate), 0, false);
+    try {
+      await resumed;
+    } catch {
+      return;
+    }
     if (context.state !== 'running') return;
     setStatus('ready');
     const request = pending;
@@ -211,7 +226,8 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     },
     unlock,
     async preview(soundId, vol) {
-      if (status !== 'ready') await unlock();
+      // unlock() starts its silent source and resume() synchronously, still inside the click that asked for the preview.
+      await unlock();
       if (readStatus() !== 'ready' || ctx === null) return;
       const context = ctx;
       previewToken += 1;
@@ -232,6 +248,8 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
         pending = { soundId, volume: vol };
         return;
       }
+      // After a call or lock iOS leaves the context interrupted: ask again, so the loop sounds once it can.
+      if (ctx.state !== 'running') ctx.resume().catch(() => undefined);
       await runLoop(soundId, vol, ctx);
     },
     setVolume(vol) {

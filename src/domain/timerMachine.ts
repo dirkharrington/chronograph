@@ -78,7 +78,9 @@ type AdjustableState = Extract<TimerState, { status: 'running' | 'paused' }>;
 
 /** Remaining time of a running or paused state, as the reducer sees it. */
 function adjustableRemaining(state: AdjustableState, now: number): number {
-  return state.status === 'running' ? clamp(state.endsAtMs - now, 0, state.segmentMs) : state.remainingMs;
+  return state.status === 'running'
+    ? clamp(state.endsAtMs - now, 0, state.segmentMs)
+    : state.remainingMs;
 }
 
 /** The part of deltaMs that fits: capped by the 24 h segment going up, and by 1 s remaining going down. */
@@ -118,7 +120,8 @@ export function canClearLabel(state: TimerState): boolean {
 
 /** Removes the name from a running or paused timer and changes nothing else (contract 1.11.0, B22). */
 function clearLabelState(state: TimerState): TimerState {
-  if (!canClearLabel(state) || (state.status !== 'running' && state.status !== 'paused')) return state;
+  if (!canClearLabel(state) || (state.status !== 'running' && state.status !== 'paused'))
+    return state;
   return { ...state, timer: { ...state.timer, label: null } };
 }
 

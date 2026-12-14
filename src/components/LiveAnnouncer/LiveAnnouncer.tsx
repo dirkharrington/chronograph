@@ -10,7 +10,12 @@ import styles from './LiveAnnouncer.module.css';
 export function LiveAnnouncer({ announcer }: { readonly announcer: Announcer }) {
   const { text, seq } = useSyncExternalStore(announcer.subscribe, announcer.getSnapshot);
   return (
-    <div className={styles['region']} aria-live="polite" aria-atomic="true" data-testid="live-announcer">
+    <div
+      className={styles['region']}
+      aria-live="polite"
+      aria-atomic="true"
+      data-testid="live-announcer"
+    >
       {text === '' ? null : <span key={seq}>{text}</span>}
     </div>
   );

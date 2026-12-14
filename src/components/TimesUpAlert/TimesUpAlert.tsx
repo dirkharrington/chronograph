@@ -76,7 +76,9 @@ export function TimesUpAlert() {
           </h2>
           <div id="times-up-details" className={styles['details']}>
             {label === null ? null : <p className={styles['label']}>{label}</p>}
-            {lateRing === null ? null : <p className={styles['ended']}>Ended at {formatClockTime(lateRing.endedAtMs)}</p>}
+            {lateRing === null ? null : (
+              <p className={styles['ended']}>Ended at {formatClockTime(lateRing.endedAtMs)}</p>
+            )}
           </div>
           {audioStatus === 'locked' ? (
             <p className={styles['hint']} data-testid="audio-locked-hint">
