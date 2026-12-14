@@ -122,7 +122,9 @@ describe('CommandBar', () => {
   it('ignores Escape while composing and other keys', async () => {
     const { input } = setup();
     await userEvent.type(input, 'tea');
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+    );
     expect(input).toHaveValue('tea');
     await userEvent.keyboard('{Shift}');
     expect(input).toHaveValue('tea');

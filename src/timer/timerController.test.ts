@@ -560,7 +560,12 @@ describe('createTimerController: lateRing (3.3)', () => {
 
 describe('createTimerController: adjust (B1)', () => {
   const LONG: TimerSpec = { label: 'Tea', durationSeconds: 240 };
-  const state = (endsAtMs: number): TimerState => ({ status: 'running', timer: LONG, endsAtMs, segmentMs: 240_000 });
+  const state = (endsAtMs: number): TimerState => ({
+    status: 'running',
+    timer: LONG,
+    endsAtMs,
+    segmentMs: 240_000,
+  });
 
   it('running +60 000: returns true, writes once, re-arms the deadline 60 s later', () => {
     const t = setup();
@@ -568,7 +573,9 @@ describe('createTimerController: adjust (B1)', () => {
     t.writeSpy.mockClear();
     expect(t.controller.adjust(60_000)).toBe(true);
     expect(t.writeSpy).toHaveBeenCalledTimes(1);
-    const raw = JSON.parse(stored(t.backend) ?? '{}') as { value: { endsAtMs: number; segmentMs: number } };
+    const raw = JSON.parse(stored(t.backend) ?? '{}') as {
+      value: { endsAtMs: number; segmentMs: number };
+    };
     expect(JSON.stringify(raw)).toContain(String(T0 + 300_000));
     expect(JSON.stringify(raw)).toContain('300000');
     t.scheduler.advance(240_000);
@@ -649,13 +656,19 @@ describe('createTimerController: clearLabel (B22)', () => {
     expect(stored(t.backend)).toContain('"label":null');
     t.scheduler.advance(240_000);
     expect(t.onRingStart).toHaveBeenCalledTimes(1);
-    expect(t.onRingStart).toHaveBeenCalledWith({ label: null, durationSeconds: 240 }, expect.anything());
+    expect(t.onRingStart).toHaveBeenCalledWith(
+      { label: null, durationSeconds: 240 },
+      expect.anything(),
+    );
   });
 
   it('paused: true, still paused, same remainingMs', () => {
     const t = setup({ status: 'paused', timer: LONG, remainingMs: 100_000, segmentMs: 240_000 });
     expect(t.controller.clearLabel()).toBe(true);
-    expect(t.controller.getSnapshot().state).toMatchObject({ status: 'paused', remainingMs: 100_000 });
+    expect(t.controller.getSnapshot().state).toMatchObject({
+      status: 'paused',
+      remainingMs: 100_000,
+    });
   });
 
   it('idle, ringing and unnamed return false and write nothing; a second clear is false', () => {

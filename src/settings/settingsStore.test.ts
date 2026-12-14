@@ -52,7 +52,11 @@ function setup(initial?: string, display?: string, m: AssetManifest = manifest) 
   return { backend, events, store, storage };
 }
 
-const ROT: BackgroundRotation = { intervalMinutes: 15, anchorAtMs: 5000, startBackgroundId: 'forest' };
+const ROT: BackgroundRotation = {
+  intervalMinutes: 15,
+  anchorAtMs: 5000,
+  startBackgroundId: 'forest',
+};
 const display = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ version: 1, progressDirection: 'fill', rotation: null, ...over });
 const noPhotos: AssetManifest = { ...manifest, backgrounds: [] };
@@ -299,7 +303,9 @@ describe('display preferences (chronograph.display, ADR 0007)', () => {
     const { store, events, backend } = setup(stored());
     store.update({ rotation: gone });
     expect(store.getSnapshot().rotation).toEqual(ROT);
-    expect((JSON.parse(backend.data.get(DKEY) as string) as { rotation: unknown }).rotation).toEqual(ROT);
+    expect(
+      (JSON.parse(backend.data.get(DKEY) as string) as { rotation: unknown }).rotation,
+    ).toEqual(ROT);
     store.update({ rotation: null });
     events.emit(DKEY, display({ rotation: gone }));
     expect(store.getSnapshot().rotation).toEqual(ROT);

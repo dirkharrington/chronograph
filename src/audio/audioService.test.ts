@@ -115,6 +115,7 @@ const recipe: SynthRecipe = { durationMs: 500, render: vi.fn() };
 function setup(
   options: {
     ctx?: FakeContext | null;
+    prepareSession?: () => void;
     fetchSound?: (url: string) => Promise<ArrayBuffer>;
   } = {},
 ) {
@@ -132,6 +133,7 @@ function setup(
   const service: AudioService = createAudioService({
     createContext,
     createOfflineContext: offline,
+    ...(options.prepareSession === undefined ? {} : { prepareSession: options.prepareSession }),
     fetchSound,
     manifest,
     recipes: { chime: recipe },
@@ -194,7 +196,71 @@ describe('status and unlock', () => {
     const { service, ctx } = setup({ ctx: makeContext({ resumeFails: true }) });
     await service.unlock();
     expect(service.getStatus()).toBe('locked');
-    expect(ctx.sources).toHaveLength(0);
+    expect(ctx.sources).toHaveLength(1); // the silent source was still started inside the gesture
+  });
+
+  it('stays locked when resume throws synchronously', async () => {
+    const ctx = makeContext();
+    ctx.resume.mockImplementation(() => {
+      throw new Error('invalid state');
+    });
+    const { service } = setup({ ctx });
+    await service.unlock();
+    expect(service.getStatus()).toBe('locked');
+  });
+
+  it('starts the silent source and resume() synchronously, before any await', () => {
+    const order: string[] = [];
+    const ctx = makeContext();
+    const createBufferSource = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = () => {
+      order.push('silent source');
+      return createBufferSource();
+    };
+    ctx.resume.mockImplementation(() => {
+      order.push('resume');
+      ctx.state = 'running';
+      return Promise.resolve();
+    });
+    const { service } = setup({ ctx, prepareSession: () => order.push('session') });
+    const done = service.unlock();
+    // No await has happened yet: all of this ran inside the gesture.
+    expect(order).toEqual(['session', 'silent source', 'resume']);
+    expect(ctx.sources[0]?.started).toBe(true);
+    return done;
+  });
+
+  it('runs prepareSession before every unlock, including the first context creation', async () => {
+    const order: string[] = [];
+    const prepareSession = vi.fn(() => order.push('session'));
+    const ctx = makeContext();
+    const { service, createContext } = setup({ ctx, prepareSession });
+    createContext.mockImplementation(() => {
+      order.push('create');
+      return ctx;
+    });
+    await service.unlock();
+    expect(order).toEqual(['session', 'create']);
+  });
+
+  it('resumes again when iOS interrupted a ready context, without a second notification', async () => {
+    const { service, ctx } = setup();
+    const listener = vi.fn();
+    service.subscribe(listener);
+    await service.unlock();
+    ctx.state = 'interrupted';
+    await service.unlock();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(ctx.state).toBe('running');
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates a new context when the old one was closed', async () => {
+    const { service, ctx, createContext } = setup();
+    await service.unlock();
+    ctx.state = 'closed';
+    await service.unlock();
+    expect(createContext).toHaveBeenCalledTimes(2);
   });
 
   it('stays locked when the context does not reach running', async () => {
@@ -225,7 +291,7 @@ describe('startLoop', () => {
     await service.unlock();
     expect(playing(ctx)).toHaveLength(0);
     await service.unlock();
-    expect(playing(ctx)).toHaveLength(1);
+    expect(playing(ctx)).toHaveLength(2); // the retry added a second silent source, then the loop
   });
 
   it('builds sound + gap: synth from the recipe, file decoded, both cached', async () => {
@@ -405,6 +471,16 @@ describe('startLoop', () => {
     expect(playing(ctx)).toHaveLength(1);
     expect(playing(ctx)[0]?.buffer?.length).toBe(1300);
   });
+
+  it('asks an interrupted context to resume when a loop starts, and tolerates a refusal', async () => {
+    const { service, ctx } = setup();
+    await service.unlock();
+    ctx.state = 'interrupted';
+    ctx.resume.mockImplementation(() => Promise.reject(new Error('blocked')));
+    await service.startLoop('chime', 70);
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(playing(ctx)).toHaveLength(1);
+  });
 });
 
 describe('preview', () => {
@@ -426,10 +502,19 @@ describe('preview', () => {
     expect(playing(ctx)).toHaveLength(1);
   });
 
+  it('starts the silent source synchronously in the click, before the preview awaits', () => {
+    const { service, ctx } = setup();
+    const done = service.preview('chime', 50);
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    expect(ctx.sources).toHaveLength(1);
+    expect(ctx.sources[0]?.started).toBe(true);
+    return done;
+  });
+
   it('does nothing when the context refuses to unlock', async () => {
     const { service, ctx } = setup({ ctx: makeContext({ resumeFails: true }) });
     await service.preview('chime', 50);
-    expect(ctx.sources).toHaveLength(0);
+    expect(ctx.sources).toHaveLength(1); // only the silent source
   });
 
   it('cancels an earlier preview and leaves a ringing loop alone', async () => {

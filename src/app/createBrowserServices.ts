@@ -21,12 +21,15 @@ type AudioContextCtor = new () => AudioContextLike;
 type WindowWithAudio = Window & {
   AudioContext?: AudioContextCtor;
   webkitAudioContext?: AudioContextCtor;
-  OfflineAudioContext?: new (
-    channels: number,
-    length: number,
-    sampleRate: number,
-  ) => OfflineAudioContextLike;
+  OfflineAudioContext?: OfflineCtor;
+  webkitOfflineAudioContext?: OfflineCtor;
+  navigator: Window['navigator'] & { audioSession?: { type: string } };
 };
+type OfflineCtor = new (
+  channels: number,
+  length: number,
+  sampleRate: number,
+) => OfflineAudioContextLike;
 
 /** Window 'storage' events for localStorage only (design 3.11): sessionStorage events and blocked storage deliver nothing. */
 export function createStorageEvents(win: Window): StorageEventSource {
@@ -70,18 +73,25 @@ function createVisibility(win: Window): VisibilitySource {
 /** The browser ports of the audio service: Web Audio contexts and same-origin sound fetches. */
 export function createAudioPorts(
   win: Window,
-): Pick<AudioServiceDeps, 'createContext' | 'createOfflineContext' | 'fetchSound'> {
+): Pick<
+  AudioServiceDeps,
+  'createContext' | 'createOfflineContext' | 'prepareSession' | 'fetchSound'
+> {
   const audioWin = win as WindowWithAudio;
   return {
+    prepareSession() {
+      // WebKit's default session is "ambient", which the Ring/Silent switch mutes; "playback" ignores it.
+      const session = audioWin.navigator.audioSession;
+      if (session !== undefined && session.type !== 'playback') session.type = 'playback';
+    },
     createContext() {
       const Ctor = audioWin.AudioContext ?? audioWin.webkitAudioContext;
       return Ctor === undefined ? null : new Ctor();
     },
     createOfflineContext(length, sampleRate) {
-      if (audioWin.OfflineAudioContext === undefined) {
-        throw new Error('OfflineAudioContext is unavailable');
-      }
-      return new audioWin.OfflineAudioContext(1, length, sampleRate);
+      const Ctor = audioWin.OfflineAudioContext ?? audioWin.webkitOfflineAudioContext;
+      if (Ctor === undefined) throw new Error('OfflineAudioContext is unavailable');
+      return new Ctor(1, length, sampleRate);
     },
     async fetchSound(url) {
       const response = await win.fetch(url);

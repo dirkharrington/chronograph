@@ -14,7 +14,12 @@ function setup(opts: { visible?: boolean; settings?: Partial<Settings> } = {}) {
     close: ReturnType<typeof vi.fn>;
   };
   const titleFlasher = { start: vi.fn(), stop: vi.fn(), setBase: vi.fn() } satisfies TitleFlasher;
-  const settings: Settings = { ...DEFAULT_SETTINGS, soundId: 'beeper', volume: 40, ...opts.settings };
+  const settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    soundId: 'beeper',
+    volume: 40,
+    ...opts.settings,
+  };
   const alarm = createAlarm({
     audio,
     notifier,

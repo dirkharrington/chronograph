@@ -68,7 +68,13 @@ export function createTimerController(deps: {
 
   function buildView(): TimerView {
     const now = clock.now();
-    return { state, remainingMs: remainingMs(state, now), progress: progress(state, now), missed, lateRing };
+    return {
+      state,
+      remainingMs: remainingMs(state, now),
+      progress: progress(state, now),
+      missed,
+      lateRing,
+    };
   }
   let snapshot = buildView();
 

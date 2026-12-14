@@ -210,10 +210,8 @@ export function createSettingsStore(deps: {
       const directionOk = patch.progressDirection === 'fill' || patch.progressDirection === 'drain';
       const rotationOk = patch.rotation === null || isRotationPatch(patch.rotation);
       const display = repairDisplay({
-        progressDirection: directionOk
-          ? (patch.progressDirection)
-          : current.progressDirection,
-        rotation: rotationOk ? (patch.rotation) : current.rotation,
+        progressDirection: directionOk ? patch.progressDirection : current.progressDirection,
+        rotation: rotationOk ? patch.rotation : current.rotation,
       });
       if (namesStored) storage.write(settingsKey, stored);
       if (directionOk || rotationOk) storage.write(displayKey, display);

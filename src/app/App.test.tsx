@@ -316,7 +316,8 @@ describe('audio unlock', () => {
     render(t.ui);
     t.set(next);
     for (const [, gesture] of GESTURES) gesture();
-    expect(t.unlockSpy).not.toHaveBeenCalled();
+    // Once ready, only the recovery listeners (pointerup, keydown) call unlock(); click does not.
+    expect(t.unlockSpy).toHaveBeenCalledTimes(next === 'ready' ? 2 : 0);
     expect(t.listeners.size).toBe(t.others);
   });
 
@@ -326,6 +327,39 @@ describe('audio unlock', () => {
     t.set('locked');
     fireEvent.pointerUp(document.body);
     expect(t.unlockSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('when ready, visibility, pageshow and gestures ask unlock() to recover the context', () => {
+    const t = setup('ready');
+    render(t.ui);
+    fireEvent.pointerUp(document.body);
+    fireEvent.keyDown(document.body, { key: 'a' });
+    fireEvent(window, new Event('pageshow'));
+    expect(t.unlockSpy).toHaveBeenCalledTimes(3);
+    const vis = vi.spyOn(document, 'visibilityState', 'get');
+    vis.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(t.unlockSpy).toHaveBeenCalledTimes(3);
+    vis.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(t.unlockSpy).toHaveBeenCalledTimes(4);
+    vis.mockRestore();
+  });
+
+  it('recovery ignores events while locked and swallows a rejection', async () => {
+    const t = setup('locked');
+    const { unmount } = render(t.ui);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(t.unlockSpy).not.toHaveBeenCalled();
+    unmount();
+    const r = setup('ready', () => Promise.reject(new Error('blocked')));
+    const view = render(r.ui);
+    fireEvent(window, new Event('pageshow'));
+    await Promise.resolve();
+    expect(r.unlockSpy).toHaveBeenCalledTimes(1);
+    view.unmount();
+    fireEvent(window, new Event('pageshow'));
+    expect(r.unlockSpy).toHaveBeenCalledTimes(1);
   });
 
   it('adds no listener when audio is already ready', () => {

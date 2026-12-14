@@ -19,7 +19,12 @@ beforeAll(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const SPEC = { label: 'tea', durationSeconds: 60 };
-const LATE_STORED = { status: 'running', timer: SPEC, endsAtMs: 1_000_000 - 61_000, segmentMs: 60_000 } as const;
+const LATE_STORED = {
+  status: 'running',
+  timer: SPEC,
+  endsAtMs: 1_000_000 - 61_000,
+  segmentMs: 60_000,
+} as const;
 
 function ring(h: Harness): void {
   act(() => {
@@ -29,7 +34,9 @@ function ring(h: Harness): void {
 }
 
 function setup(h: Harness, locked = false) {
-  const audio = locked ? { ...h.services.audio, getStatus: () => 'locked' as const } : h.services.audio;
+  const audio = locked
+    ? { ...h.services.audio, getStatus: () => 'locked' as const }
+    : h.services.audio;
   return (
     <AppServicesProvider services={{ ...h.services, audio }}>
       <button type="button">Opener</button>
@@ -120,7 +127,12 @@ describe('TimesUpAlert', () => {
     const first = render(setup(late));
     expect(screen.getByText(`Ended at ${formatClockTime(1_000_000 - 61_000)}`)).toBeInTheDocument();
     first.unmount();
-    const recent = createHarness({ status: 'running', timer: SPEC, endsAtMs: 1_000_000 - 30_000, segmentMs: 60_000 });
+    const recent = createHarness({
+      status: 'running',
+      timer: SPEC,
+      endsAtMs: 1_000_000 - 30_000,
+      segmentMs: 60_000,
+    });
     render(setup(recent));
     expect(screen.getByTestId('times-up')).toHaveAttribute('open');
     expect(screen.queryByText(/Ended at/)).toBeNull();

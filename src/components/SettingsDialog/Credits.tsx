@@ -23,7 +23,12 @@ export function Credits({ credits }: { readonly credits: readonly Credit[] }) {
               {href === null ? null : (
                 <>
                   {' '}
-                  <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Source page for ${c.title}`}>
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Source page for ${c.title}`}
+                  >
                     Source
                   </a>
                 </>
