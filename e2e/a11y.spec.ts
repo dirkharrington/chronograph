@@ -133,6 +133,22 @@ test.describe('axe in each state', () => {
     await expectNoAxeViolations(page);
   });
 
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`recents with a pinned card (${theme})`, async ({ page }) => {
+      await openApp(page);
+      await startTimer(page, 'tea 4m');
+      await startTimer(page, 'nap 20m');
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('radio', { name: theme, exact: true }).check();
+      await page.keyboard.press('Escape');
+      await showRecents(page);
+      await page.getByRole('button', { name: 'Pin tea, 4 min' }).click();
+      await expect(page.getByRole('button', { name: 'Unpin tea, 4 min' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Pin nap, 20 min' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('recents empty (preset chips)', async ({ page }) => {
     await openApp(page);
     await expect(page.getByRole('button', { name: '25 min' })).toBeVisible();

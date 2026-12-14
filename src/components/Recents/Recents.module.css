@@ -19,6 +19,7 @@
 }
 
 .restart:focus-visible,
+.pin:focus-visible,
 .delete:focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-width);
@@ -85,7 +86,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-height: var(--target-min);
-  padding: var(--space-3) var(--space-7) var(--space-3) var(--space-3);
+  padding: var(--space-3) calc(2 * var(--target-min)) var(--space-3) var(--space-3);
   border: 0;
   border-radius: var(--radius-m);
   background: transparent;
@@ -110,10 +111,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-.delete {
+.actions {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
+  display: flex;
+}
+
+.pin,
+.delete {
   width: var(--target-min);
   height: var(--target-min);
   border: 0;
@@ -125,8 +131,40 @@
   cursor: pointer;
 }
 
+.pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.pinIcon {
+  width: var(--font-size-lg);
+  height: var(--font-size-lg);
+}
+
+.pin:hover {
+  color: var(--color-text);
+}
+
 .delete:hover {
   color: var(--color-danger);
+}
+
+/* Phone: Pin and Delete sit in a row under Restart, so a 2-column card has no horizontal scroll. */
+@media (max-width: 639.98px) {
+  .card {
+    flex-direction: column;
+  }
+
+  .restart {
+    padding-inline-end: var(--space-3);
+  }
+
+  .actions {
+    position: static;
+    justify-content: flex-end;
+  }
 }
 
 .handle {

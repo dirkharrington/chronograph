@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHarness } from '../../test/fakes/services';
-import { activeKey, displayKey, recentsKey, settingsKey } from '../../storage/keys';
+import { activeKey, displayKey, pinsKey, recentsKey, settingsKey } from '../../storage/keys';
 import { ErrorBoundary } from './ErrorBoundary';
 
 afterEach(() => vi.restoreAllMocks());
@@ -56,12 +56,13 @@ describe('ErrorBoundary', () => {
     expect(h.backend.data.has('chronograph.settings')).toBe(true);
   });
 
-  it('Reset saved data removes the four chronograph keys (even newer-version data), keeps others, then reloads', () => {
+  it('Reset saved data removes the five chronograph keys (even newer-version data), keeps others, then reloads', () => {
     const h = createHarness();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     h.backend.data.set(settingsKey.key, '{"version":99,"theme":"dark"}');
     h.backend.data.set(displayKey.key, '{"version":99}');
     h.backend.data.set(recentsKey.key, '{"version":99,"items":[]}');
+    h.backend.data.set(pinsKey.key, '{"version":99,"items":[]}');
     h.backend.data.set(activeKey.key, '{"version":99}');
     h.backend.data.set('other.app', 'keep');
     const reload = vi.fn();

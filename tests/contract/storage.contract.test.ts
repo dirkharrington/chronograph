@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import type { PersistedKey } from '../../src/storage/appStorage';
-import { activeKey, displayKey, recentsKey, settingsKey } from '../../src/storage/keys';
+import { activeKey, displayKey, pinsKey, recentsKey, settingsKey } from '../../src/storage/keys';
 
 /**
  * Contract conformance (design section 5): every fixture is validated by Ajv 2020 against contracts/storage.schema.json
@@ -32,6 +32,7 @@ const KEYS = {
   settings: { key: settingsKey, name: 'chronograph.settings', def: 'SettingsV1' },
   display: { key: displayKey, name: 'chronograph.display', def: 'DisplayV1' },
   recents: { key: recentsKey, name: 'chronograph.recents', def: 'RecentsV1' },
+  pins: { key: pinsKey, name: 'chronograph.pins', def: 'PinsV1' },
   active: { key: activeKey, name: 'chronograph.active', def: 'ActiveTimerV1' },
 } as const;
 type KeyId = keyof typeof KEYS;
@@ -74,6 +75,11 @@ const DEDUPED: Readonly<Record<string, readonly string[]>> = {
     '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f',
     '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e',
   ],
+  'pins.duplicate-id.json': ['10000001-1e2f-4a3b-8c9d-0e1f2a3b4c5d'],
+  'pins.duplicate-merge-key.json': [
+    '10000001-1e2f-4a3b-8c9d-0e1f2a3b4c5d',
+    '10000003-1e2f-4a3b-8c9d-0e1f2a3b4c5d',
+  ],
 };
 
 describe('storage contract: fixtures', () => {
@@ -83,7 +89,8 @@ describe('storage contract: fixtures', () => {
       expect(invalid.some((f) => f.id === id)).toBe(true);
     }
     // settings and display have no rule beyond their schema, so only recents and active have guard-only fixtures
-    for (const id of ['recents', 'active']) expect(guardOnly.some((f) => f.id === id)).toBe(true);
+    for (const id of ['recents', 'pins', 'active'])
+      expect(guardOnly.some((f) => f.id === id)).toBe(true);
     expect(invalid.map((f) => f.file)).toEqual(
       expect.arrayContaining([
         'settings.proto-key.json',
@@ -91,6 +98,8 @@ describe('storage contract: fixtures', () => {
         'display.proto-key.json',
         'display.constructor-key.json',
         'recents.proto-in-item.json',
+        'pins.proto-key.json',
+        'pins.constructor-key.json',
         'active.constructor-in-timer.json',
         'active.proto-state.json',
       ]),
@@ -110,6 +119,18 @@ describe('storage contract: fixtures', () => {
         expect(decoded?.rotation).not.toBe(input.rotation);
         expect(again?.rotation).not.toBe(decoded?.rotation);
       }
+    }
+  });
+
+  it('decodes pins fixtures to new items that survive encode then decode', () => {
+    for (const { payload } of valid.filter((f) => f.id === 'pins')) {
+      const decoded = pinsKey.decode(payload) ?? [];
+      const items = (payload as { items: object[] }).items;
+      expect(decoded.length).toBe(items.length);
+      decoded.forEach((d, i) => {
+        expect(d).not.toBe(items[i]);
+      });
+      expect(pinsKey.decode(pinsKey.encode(decoded))).toEqual(decoded);
     }
   });
 
@@ -166,6 +187,7 @@ describe('storage contract: schema examples', () => {
     ['settings', 'SettingsV1'],
     ['display', 'DisplayV1'],
     ['recents', 'RecentsV1'],
+    ['pins', 'PinsV1'],
     ['active', 'ActiveTimerV1'],
   ] as const)('every %s example validates and passes the guard', (id, def) => {
     const examples = schema.$defs[def]?.examples ?? [];
@@ -180,5 +202,6 @@ describe('storage contract: schema examples', () => {
     expect(schemaAccepts('settings', settingsKey.encode(settingsKey.fallback))).toBe(true);
     expect(schemaAccepts('display', displayKey.encode(displayKey.fallback))).toBe(true);
     expect(schemaAccepts('recents', recentsKey.encode(recentsKey.fallback))).toBe(true);
+    expect(schemaAccepts('pins', pinsKey.encode(pinsKey.fallback))).toBe(true);
   });
 });

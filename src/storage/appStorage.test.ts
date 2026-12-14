@@ -513,6 +513,25 @@ describe('listener isolation', () => {
     expect(storage.read(makeKey())).toEqual({ n: 1 });
   });
 
+  it('delivers chronograph.pins events and a clear (1.13.0)', () => {
+    const { events, storage } = setup();
+    const pins = vi.fn();
+    storage.onExternalChange(makeKey({ key: 'chronograph.pins' }), pins);
+    events.emit('chronograph.pins', stored(3));
+    events.emit(null, null);
+    expect(pins.mock.calls).toEqual([[{ n: 3 }], [FALLBACK]]);
+  });
+
+  it('leaves a newer chronograph.pins byte-identical and writes a v1 one', () => {
+    const { backend, storage } = setup();
+    const key = makeKey({ key: 'chronograph.pins' });
+    storage.write(key, { n: 1 });
+    expect(backend.data.get('chronograph.pins')).toBe(stored(1));
+    backend.data.set('chronograph.pins', stored(9, 2));
+    storage.write(key, { n: 2 });
+    expect(backend.data.get('chronograph.pins')).toBe(stored(9, 2));
+  });
+
   it('a throwing external listener does not stop the others or later events', () => {
     const { events, storage } = setup();
     const after = vi.fn();

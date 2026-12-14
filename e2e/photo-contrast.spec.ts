@@ -72,6 +72,13 @@ test.describe('text on photo backgrounds', () => {
               theme,
               notificationsEnabled: false,
             },
+            // One pinned card (the same timer is started below, so it stays the only card).
+            'chronograph.pins': {
+              version: 1,
+              items: [
+                { id: '10000000-1e2f-4a3b-8c9d-0e1f2a3b4c5d', label: 'tea', durationSeconds: 300 },
+              ],
+            },
           },
         });
         await expect(page.getByTestId('background-photo')).toBeVisible();
@@ -95,6 +102,7 @@ test.describe('text on photo backgrounds', () => {
         await expect(page.getByTestId('countdown-digits')).toHaveText('5:00');
         const label = page.locator('#timer-label');
         const digits = page.getByTestId('countdown-digits');
+        await expect(page.getByRole('button', { name: 'Unpin tea, 5 min' })).toBeVisible();
         const recent = page.locator('#recents-heading');
         const name = page.locator('header span').first();
         for (const el of [label, digits, recent, name])
