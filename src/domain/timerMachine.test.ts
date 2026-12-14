@@ -4,6 +4,7 @@ import { activeKey } from '../storage/keys';
 import {
   ADJUST_STEP_MS,
   canAdjust,
+  canClearLabel,
   MAX_SEGMENT_MS,
   MIN_ADJUSTED_REMAINING_MS,
   CLOCK_SKEW_TOLERANCE_MS,
@@ -456,5 +457,72 @@ describe('canAdjust (B1)', () => {
     expect(canAdjust(run(240_000), 0, 60_000)).toBe(false);
     expect(canAdjust(pause(240_000), 0, 60_000)).toBe(true);
     for (const d of [0, 1.5, NaN, Infinity, 2 ** 53]) expect(canAdjust(run(240_000), 100_000, d)).toBe(false);
+  });
+});
+
+describe('timerReducer: clearLabel (B22)', () => {
+  const clear = (state: TimerState) => timerReducer(state, { type: 'clearLabel' });
+  const run: TimerState = { status: 'running', timer: tea, endsAtMs: NOW + 100_000, segmentMs: 240_000 };
+  const pau: TimerState = { status: 'paused', timer: tea, remainingMs: 90_000, segmentMs: 240_000 };
+
+  it('running: a new object with only the label null, input untouched', () => {
+    const frozen = Object.freeze({ ...run, timer: Object.freeze({ ...tea }) });
+    const next = clear(frozen);
+    expect(next).not.toBe(frozen);
+    expect(next).toEqual({ ...run, timer: { label: null, durationSeconds: 240 } });
+    expect(frozen.timer.label).toBe('tea');
+  });
+
+  it('paused: remainingMs and segmentMs kept', () => {
+    expect(clear(pau)).toEqual({ ...pau, timer: { label: null, durationSeconds: 240 } });
+  });
+
+  it('keeps adjustments, and reset then gives the full duration with label null', () => {
+    const adjusted = timerReducer(pau, { type: 'adjust', deltaMs: 60_000, now: NOW });
+    const cleared = clear(adjusted);
+    expect(cleared).toMatchObject({ status: 'paused', segmentMs: 300_000, remainingMs: 150_000 });
+    expect(timerReducer(cleared, { type: 'reset' })).toEqual({
+      status: 'paused',
+      timer: { label: null, durationSeconds: 240 },
+      remainingMs: 240_000,
+      segmentMs: 240_000,
+    });
+  });
+
+  it('is a no-op for idle, ringing and unnamed timers (positive control: running changes)', () => {
+    const ringing: TimerState = { status: 'ringing', timer: tea, endedAtMs: NOW };
+    for (const s of [
+      idle,
+      ringing,
+      { ...run, timer: other },
+      { ...pau, timer: other },
+    ]) {
+      expect(clear(s)).toBe(s);
+    }
+    expect(clear(run)).not.toBe(run);
+  });
+
+  it('a late running timer is cleared, then still rings with label null', () => {
+    const late: TimerState = { ...run, endsAtMs: NOW - 1000 };
+    const cleared = clear(late);
+    expect(cleared).toMatchObject({ status: 'running', timer: { label: null } });
+    expect(timerReducer(cleared, { type: 'tick', now: NOW })).toEqual({
+      status: 'ringing',
+      timer: { label: null, durationSeconds: 240 },
+      endedAtMs: NOW - 1000,
+    });
+  });
+
+  it('round-trips through the storage codec', () => {
+    for (const s of [clear(run), clear(pau)]) {
+      expect(activeKey.decode(activeKey.encode(s))).toEqual(s);
+    }
+  });
+
+  it('canClearLabel matches whether the reducer changes the state', () => {
+    const ringing: TimerState = { status: 'ringing', timer: tea, endedAtMs: NOW };
+    const states = [run, pau, idle, ringing, { ...run, timer: other }, { ...pau, timer: other }];
+    expect(states.map(canClearLabel)).toEqual([true, true, false, false, false, false]);
+    for (const s of states) expect(canClearLabel(s)).toBe(clear(s) !== s);
   });
 });

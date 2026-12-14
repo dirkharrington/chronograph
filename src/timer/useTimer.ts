@@ -58,6 +58,11 @@ export function useTimerActions(): TimerActions {
         if (changed) announce(adjustAnnouncement(deltaMs));
         return changed;
       },
+      clearLabel() {
+        const changed = timer.clearLabel();
+        if (changed) announce('Label cleared');
+        return changed;
+      },
       dismissMissed: () => timer.dismissMissed(),
     }),
     [timer, recents, announce],

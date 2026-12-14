@@ -154,6 +154,29 @@ describe('adjust announcements (B1)', () => {
   });
 });
 
+describe('clearLabel announcements (B22)', () => {
+  const text = () => screen.getByTestId('live-announcer').textContent;
+
+  it('announces "Label cleared" only when it returns true, and leaves recents alone', () => {
+    const h = createHarness();
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    const add = vi.spyOn(h.services.recents, 'add');
+    act(() => result.current.start({ label: 'tea', durationSeconds: 240 }));
+    expect(add).toHaveBeenCalledTimes(1);
+    act(() => {
+      expect(result.current.clearLabel()).toBe(true);
+    });
+    expect(text()).toBe('Label cleared');
+    act(() => result.current.pause());
+    expect(text()).toBe('Paused');
+    act(() => {
+      expect(result.current.clearLabel()).toBe(false);
+    });
+    expect(text()).toBe('Paused');
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('minute-left announcement', () => {
   it('announces once for a timer longer than 2 minutes and again after a reset', () => {
     const h = createHarness();
