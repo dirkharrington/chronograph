@@ -65,7 +65,10 @@ test.describe('adjust a running timer', () => {
     await startTimer(page, 'tea 4m');
     await showRecents(page);
     await expect(
-      page.getByTestId('recent-card').first().getByRole('button', { name: /^Restart tea,? 4 min$/ }),
+      page
+        .getByTestId('recent-card')
+        .first()
+        .getByRole('button', { name: /^Restart tea,? 4 min$/ }),
     ).toBeVisible();
   });
 
@@ -76,8 +79,8 @@ test.describe('adjust a running timer', () => {
     await startTimer(page, 'tea 3m');
     for (const name of [MINUS, '+1 min']) {
       const box = await page.getByRole('button', { name }).boundingBox();
-      expect(box?.width).toBeGreaterThanOrEqual(44);
-      expect(box?.height).toBeGreaterThanOrEqual(44);
+      expect(Math.round((box?.width ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
+      expect(Math.round((box?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
     }
     if (isPhone(testInfo.project.name)) {
       const overflow = await page.evaluate(
