@@ -270,4 +270,38 @@ test.describe('text on photo backgrounds', () => {
       expect(ratios.recent, 'recent >= 4.5').toBeGreaterThanOrEqual(4.5);
     });
   }
+
+  test('has no axe violations on a photo with custom preset chips, one with a 40-character label', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+        'chronograph.presets': {
+          version: 1,
+          items: [
+            { id: '20000000-1e2f-4a3b-8c9d-0e1f2a3b4c5d', label: 'tea', durationSeconds: 240 },
+            {
+              id: '20000001-1e2f-4a3b-8c9d-0e1f2a3b4c5d',
+              label: 'abcdefghij'.repeat(4),
+              durationSeconds: 3000,
+            },
+          ],
+        },
+      },
+    });
+    await expect(page.getByTestId('background-photo')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'tea \u00B7 4 min' })).toBeVisible();
+    await page.clock.resume();
+    const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+    expect(results.violations).toEqual([]);
+  });
 });
