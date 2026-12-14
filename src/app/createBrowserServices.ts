@@ -82,10 +82,10 @@ function setSessionType(win: WindowWithAudio, type: 'playback' | 'auto'): void {
 }
 
 /**
- * The session policy the app ships (design 3.13, ADR 0010). 'while-armed' claims playback while a timer is set, which
- * reproduces PR #36's in-gesture sequence; 'on-sound' waits for the iPhone checklist (B25c).
+ * The session policy the app ships (design 3.13, ADR 0010). 'on-sound' claims playback only while a preview or alarm
+ * sounds. It passed the iPhone checklist S0-S8 (B25c) on 2026-12-14; 'while-armed' stays as the tested fallback.
  */
-export const AUDIO_SESSION_POLICY: AudioSessionPolicy = 'while-armed';
+export const AUDIO_SESSION_POLICY: AudioSessionPolicy = 'on-sound';
 
 /** The browser ports of the audio service: Web Audio contexts and same-origin sound fetches. */
 export function createAudioPorts(win: Window): Pick<
