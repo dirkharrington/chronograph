@@ -202,4 +202,25 @@ test.describe('axe in each state', () => {
     await expect(page.getByRole('button', { name: 'tea \u00B7 4 min' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`running with the Sound check notice (${theme})`, async ({ page }) => {
+      await openApp(page, {
+        seed: {
+          'chronograph.settings': {
+            version: 1,
+            soundId: 'chime',
+            volume: 0,
+            backgroundId: 'plain',
+            theme,
+            notificationsEnabled: false,
+          },
+        },
+      });
+      await startTimer(page, 'tea 4m');
+      await page.clock.runFor(1000);
+      await expect(page.getByTestId('sound-check-notice')).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
 });

@@ -5,6 +5,7 @@ import type { AudioService } from '../audio/audioService';
 import type { Notifier } from '../alerts/notifier';
 import { createAnnouncer, useMinuteLeftAnnouncement } from '../components/LiveAnnouncer/announcer';
 import { LiveAnnouncer } from '../components/LiveAnnouncer/LiveAnnouncer';
+import type { DeviceTraits } from '../platform/device';
 import type { Clock, Scheduler, VisibilitySource } from '../platform/types';
 import type { PresetsStore } from '../presets/presetsStore';
 import type { RecentsStore } from '../recents/recentsStore';
@@ -24,6 +25,7 @@ export interface AppServices {
   readonly timer: TimerController;
   readonly audio: AudioService;
   readonly notifier: Notifier;
+  readonly device: DeviceTraits; // 1.14.0 (B24): detectDevice(window.navigator), read once; hints only
   readonly announce: (message: string) => void; // writes to the polite live region
 }
 

@@ -4,6 +4,7 @@ import {
   createAudioService,
   volumeToGain,
   type AudioContextLike,
+  type AudioSessionPolicy,
   type AudioService,
   type OfflineAudioContextLike,
   type SynthRecipe,
@@ -115,7 +116,8 @@ const recipe: SynthRecipe = { durationMs: 500, render: vi.fn() };
 function setup(
   options: {
     ctx?: FakeContext | null;
-    prepareSession?: () => void;
+    session?: { claim: () => void; release: () => void };
+    sessionPolicy?: AudioSessionPolicy;
     fetchSound?: (url: string) => Promise<ArrayBuffer>;
   } = {},
 ) {
@@ -133,7 +135,8 @@ function setup(
   const service: AudioService = createAudioService({
     createContext,
     createOfflineContext: offline,
-    ...(options.prepareSession === undefined ? {} : { prepareSession: options.prepareSession }),
+    ...(options.session === undefined ? {} : { session: options.session }),
+    ...(options.sessionPolicy === undefined ? {} : { sessionPolicy: options.sessionPolicy }),
     fetchSound,
     manifest,
     recipes: { chime: recipe },
@@ -222,25 +225,12 @@ describe('status and unlock', () => {
       ctx.state = 'running';
       return Promise.resolve();
     });
-    const { service } = setup({ ctx, prepareSession: () => order.push('session') });
+    const { service } = setup({ ctx });
     const done = service.unlock();
     // No await has happened yet: all of this ran inside the gesture.
-    expect(order).toEqual(['session', 'silent source', 'resume']);
+    expect(order).toEqual(['silent source', 'resume']);
     expect(ctx.sources[0]?.started).toBe(true);
     return done;
-  });
-
-  it('runs prepareSession before every unlock, including the first context creation', async () => {
-    const order: string[] = [];
-    const prepareSession = vi.fn(() => order.push('session'));
-    const ctx = makeContext();
-    const { service, createContext } = setup({ ctx, prepareSession });
-    createContext.mockImplementation(() => {
-      order.push('create');
-      return ctx;
-    });
-    await service.unlock();
-    expect(order).toEqual(['session', 'create']);
   });
 
   it('resumes again when iOS interrupted a ready context, without a second notification', async () => {
@@ -602,4 +592,283 @@ describe('manifest and recipes', () => {
         expect(Object.hasOwn(synthRecipes, s.source.recipe)).toBe(true);
     }
   });
+});
+
+/** One ordered log for the context, its sources and the session port. */
+function logged(
+  options: {
+    policy?: AudioSessionPolicy;
+    ctx?: FakeContext | null;
+    stateAfterResume?: FakeContext['state'];
+  } = {},
+) {
+  const log: string[] = [];
+  const ctx = options.ctx === undefined ? makeContext(options) : options.ctx;
+  if (ctx !== null) {
+    const createSource = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = () => {
+      const source = createSource() as unknown as FakeSource;
+      const start = source.start.bind(source);
+      source.start = () => {
+        const kind =
+          source.buffer?.length === 1
+            ? 'silent source'
+            : source.loop
+              ? 'loop start'
+              : 'preview start';
+        log.push(kind);
+        start();
+      };
+      return source as unknown as AudioBufferSourceNode;
+    };
+    const resume = ctx.resume.getMockImplementation() as () => Promise<void>;
+    ctx.resume.mockImplementation(() => {
+      log.push('resume');
+      return resume();
+    });
+  }
+  const session = { claim: () => log.push('claim'), release: () => log.push('release') };
+  const made = setup({
+    ctx,
+    session,
+    ...(options.policy === undefined ? {} : { sessionPolicy: options.policy }),
+  });
+  made.createContext.mockImplementation(() => {
+    log.push('createContext');
+    return ctx;
+  });
+  return { ...made, log, session };
+}
+
+describe('audio session (on-sound)', () => {
+  it('leaves the session alone when idle, and claims for a preview (positive control)', async () => {
+    const { service, log } = logged();
+    await service.unlock();
+    expect(log).toEqual(['createContext', 'silent source', 'resume']);
+    await service.preview('chime', 50);
+    expect(log).toContain('claim');
+  });
+
+  it('claims before the loop starts, and resumes an interrupted context after the claim', async () => {
+    const { service, log, ctx } = logged();
+    await service.unlock();
+    log.length = 0;
+    await service.startLoop('chime', 70);
+    expect(log).toEqual(['claim', 'loop start']);
+    service.stop();
+    expect(log).toEqual(['claim', 'loop start', 'release']);
+    service.stop();
+    expect(log).toHaveLength(3);
+    log.length = 0;
+    ctx.state = 'interrupted';
+    await service.startLoop('chime', 70);
+    expect(log).toEqual(['claim', 'resume', 'loop start']);
+  });
+
+  it('claims for a pending loop while locked and does not claim again on unlock', async () => {
+    const { service, log } = logged();
+    await service.startLoop('chime', 70);
+    expect(log).toEqual(['claim']);
+    await service.unlock();
+    expect(log).toEqual(['claim', 'createContext', 'silent source', 'resume', 'loop start']);
+    service.stop();
+    expect(log.at(-1)).toBe('release');
+  });
+
+  it('claims synchronously for a preview, before unlock work, and releases when it ends', async () => {
+    const { service, log, ctx } = logged();
+    const done = service.preview('chime', 50);
+    expect(log).toEqual(['claim', 'createContext', 'silent source', 'resume']);
+    await done;
+    expect(log.at(-1)).toBe('preview start');
+    const source = ctx.sources.at(-1) as FakeSource;
+    source.onended?.();
+    expect(log.at(-1)).toBe('release');
+  });
+
+  it('claims then releases for an unknown preview sound', async () => {
+    const { service, log } = logged();
+    await service.preview('nope', 50);
+    expect(log.filter((l) => l === 'claim' || l === 'release')).toEqual(['claim', 'release']);
+    expect(log).not.toContain('preview start');
+  });
+
+  it('keeps the claim when preview A is replaced by B, and releases on B ending', async () => {
+    const { service, log, ctx } = logged();
+    await service.preview('chime', 50);
+    const a = ctx.sources.at(-1) as FakeSource;
+    await service.preview('glass', 50);
+    const b = ctx.sources.at(-1) as FakeSource;
+    log.length = 0;
+    a.onended?.();
+    expect(log).toEqual([]);
+    b.onended?.();
+    expect(log).toEqual(['release']);
+  });
+
+  it('does not touch the claim when a preview ends during the ring', async () => {
+    const { service, log, ctx } = logged();
+    await service.unlock();
+    await service.startLoop('chime', 70);
+    log.length = 0;
+    await service.preview('glass', 50);
+    expect(log).not.toContain('claim');
+    (ctx.sources.at(-1) as FakeSource).onended?.();
+    expect(log).not.toContain('release');
+    service.stop();
+    expect(log.filter((l) => l === 'release')).toHaveLength(1);
+  });
+
+  it('drops a preview superseded while loading without touching the claim', async () => {
+    const { service, log } = logged();
+    await service.unlock();
+    const first = service.preview('glass', 50);
+    const second = service.preview('chime', 50);
+    await Promise.all([first, second]);
+    expect(log.filter((l) => l === 'claim')).toHaveLength(1);
+    expect(log).not.toContain('release');
+  });
+
+  it('releases when a preview finds audio still locked', async () => {
+    const { service, log } = logged({ ctx: makeContext({ resumeFails: true }) });
+    await service.preview('chime', 50);
+    expect(log.filter((l) => l === 'claim' || l === 'release')).toEqual(['claim', 'release']);
+  });
+
+  it('ignores setArmed (positive control: while-armed acts on it)', () => {
+    const idle = logged();
+    idle.service.setArmed(true);
+    idle.service.setArmed(false);
+    expect(idle.log).toEqual([]);
+    const armed = logged({ policy: 'while-armed' });
+    armed.service.setArmed(true);
+    expect(armed.log).toEqual(['claim']);
+  });
+
+  it('releases a held claim once when the context cannot be created, then logs nothing', async () => {
+    const { service, log } = logged({ ctx: null });
+    const done = service.preview('chime', 50);
+    await done;
+    expect(service.getStatus()).toBe('unsupported');
+    expect(log).toEqual(['claim', 'createContext', 'release']);
+    await service.startLoop('chime', 50);
+    await service.preview('chime', 50);
+    service.setArmed(true);
+    await service.unlock();
+    service.stop();
+    expect(log).toEqual(['claim', 'createContext', 'release']);
+  });
+
+  it('works without a session port', async () => {
+    const { service } = setup();
+    await service.preview('chime', 50);
+    await service.startLoop('chime', 50);
+    service.stop();
+    expect(service.getStatus()).toBe('ready');
+  });
+});
+
+describe('audio session (while-armed)', () => {
+  it('claims, plays silence and resumes on arming with a context, and only claims without one', async () => {
+    const none = logged({ policy: 'while-armed' });
+    none.service.setArmed(true);
+    expect(none.log).toEqual(['claim']);
+    const withCtx = logged({ policy: 'while-armed' });
+    await withCtx.service.unlock();
+    withCtx.log.length = 0;
+    withCtx.service.setArmed(true);
+    expect(withCtx.log).toEqual(['claim', 'silent source', 'resume']);
+    withCtx.service.setArmed(true);
+    expect(withCtx.log).toHaveLength(3);
+  });
+
+  it('keeps the claim through a ring and stop while armed, and releases on disarm', async () => {
+    const { service, log } = logged({ policy: 'while-armed' });
+    await service.unlock();
+    service.setArmed(true);
+    await service.startLoop('chime', 70);
+    service.stop();
+    expect(log).not.toContain('release');
+    service.setArmed(false);
+    expect(log.filter((l) => l === 'release')).toHaveLength(1);
+  });
+
+  it('keeps the claim when disarmed during the ring, and releases on stop', async () => {
+    const { service, log } = logged({ policy: 'while-armed' });
+    await service.unlock();
+    service.setArmed(true);
+    await service.startLoop('chime', 70);
+    service.setArmed(false);
+    expect(log).not.toContain('release');
+    service.stop();
+    expect(log.filter((l) => l === 'release')).toHaveLength(1);
+  });
+
+  it('never throws from setArmed when resume or the source fails, or the context is closed', async () => {
+    const ctx = makeContext();
+    const { service } = logged({ policy: 'while-armed', ctx });
+    await service.unlock();
+    ctx.resume.mockImplementation(() => {
+      throw new Error('invalid state');
+    });
+    expect(() => service.setArmed(true)).not.toThrow();
+    service.setArmed(false);
+    ctx.resume.mockImplementation(() => Promise.reject(new Error('blocked')));
+    expect(() => service.setArmed(true)).not.toThrow();
+    await Promise.resolve();
+    service.setArmed(false);
+    ctx.state = 'closed';
+    const before = ctx.sources.length;
+    service.setArmed(true);
+    expect(ctx.sources).toHaveLength(before);
+  });
+});
+
+describe('audio session property test', () => {
+  for (const policy of ['on-sound', 'while-armed'] as const) {
+    it(`alternates claim and release, and sounds only while claimed (${policy})`, async () => {
+      let seed = 12345;
+      const rand = (n: number): number => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed % n;
+      };
+      const { service, log, ctx } = logged({ policy });
+      for (let i = 0; i < 200; i += 1) {
+        switch (rand(6)) {
+          case 0:
+            await service.startLoop('chime', 50);
+            break;
+          case 1:
+            service.stop();
+            break;
+          case 2:
+            await service.preview(rand(2) === 0 ? 'chime' : 'nope', 50);
+            break;
+          case 3:
+            ctx.sources.at(-1)?.onended?.();
+            break;
+          case 4:
+            service.setArmed(rand(2) === 0);
+            break;
+          default:
+            await service.unlock();
+        }
+      }
+      let claimed = false;
+      let sawSound = false;
+      for (const entry of log) {
+        if (entry === 'claim') {
+          expect(claimed).toBe(false);
+          claimed = true;
+        } else if (entry === 'release') {
+          expect(claimed).toBe(true);
+          claimed = false;
+        } else if (entry === 'loop start' || entry === 'preview start') {
+          sawSound = true;
+          expect(claimed).toBe(true);
+        }
+      }
+      expect(sawSound).toBe(true);
+    });
+  }
 });

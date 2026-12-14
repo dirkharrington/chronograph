@@ -3,19 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../settings/settingsStore';
 import { settingsKey } from '../storage/keys';
 import {
+  AUDIO_SESSION_POLICY,
   createAudioPorts,
   createBrowserServices,
   createStorageEvents,
 } from './createBrowserServices';
 
 type Over = Record<string, unknown>;
+const baseNavigator = { userAgent: '', platform: '', maxTouchPoints: 0 };
 
 /** A Window stand-in that forwards events and timers to the jsdom window, with per-test overrides. */
 function makeWin(over: Over = {}): Window {
   const win: Over = {
     document,
     crypto: window.crypto,
-    navigator: {},
+    navigator: baseNavigator,
     localStorage: window.localStorage,
     setTimeout: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
     clearTimeout: (h: number) => window.clearTimeout(h),
@@ -24,7 +26,8 @@ function makeWin(over: Over = {}): Window {
     focus: vi.fn(),
     fetch: vi.fn(),
   };
-  for (const [key, value] of Object.entries(over)) {
+  for (const [key, given] of Object.entries(over)) {
+    const value = key === 'navigator' ? { ...baseNavigator, ...(given as Over) } : given;
     Object.defineProperty(win, key, {
       value,
       configurable: true,
@@ -160,6 +163,25 @@ describe('createBrowserServices', () => {
     expect(services.recents.getSnapshot()[0]?.id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('reads the device from the window navigator', () => {
+    const iphone = {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+      audioSession: { type: 'auto' },
+    };
+    expect(createBrowserServices(makeWin({ navigator: iphone })).device).toEqual({
+      appleTouch: true,
+      mobile: true,
+      audioSession: true,
+    });
+    expect(createBrowserServices(makeWin()).device).toEqual({
+      appleTouch: false,
+      mobile: false,
+      audioSession: false,
+    });
+  });
+
   it('has a placeholder announce (the provider owns the live region)', () => {
     expect(createBrowserServices(makeWin()).announce('x')).toBeUndefined();
   });
@@ -282,16 +304,64 @@ describe('createAudioPorts', () => {
     ).toBeInstanceOf(Offline);
   });
 
-  it('sets the audio session to playback where it exists, once', () => {
-    const audioSession = { type: 'auto' };
-    createAudioPorts(makeWin({ navigator: { audioSession } })).prepareSession?.();
-    expect(audioSession.type).toBe('playback');
-    createAudioPorts(makeWin({ navigator: { audioSession } })).prepareSession?.();
-    expect(audioSession.type).toBe('playback');
+  it('claims playback where audioSession exists, once, and releases to auto', () => {
+    const sets: string[] = [];
+    let type = 'auto';
+    const audioSession = {
+      get type() {
+        return type;
+      },
+      set type(value: string) {
+        sets.push(value);
+        type = value;
+      },
+    };
+    const { session } = createAudioPorts(makeWin({ navigator: { audioSession } }));
+    session.claim();
+    expect(type).toBe('playback');
+    session.claim();
+    expect(sets).toEqual(['playback']);
+    session.release();
+    expect(type).toBe('auto');
+    expect(sets).toEqual(['playback', 'auto']);
   });
 
-  it('skips the audio session where the browser has none', () => {
-    expect(() => createAudioPorts(makeWin()).prepareSession?.()).not.toThrow();
+  it('skips the audio session where the browser has none, and survives a throwing setter', () => {
+    const { session } = createAudioPorts(makeWin());
+    expect(() => {
+      session.claim();
+      session.release();
+    }).not.toThrow();
+    const setter = vi.fn<(value: string) => void>(() => {
+      throw new Error('InvalidStateError');
+    });
+    const audioSession = {
+      get type() {
+        return 'auto';
+      },
+      set type(value: string) {
+        setter(value);
+      },
+    };
+    const ports = createAudioPorts(makeWin({ navigator: { audioSession } }));
+    expect(() => ports.session.claim()).not.toThrow();
+    expect(setter).toHaveBeenCalledWith('playback');
+    const stuck = {
+      get type() {
+        return 'playback';
+      },
+      set type(value: string) {
+        setter(value);
+      },
+    };
+    expect(() =>
+      createAudioPorts(makeWin({ navigator: { audioSession: stuck } })).session.release(),
+    ).not.toThrow();
+    expect(setter).toHaveBeenCalledWith('auto');
+  });
+
+  it('ships a known session policy', () => {
+    expect(['on-sound', 'while-armed']).toContain(AUDIO_SESSION_POLICY);
   });
 
   it('fetches sounds as ArrayBuffers and rejects on a failed response', async () => {
@@ -303,5 +373,83 @@ describe('createAudioPorts', () => {
     const ports = createAudioPorts(makeWin({ fetch }));
     await expect(ports.fetchSound('/a.mp3')).resolves.toBe(buffer);
     await expect(ports.fetchSound('/b.mp3')).rejects.toThrow('404');
+  });
+});
+
+describe('audio session policy wiring', () => {
+  function sessionWin() {
+    const state = { type: 'auto', sets: 0 };
+    const audioSession = {
+      get type() {
+        return state.type;
+      },
+      set type(value: string) {
+        state.type = value;
+        state.sets += 1;
+      },
+    };
+    class FakeAudioContext {
+      state = 'suspended';
+      currentTime = 0;
+      sampleRate = 1000;
+      destination = {};
+      resume() {
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect() {}, disconnect() {} };
+      }
+      createBufferSource() {
+        return { connect() {}, disconnect() {}, start() {}, stop() {} };
+      }
+      createBuffer() {
+        return {};
+      }
+    }
+    return { state, win: makeWin({ navigator: { audioSession }, AudioContext: FakeAudioContext }) };
+  }
+
+  it('claims at Start and releases at Stop under while-armed', () => {
+    const { state, win } = sessionWin();
+    const services = createBrowserServices(win, { sessionPolicy: 'while-armed' });
+    expect(state.type).toBe('auto');
+    services.timer.start({ label: null, durationSeconds: 1 });
+    expect(state.type).toBe('playback');
+    services.timer.stop();
+    expect(state.type).toBe('auto');
+    services.timer.dispose();
+  });
+
+  it('claims only when the ring starts under on-sound', () => {
+    const { state, win } = sessionWin();
+    const services = createBrowserServices(win, { sessionPolicy: 'on-sound' });
+    services.timer.start({ label: null, durationSeconds: 1 });
+    expect(state.type).toBe('auto');
+    vi.advanceTimersByTime(1_000);
+    expect(state.type).toBe('playback');
+    services.timer.stop();
+    expect(state.type).toBe('auto');
+    services.timer.dispose();
+  });
+
+  it('arms for a timer restored at boot', () => {
+    const { state, win } = sessionWin();
+    const first = createBrowserServices(win, { sessionPolicy: 'while-armed' });
+    first.timer.start({ label: null, durationSeconds: 60 });
+    first.timer.dispose();
+    state.type = 'auto';
+    const second = createBrowserServices(win, { sessionPolicy: 'while-armed' });
+    expect(state.type).toBe('playback');
+    second.timer.dispose();
+  });
+
+  it('stops following the timer after dispose', () => {
+    const { state, win } = sessionWin();
+    const services = createBrowserServices(win, { sessionPolicy: 'while-armed' });
+    services.timer.dispose();
+    const before = state.sets;
+    services.timer.start({ label: null, durationSeconds: 5 });
+    expect(state.sets).toBe(before);
   });
 });

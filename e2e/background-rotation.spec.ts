@@ -113,6 +113,7 @@ test.describe('rotating backgrounds (B18)', () => {
     await startTimer(page, 'tea 60m');
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(page.getByTestId('paused-badge')).toBeVisible();
+    await page.clock.runFor(1000); // lets the Sound check notice (B24), if any, settle before observing
     await page.evaluate(`(() => {
       window.__mutations = 0;
       window.__bgMutations = 0;

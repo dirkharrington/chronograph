@@ -15,6 +15,7 @@ import type {
 } from '../../settings/settingsStore';
 import { useSettings } from '../../settings/useSettings';
 import { Credits } from './Credits';
+import { SoundCheck } from './SoundCheck';
 import { PresetsEditor } from './PresetsEditor';
 import styles from './SettingsDialog.module.css';
 
@@ -73,7 +74,7 @@ export function SettingsDialog({
 }
 
 function SettingsBody({ onClose }: { readonly onClose: () => void }) {
-  const { manifest, audio, notifier, announce, clock } = useServices();
+  const { manifest, audio, notifier, announce, clock, device } = useServices();
   const { settings, update } = useSettings();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
@@ -185,7 +186,7 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
                 max={100}
                 step={5}
                 value={settings.volume}
-                aria-valuetext={`${settings.volume}%`}
+                aria-valuetext={settings.volume === 0 ? '0%, alarm silent' : `${settings.volume}%`}
                 onChange={(event) => {
                   const volume = Number(event.target.value);
                   update({ volume });
@@ -198,6 +199,13 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
             </div>
           </>
         )}
+        <SoundCheck
+          audioStatus={audioStatus}
+          volume={settings.volume}
+          notificationsEnabled={settings.notificationsEnabled}
+          notifyPermission={permission}
+          device={device}
+        />
       </fieldset>
 
       <div className={styles['group']}>

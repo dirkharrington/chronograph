@@ -304,4 +304,40 @@ test.describe('text on photo backgrounds', () => {
     const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
     expect(results.violations).toEqual([]);
   });
+
+  test('the Sound check notice text is readable on a photo and axe-clean', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 0,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+      },
+    });
+    await startTimer(page, 'tea 4m');
+    await page.clock.runFor(1000);
+    const box = page.getByTestId('sound-check-notice');
+    await expect(box).toBeVisible();
+    // The notice is opaque, so its text is measured against its own surface, not the photo.
+    const [fg, bg] = await page.evaluate<string[]>(`(() => {
+      const el = document.querySelector('[data-testid="sound-check-notice"]');
+      const style = getComputedStyle(el);
+      return [style.color, style.backgroundColor];
+    })()`);
+    const rgb = (c: string): number[] => (c.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+    const l = (c: string): number => lum(...(rgb(c) as [number, number, number]));
+    const [hi, lo] = [
+      Math.max(l(fg as string), l(bg as string)),
+      Math.min(l(fg as string), l(bg as string)),
+    ];
+    expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(4.5);
+    await page.clock.resume();
+    const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+    expect(results.violations).toEqual([]);
+  });
 });
