@@ -845,7 +845,7 @@ describe('audio session property test', () => {
             await service.preview(rand(2) === 0 ? 'chime' : 'nope', 50);
             break;
           case 3:
-            (ctx.sources.at(-1) as FakeSource | undefined)?.onended?.();
+            ctx.sources.at(-1)?.onended?.();
             break;
           case 4:
             service.setArmed(rand(2) === 0);

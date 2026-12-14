@@ -6,6 +6,7 @@ import {
   createAudioService,
   type AudioContextLike,
   type AudioServiceDeps,
+  type AudioSessionPolicy,
 } from '../audio/audioService';
 import { synthRecipes } from '../audio/synthRecipes';
 import type { OfflineAudioContextLike } from '../audio/synth';
@@ -70,19 +71,35 @@ function createVisibility(win: Window): VisibilitySource {
   };
 }
 
+function setSessionType(win: WindowWithAudio, type: 'playback' | 'auto'): void {
+  try {
+    const session = win.navigator.audioSession;
+    if (session !== undefined && session.type !== type) session.type = type;
+  } catch {
+    // WebKit throws InvalidStateError for a detached document; the alarm still plays on the default session.
+  }
+}
+
+/**
+ * The session policy the app ships (design 3.13, ADR 0010). 'while-armed' claims playback while a timer is set, which
+ * reproduces PR #36's in-gesture sequence; 'on-sound' waits for the iPhone checklist (B25c).
+ */
+export const AUDIO_SESSION_POLICY: AudioSessionPolicy = 'while-armed';
+
 /** The browser ports of the audio service: Web Audio contexts and same-origin sound fetches. */
-export function createAudioPorts(
-  win: Window,
-): Pick<
+export function createAudioPorts(win: Window): Pick<
   AudioServiceDeps,
-  'createContext' | 'createOfflineContext' | 'prepareSession' | 'fetchSound'
-> {
+  'createContext' | 'createOfflineContext' | 'fetchSound'
+> & {
+  readonly session: NonNullable<AudioServiceDeps['session']>;
+} {
   const audioWin = win as WindowWithAudio;
   return {
-    prepareSession() {
-      // WebKit's default session is "ambient", which the Ring/Silent switch mutes; "playback" ignores it.
-      const session = audioWin.navigator.audioSession;
-      if (session !== undefined && session.type !== 'playback') session.type = 'playback';
+    session: {
+      // "playback" is exclusive (it pauses the user's other audio) but the Ring/Silent switch does not mute it;
+      // "auto" gives a Web Audio-only page the mixable default. Both are no-ops without navigator.audioSession.
+      claim: () => setSessionType(audioWin, 'playback'),
+      release: () => setSessionType(audioWin, 'auto'),
     },
     createContext() {
       const Ctor = audioWin.AudioContext ?? audioWin.webkitAudioContext;
@@ -102,7 +119,10 @@ export function createAudioPorts(
 }
 
 /** The only place that reads real browser globals (composition root). */
-export function createBrowserServices(win: Window): AppServices {
+export function createBrowserServices(
+  win: Window,
+  options: { readonly sessionPolicy?: AudioSessionPolicy } = {},
+): AppServices {
   const clock: Clock = { now: () => Date.now() };
   const scheduler: Scheduler = {
     setTimeout: (callback, ms) => win.setTimeout(callback, ms),
@@ -117,7 +137,12 @@ export function createBrowserServices(win: Window): AppServices {
   const settings = createSettingsStore({ storage, manifest });
   const recents = createRecentsStore({ storage, clock, newId: () => win.crypto.randomUUID() });
   const presets = createPresetsStore({ storage, newId: () => win.crypto.randomUUID() });
-  const audio = createAudioService({ ...createAudioPorts(win), manifest, recipes: synthRecipes });
+  const audio = createAudioService({
+    ...createAudioPorts(win),
+    sessionPolicy: options.sessionPolicy ?? AUDIO_SESSION_POLICY,
+    manifest,
+    recipes: synthRecipes,
+  });
   const notifier = createNotifier({
     NotificationCtor: (win as Window & { Notification?: typeof Notification }).Notification,
     getRegistration: async () => win.navigator.serviceWorker?.getRegistration(),
@@ -139,10 +164,15 @@ export function createBrowserServices(win: Window): AppServices {
     onRingStart: (timer) => alarm.ring(timer),
     onRingStop: () => alarm.silence(),
   });
+  // Runs synchronously from the timer change, so a Start click's activation is still live (design 3.13.2).
+  const syncArmed = (): void => audio.setArmed(controller.getSnapshot().state.status !== 'idle');
+  syncArmed();
+  const unsubscribeArmed = controller.subscribe(syncArmed);
   // Disposing the controller (unmount, HMR) must not leave the alarm sounding with nothing left to stop it.
   const timer: TimerController = {
     ...controller,
     dispose() {
+      unsubscribeArmed();
       controller.dispose();
       alarm.silence();
     },
