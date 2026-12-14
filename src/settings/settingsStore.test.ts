@@ -3,7 +3,12 @@ import type { AssetManifest } from '../assets/assets';
 import { manifest as realManifest } from '../assets/assets';
 import { createAppStorage } from '../storage/appStorage';
 import { FakeBackend, FakeStorageEvents } from '../test/fakes/fakeStorage';
-import { DEFAULT_SETTINGS, createSettingsStore, type Settings } from './settingsStore';
+import {
+  DEFAULT_SETTINGS,
+  createSettingsStore,
+  type BackgroundRotation,
+  type Settings,
+} from './settingsStore';
 
 const manifest: AssetManifest = {
   defaults: { soundId: 'chime', backgroundId: 'plain' },
@@ -25,6 +30,7 @@ const manifest: AssetManifest = {
 };
 
 const KEY = 'chronograph.settings';
+const DKEY = 'chronograph.display';
 const stored = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
     version: 1,
@@ -36,14 +42,20 @@ const stored = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-function setup(initial?: string) {
+function setup(initial?: string, display?: string, m: AssetManifest = manifest) {
   const backend = new FakeBackend();
   if (initial !== undefined) backend.data.set(KEY, initial);
+  if (display !== undefined) backend.data.set(DKEY, display);
   const events = new FakeStorageEvents();
   const storage = createAppStorage({ getBackend: () => backend, events });
-  const store = createSettingsStore({ storage, manifest });
-  return { backend, events, store };
+  const store = createSettingsStore({ storage, manifest: m });
+  return { backend, events, store, storage };
 }
+
+const ROT: BackgroundRotation = { intervalMinutes: 15, anchorAtMs: 5000, startBackgroundId: 'forest' };
+const display = (over: Record<string, unknown> = {}) =>
+  JSON.stringify({ version: 1, progressDirection: 'fill', rotation: null, ...over });
+const noPhotos: AssetManifest = { ...manifest, backgrounds: [] };
 
 describe('DEFAULT_SETTINGS', () => {
   it('uses the bundled manifest defaults', () => {
@@ -53,6 +65,8 @@ describe('DEFAULT_SETTINGS', () => {
       backgroundId: realManifest.defaults.backgroundId,
       theme: 'system',
       notificationsEnabled: false,
+      progressDirection: 'fill',
+      rotation: null,
     });
   });
 });
@@ -66,6 +80,8 @@ describe('createSettingsStore', () => {
       backgroundId: 'plain',
       theme: 'system',
       notificationsEnabled: false,
+      progressDirection: 'fill',
+      rotation: null,
     });
   });
 
@@ -77,6 +93,8 @@ describe('createSettingsStore', () => {
       backgroundId: 'forest',
       theme: 'dark',
       notificationsEnabled: true,
+      progressDirection: 'fill',
+      rotation: null,
     });
   });
 
@@ -84,9 +102,7 @@ describe('createSettingsStore', () => {
     const { store } = setup(stored({ soundId: 'gone', backgroundId: 'removed' }));
     expect(store.getSnapshot().soundId).toBe('chime');
     expect(store.getSnapshot().backgroundId).toBe('plain');
-    expect(setup(stored({ backgroundId: 'plain' })).store.getSnapshot().backgroundId).toBe(
-      'plain',
-    );
+    expect(setup(stored({ backgroundId: 'plain' })).store.getSnapshot().backgroundId).toBe('plain');
   });
 
   it('falls back to defaults for an invalid stored payload', () => {
@@ -115,11 +131,18 @@ describe('createSettingsStore', () => {
       backgroundId: 'forest',
       theme: 'light',
       notificationsEnabled: true,
+      progressDirection: 'fill',
+      rotation: null,
     });
     expect(JSON.parse(backend.data.get(KEY) as string)).toEqual({
       version: 1,
-      ...store.getSnapshot(),
+      soundId: 'beeper',
+      volume: 70,
+      backgroundId: 'forest',
+      theme: 'light',
+      notificationsEnabled: true,
     });
+    expect(backend.data.has(DKEY)).toBe(false);
     off();
     store.update({ volume: 10 });
     expect(listener).toHaveBeenCalledTimes(1);
@@ -186,5 +209,166 @@ describe('createSettingsStore', () => {
     events.emit(KEY, payload);
     expect(listener).toHaveBeenCalledTimes(1);
     expect(setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('display preferences (chronograph.display, ADR 0007)', () => {
+  it('(3) an existing user with only chronograph.settings gets fill and no rotation', () => {
+    const { store, backend } = setup(stored());
+    expect(store.getSnapshot()).toEqual({
+      soundId: 'beeper',
+      volume: 40,
+      backgroundId: 'forest',
+      theme: 'dark',
+      notificationsEnabled: true,
+      progressDirection: 'fill',
+      rotation: null,
+    });
+    expect(backend.data.has(DKEY)).toBe(false);
+  });
+
+  it('reads stored display preferences', () => {
+    const { store } = setup(undefined, display({ progressDirection: 'drain', rotation: ROT }));
+    expect(store.getSnapshot().progressDirection).toBe('drain');
+    expect(store.getSnapshot().rotation).toEqual(ROT);
+  });
+
+  it('(4) a direction update writes display once and leaves the settings string alone', () => {
+    const { store, backend } = setup(stored());
+    const before = backend.data.get(KEY);
+    const setItem = vi.spyOn(backend, 'setItem');
+    store.update({ progressDirection: 'drain' });
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenCalledWith(DKEY, expect.any(String));
+    expect(JSON.parse(backend.data.get(DKEY) as string)).toEqual({
+      version: 1,
+      progressDirection: 'drain',
+      rotation: null,
+    });
+    expect(backend.data.get(KEY)).toBe(before);
+    expect(store.getSnapshot().progressDirection).toBe('drain');
+    // positive control: a settings field does change the settings string
+    store.update({ volume: 50 });
+    expect(backend.data.get(KEY)).not.toBe(before);
+  });
+
+  it('(5) a photo pick that stops rotation writes settings then display and notifies once', () => {
+    const { store, backend } = setup(stored(), display({ rotation: ROT }));
+    const setItem = vi.spyOn(backend, 'setItem');
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.update({ backgroundId: 'plain', rotation: null });
+    expect(setItem.mock.calls.map((c) => c[0])).toEqual([KEY, DKEY]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().rotation).toBeNull();
+    expect(store.getSnapshot().backgroundId).toBe('plain');
+  });
+
+  it('(6) ignores invalid direction and rotation patches without writing', () => {
+    const { store, backend } = setup(stored());
+    const before = store.getSnapshot();
+    const setItem = vi.spyOn(backend, 'setItem');
+    const bad: unknown[] = [
+      { progressDirection: 'up' },
+      { rotation: { ...ROT, intervalMinutes: 10 } },
+      { rotation: { ...ROT, anchorAtMs: 1.5 } },
+      { rotation: { ...ROT, anchorAtMs: -1 } },
+      { rotation: { ...ROT, anchorAtMs: 2 ** 53 } },
+      { rotation: 'on' },
+    ];
+    for (const patch of bad) {
+      store.update(patch as Partial<Settings>);
+      expect(store.getSnapshot()).toBe(before);
+    }
+    expect(setItem).not.toHaveBeenCalled();
+    // positive control: a valid rotation in the same harness writes once
+    store.update({ rotation: ROT });
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().rotation).toEqual(ROT);
+  });
+
+  it('publishes a new rotation object, not the patch', () => {
+    const { store } = setup(stored());
+    store.update({ rotation: ROT });
+    expect(store.getSnapshot().rotation).not.toBe(ROT);
+  });
+
+  it('(7) repairs an unknown start id to the first photo, at boot, on update and on events', () => {
+    const gone = { ...ROT, startBackgroundId: 'gone' };
+    expect(setup(undefined, display({ rotation: gone })).store.getSnapshot().rotation).toEqual(ROT);
+    const { store, events, backend } = setup(stored());
+    store.update({ rotation: gone });
+    expect(store.getSnapshot().rotation).toEqual(ROT);
+    expect((JSON.parse(backend.data.get(DKEY) as string) as { rotation: unknown }).rotation).toEqual(ROT);
+    store.update({ rotation: null });
+    events.emit(DKEY, display({ rotation: gone }));
+    expect(store.getSnapshot().rotation).toEqual(ROT);
+  });
+
+  it('(7) with no photos, rotation becomes null', () => {
+    const { store, events } = setup(undefined, display({ rotation: ROT }), noPhotos);
+    expect(store.getSnapshot().rotation).toBeNull();
+    store.update({ rotation: ROT });
+    expect(store.getSnapshot().rotation).toBeNull();
+    events.emit(DKEY, display({ rotation: ROT }));
+    expect(store.getSnapshot().rotation).toBeNull();
+  });
+
+  it('(8) each key event changes only its own fields', () => {
+    const { store, events } = setup(
+      stored(),
+      display({ progressDirection: 'drain', rotation: ROT }),
+    );
+    const listener = vi.fn();
+    store.subscribe(listener);
+    events.emit(KEY, stored({ theme: 'light' }));
+    expect(store.getSnapshot()).toMatchObject({
+      theme: 'light',
+      progressDirection: 'drain',
+      rotation: ROT,
+    });
+    events.emit(DKEY, display({ progressDirection: 'fill' }));
+    expect(store.getSnapshot()).toMatchObject({
+      theme: 'light',
+      progressDirection: 'fill',
+      rotation: null,
+    });
+    expect(listener).toHaveBeenCalledTimes(2);
+    const same = store.getSnapshot();
+    events.emit(DKEY, display({ progressDirection: 'fill' }));
+    events.emit(KEY, stored({ theme: 'light' }));
+    expect(store.getSnapshot()).toBe(same);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats an identical rotation from an event as no change', () => {
+    const { store, events } = setup(stored(), display({ rotation: ROT }));
+    const before = store.getSnapshot();
+    events.emit(DKEY, display({ rotation: { ...ROT } }));
+    expect(store.getSnapshot()).toBe(before);
+    events.emit(DKEY, display({ rotation: { ...ROT, anchorAtMs: 6000 } }));
+    expect(store.getSnapshot()).not.toBe(before);
+    events.emit(DKEY, display({ rotation: { ...ROT, intervalMinutes: 5, anchorAtMs: 6000 } }));
+    expect(store.getSnapshot().rotation?.intervalMinutes).toBe(5);
+    events.emit(DKEY, display({ rotation: { ...ROT, intervalMinutes: 5 } }));
+    expect(store.getSnapshot().rotation?.anchorAtMs).toBe(5000);
+    events.emit(DKEY, display());
+    expect(store.getSnapshot().rotation).toBeNull();
+  });
+
+  it('(9) nothing display-related reaches chronograph.settings', () => {
+    const { store, backend } = setup(stored());
+    store.update({ progressDirection: 'drain' });
+    store.update({ rotation: ROT });
+    store.update({ theme: 'light' });
+    const raw = JSON.parse(backend.data.get(KEY) as string) as Record<string, unknown>;
+    expect(Object.keys(raw).sort()).toEqual([
+      'backgroundId',
+      'notificationsEnabled',
+      'soundId',
+      'theme',
+      'version',
+      'volume',
+    ]);
   });
 });

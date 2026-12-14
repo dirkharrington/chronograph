@@ -2,7 +2,12 @@ import { manifest } from '../assets/assets';
 import { MAX_LABEL_LENGTH, normaliseLabel } from '../domain/duration';
 import { MAX_RECENTS, recentKey, type RecentTimer } from '../domain/recents';
 import type { TimerSpec, TimerState } from '../domain/timerMachine';
-import type { Settings, ThemeSetting } from '../settings/settingsStore';
+import type {
+  BackgroundRotation,
+  DisplayPrefs,
+  StoredSettings,
+  ThemeSetting,
+} from '../settings/settingsStore';
 import type { PersistedKey } from './appStorage';
 
 /**
@@ -53,7 +58,7 @@ function isNullableLabel(value: unknown): value is string | null {
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-const SETTINGS_FALLBACK: Settings = {
+const SETTINGS_FALLBACK: StoredSettings = {
   soundId: manifest.defaults.soundId,
   volume: 70,
   backgroundId: manifest.defaults.backgroundId,
@@ -61,7 +66,7 @@ const SETTINGS_FALLBACK: Settings = {
   notificationsEnabled: false,
 };
 
-function decodeSettings(value: unknown): Settings | null {
+function decodeSettings(value: unknown): StoredSettings | null {
   const r = exactRecord(value, [
     'version',
     'soundId',
@@ -86,7 +91,7 @@ function decodeSettings(value: unknown): Settings | null {
   return { soundId, volume, backgroundId, theme: theme as ThemeSetting, notificationsEnabled };
 }
 
-export const settingsKey: PersistedKey<Settings> = {
+export const settingsKey: PersistedKey<StoredSettings> = {
   key: 'chronograph.settings',
   currentVersion: 1,
   migrations: {},
@@ -100,6 +105,61 @@ export const settingsKey: PersistedKey<Settings> = {
     notificationsEnabled: s.notificationsEnabled,
   }),
   fallback: SETTINGS_FALLBACK,
+};
+
+// ---------------------------------------------------------------------------
+// display (1.12.0, ADR 0007)
+// ---------------------------------------------------------------------------
+const DISPLAY_FALLBACK: DisplayPrefs = { progressDirection: 'fill', rotation: null };
+
+function decodeRotation(value: unknown): BackgroundRotation | null {
+  const r = exactRecord(value, ['intervalMinutes', 'anchorAtMs', 'startBackgroundId']);
+  if (r === null) return null;
+  const { intervalMinutes, anchorAtMs, startBackgroundId } = r;
+  if (
+    (intervalMinutes !== 5 && intervalMinutes !== 15 && intervalMinutes !== 60) ||
+    !intIn(anchorAtMs, 0, MAX_EPOCH_MS) ||
+    !isAssetId(startBackgroundId)
+  ) {
+    return null;
+  }
+  return {
+    intervalMinutes: intervalMinutes,
+    anchorAtMs,
+    startBackgroundId,
+  };
+}
+
+function decodeDisplay(value: unknown): DisplayPrefs | null {
+  const r = exactRecord(value, ['version', 'progressDirection', 'rotation']);
+  if (r === null) return null;
+  const { version, progressDirection, rotation } = r;
+  if (version !== 1 || (progressDirection !== 'fill' && progressDirection !== 'drain')) {
+    return null;
+  }
+  if (rotation === null) return { progressDirection, rotation: null };
+  const decoded = decodeRotation(rotation);
+  return decoded === null ? null : { progressDirection, rotation: decoded };
+}
+
+export const displayKey: PersistedKey<DisplayPrefs> = {
+  key: 'chronograph.display',
+  currentVersion: 1,
+  migrations: {},
+  decode: decodeDisplay,
+  encode: (d) => ({
+    version: 1,
+    progressDirection: d.progressDirection,
+    rotation:
+      d.rotation === null
+        ? null
+        : {
+            intervalMinutes: d.rotation.intervalMinutes,
+            anchorAtMs: d.rotation.anchorAtMs,
+            startBackgroundId: d.rotation.startBackgroundId,
+          },
+  }),
+  fallback: DISPLAY_FALLBACK,
 };
 
 // ---------------------------------------------------------------------------

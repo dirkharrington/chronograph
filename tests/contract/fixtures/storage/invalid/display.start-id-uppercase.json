@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "progressDirection": "fill",
+  "rotation": {
+    "intervalMinutes": 15,
+    "anchorAtMs": 1796904000000,
+    "startBackgroundId": "Mavora-Lake"
+  }
+}

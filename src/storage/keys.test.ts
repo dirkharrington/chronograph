@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { manifest } from '../assets/assets';
 import type { TimerState } from '../domain/timerMachine';
 import type { RecentTimer } from '../domain/recents';
-import type { Settings } from '../settings/settingsStore';
-import { activeKey, recentsKey, settingsKey } from './keys';
+import type { StoredSettings } from '../settings/settingsStore';
+import { activeKey, displayKey, recentsKey, settingsKey } from './keys';
 
 const ID1 = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
 const ID2 = '0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
@@ -55,7 +55,7 @@ describe('settingsKey', () => {
   });
 
   it('encodes with the version and round-trips', () => {
-    const value: Settings = {
+    const value: StoredSettings = {
       soundId: 'soft-bell',
       volume: 0,
       backgroundId: 'mountain-lake',
@@ -334,5 +334,72 @@ describe('activeKey', () => {
     ) as unknown;
     expect(activeKey.decode(inTimer)).toBeNull();
     expect(activeKey.decode(inState)).toBeNull();
+  });
+});
+
+describe('displayKey', () => {
+  const rot = { intervalMinutes: 15, anchorAtMs: 1000, startBackgroundId: 'mavora-lake' };
+  const payload = (over: Record<string, unknown> = {}) => ({
+    version: 1,
+    progressDirection: 'fill',
+    rotation: null,
+    ...over,
+  });
+
+  it('has the contract shape and falls back to fill with no rotation', () => {
+    expect(displayKey.key).toBe('chronograph.display');
+    expect(displayKey.currentVersion).toBe(1);
+    expect(displayKey.migrations).toEqual({});
+    expect(displayKey.fallback).toEqual({ progressDirection: 'fill', rotation: null });
+  });
+
+  it('decodes into new objects and round-trips through encode', () => {
+    const input = payload({ progressDirection: 'drain', rotation: rot });
+    const decoded = displayKey.decode(input);
+    expect(decoded).toEqual({ progressDirection: 'drain', rotation: rot });
+    expect(decoded?.rotation).not.toBe(input.rotation);
+    expect(displayKey.encode(decoded as never)).toEqual(input);
+    expect(displayKey.encode({ progressDirection: 'fill', rotation: null })).toEqual(payload());
+    expect(displayKey.decode(payload())).toEqual({ progressDirection: 'fill', rotation: null });
+  });
+
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['an array', []],
+    ['version 2', payload({ version: 2 })],
+    ['direction up', payload({ progressDirection: 'up' })],
+    ['a numeric direction', payload({ progressDirection: 1 })],
+    ['a missing rotation', { version: 1, progressDirection: 'fill' }],
+    ['an extra property', payload({ x: 1 })],
+    ['a string rotation', payload({ rotation: 'on' })],
+    ['interval 10', payload({ rotation: { ...rot, intervalMinutes: 10 } })],
+    ['a string interval', payload({ rotation: { ...rot, intervalMinutes: '15' } })],
+    ['a negative anchor', payload({ rotation: { ...rot, anchorAtMs: -1 } })],
+    ['a fractional anchor', payload({ rotation: { ...rot, anchorAtMs: 1.5 } })],
+    ['an anchor past the maximum', payload({ rotation: { ...rot, anchorAtMs: 2 ** 53 * 2000 } })],
+    ['an uppercase start id', payload({ rotation: { ...rot, startBackgroundId: 'Lake' } })],
+    ['a non-string start id', payload({ rotation: { ...rot, startBackgroundId: 5 } })],
+    ['an extra rotation property', payload({ rotation: { ...rot, x: 1 } })],
+    ['a missing rotation property', payload({ rotation: { intervalMinutes: 5, anchorAtMs: 0 } })],
+  ])('rejects %s', (_name, bad) => {
+    expect(displayKey.decode(bad)).toBeNull();
+  });
+
+  it('accepts the anchor bounds and every interval', () => {
+    for (const intervalMinutes of [5, 15, 60]) {
+      for (const anchorAtMs of [0, 8_640_000_000_000_000]) {
+        expect(
+          displayKey.decode(payload({ rotation: { ...rot, intervalMinutes, anchorAtMs } })),
+        ).not.toBeNull();
+      }
+    }
+  });
+
+  it.each(['__proto__', 'constructor'])('rejects an own "%s" property', (name) => {
+    const bad = JSON.parse(
+      `{"version":1,"progressDirection":"fill","rotation":null,"${name}":{"polluted":true}}`,
+    ) as unknown;
+    expect(displayKey.decode(bad)).toBeNull();
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
 });

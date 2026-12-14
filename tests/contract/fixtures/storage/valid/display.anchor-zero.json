@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "progressDirection": "fill",
+  "rotation": { "intervalMinutes": 60, "anchorAtMs": 0, "startBackgroundId": "milky-way" }
+}
