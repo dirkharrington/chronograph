@@ -32,13 +32,27 @@ export interface AudioService {
   startLoop(soundId: string, volume: number): Promise<void>;
   setVolume(volume: number): void; // 0..100, applies to the playing loop/preview
   stop(): void; // stops loop, preview and any pending loop
+  /**
+   * Whether a timer is set (running, paused or ringing). Only the 'while-armed' policy acts on it. Never throws,
+   * never starts an audible sound.
+   */
+  setArmed(armed: boolean): void;
 }
+
+/** The page's audio session: claim() makes it exclusive 'playback' (the iOS silent switch does not mute it), release() undoes it. */
+export interface AudioSessionPort {
+  claim(): void;
+  release(): void;
+}
+
+/** 'on-sound' claims only while a sound is wanted; 'while-armed' also while a timer is set (ADR 0010). */
+export type AudioSessionPolicy = 'on-sound' | 'while-armed';
 
 export interface AudioServiceDeps {
   createContext: () => AudioContextLike | null; // null -> 'unsupported'
   createOfflineContext: CreateOfflineContext;
-  /** Runs before every create/resume, e.g. to mark the page's audio as playback so iOS's silent switch does not mute it. */
-  prepareSession?: () => void;
+  session?: AudioSessionPort;
+  sessionPolicy?: AudioSessionPolicy; // default 'on-sound'
   fetchSound: (url: string) => Promise<ArrayBuffer>; // same-origin, served from SW precache
   manifest: AssetManifest;
   recipes: Readonly<Record<string, SynthRecipe>>;
@@ -66,6 +80,13 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
   let pending: { readonly soundId: string; readonly volume: number } | null = null;
   let loop: Playing | null = null;
   let previewing: Playing | null = null;
+  // Session bookkeeping: claim() and release() strictly alternate, starting with claim().
+  const { session } = deps;
+  const policy: AudioSessionPolicy = deps.sessionPolicy ?? 'on-sound';
+  let loopWanted = false;
+  let previewWanted = false;
+  let armed = false;
+  let held = false;
   // Bumped by every start and stop, so a request that finished decoding after a newer one is dropped.
   let loopToken = 0;
   let previewToken = 0;
@@ -78,7 +99,26 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
   function setStatus(next: AudioStatus): void {
     if (next === status) return;
     status = next;
+    if (next === 'unsupported' && held) {
+      held = false;
+      session?.release();
+    }
     listeners.forEach((l) => l());
+  }
+
+  /** Claims when a sound is wanted and the claim is not held, releases when none is. Silent once unsupported. */
+  function syncSession(): void {
+    if (session === undefined || status === 'unsupported') return;
+    const wanted = loopWanted || previewWanted || (policy === 'while-armed' && armed);
+    if (wanted === held) return;
+    held = wanted;
+    if (wanted) session.claim();
+    else session.release();
+  }
+
+  /** A silent one-frame source, which finishes an unlock on browsers that need a started source. */
+  function playSilence(context: AudioContextLike): void {
+    play(context, context.createBuffer(1, 1, context.sampleRate), 0, false);
   }
 
   function load(soundId: string, context: AudioContextLike): Promise<AudioBuffer | null> {
@@ -188,7 +228,6 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
    */
   async function unlock(): Promise<void> {
     if (status === 'unsupported') return;
-    deps.prepareSession?.();
     if (ctx === null || ctx.state === 'closed') ctx = deps.createContext();
     if (ctx === null) {
       setStatus('unsupported');
@@ -196,8 +235,7 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     }
     const context = ctx;
     if (status === 'ready' && context.state === 'running') return;
-    // A silent one-frame buffer finishes the unlock on browsers that need a started source.
-    play(context, context.createBuffer(1, 1, context.sampleRate), 0, false);
+    playSilence(context);
     let resumed: Promise<void>;
     try {
       resumed = context.resume();
@@ -227,23 +265,40 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     unlock,
     async preview(soundId, vol) {
       // unlock() starts its silent source and resume() synchronously, still inside the click that asked for the preview.
+      // The claim comes first, so the context is created and resumed under 'playback'.
+      previewWanted = true;
+      syncSession();
       await unlock();
-      if (readStatus() !== 'ready' || ctx === null) return;
+      if (readStatus() !== 'ready' || ctx === null) {
+        previewWanted = false;
+        syncSession();
+        return;
+      }
       const context = ctx;
       previewToken += 1;
       const token = previewToken;
       halt(previewing);
       previewing = null;
       const buffer = await getBuffer(soundId, context);
-      if (buffer === null || token !== previewToken) return;
+      if (token !== previewToken) return; // a newer preview or stop() owns the claim now
+      if (buffer === null) {
+        previewWanted = false;
+        syncSession();
+        return;
+      }
       const playing = play(context, buffer, volumeToGain(vol), false);
       previewing = playing;
       playing.source.onended = () => {
-        if (previewing === playing) previewing = null;
+        if (previewing !== playing) return;
+        previewing = null;
+        previewWanted = false;
+        syncSession();
       };
     },
     async startLoop(soundId, vol) {
       if (status === 'unsupported') return;
+      loopWanted = true;
+      syncSession();
       if (ctx === null || status === 'locked') {
         pending = { soundId, volume: vol };
         return;
@@ -258,7 +313,23 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
         if (playing !== null) playing.gain.gain.value = gain;
       }
     },
+    setArmed(next) {
+      if (next === armed) return;
+      armed = next;
+      if (policy !== 'while-armed') return;
+      syncSession();
+      if (!next || status === 'unsupported' || ctx === null || ctx.state === 'closed') return;
+      // Inside the Start gesture: activate the context under 'playback', as unlock() does.
+      try {
+        playSilence(ctx);
+        ctx.resume().catch(() => undefined);
+      } catch {
+        // still locked; the next gesture tries again
+      }
+    },
     stop() {
+      loopWanted = false;
+      previewWanted = false;
       loopToken += 1;
       previewToken += 1;
       pending = null;
@@ -266,6 +337,7 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
       halt(previewing);
       loop = null;
       previewing = null;
+      syncSession();
     },
   };
 }

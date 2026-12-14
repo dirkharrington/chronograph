@@ -56,6 +56,7 @@ export function createHarness(stored?: TimerState): Harness {
       return Promise.resolve();
     },
     setVolume: () => undefined,
+    setArmed: () => undefined,
     stop() {
       audioCalls.push('stop');
     },
