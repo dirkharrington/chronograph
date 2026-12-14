@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.14.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.15.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -939,6 +939,12 @@ export interface DeviceTraits {
   readonly mobile: boolean;
   /** navigator.audioSession !== undefined (Safari 16.4+). */
   readonly audioSession: boolean;
+  /**
+   * 1.15.0 (B8, design 2.3). The browser or desktop uses Alt+1-9 for itself (Chrome and Firefox tab keys on Linux and
+   * BSD, Chrome's on Android, ChromeOS shelf apps): userAgent matches /\b(?:X11|Linux|CrOS)\b/ (case-sensitive). When
+   * true, plain Alt+digit is not a shortcut (ShortcutContext.altDigits is false); Alt+Shift+digit always is.
+   */
+  readonly altDigitsTaken: boolean;
 }
 export function detectDevice(nav: {
   readonly userAgent: string;
@@ -1026,7 +1032,7 @@ export function useLayout(): Layout;
 // ---------------------------------------------------------------------------
 export interface KeyLike {
   readonly key: string;
-  readonly code: string;             // 'Digit1'..'Digit0' used for Alt shortcuts (Option on Mac changes `key`)
+  readonly code: string;             // 'Digit1'..'Digit0' used for Alt and Alt+Shift shortcuts (layout and Option change `key`)
   readonly altKey: boolean;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
@@ -1039,22 +1045,37 @@ export interface ShortcutContext {
   readonly target: 'command-bar' | 'text-input' | 'interactive' | 'other';
   readonly modalOpen: boolean;       // settings dialog or time's-up alert
   readonly status: TimerState['status'];
+  /**
+   * 1.15.0 (B8). Whether plain Alt+digit restarts cards. useGlobalShortcuts passes !services.device.altDigitsTaken.
+   * Alt+Shift+digit restarts cards whatever this is.
+   */
+  readonly altDigits: boolean;
 }
 
 export type ShortcutAction =
   | { readonly type: 'focusBar'; readonly insert: string | null } // printable char typed outside the bar, or '/'
   | { readonly type: 'togglePause' }
   | { readonly type: 'stop' }
-  | { readonly type: 'restartRecent'; readonly index: number };   // 0..9; Alt+0 -> 9
+  | { readonly type: 'restartRecent'; readonly index: number };   // 0..9 = useRecents().items index; digit 0 -> 9
 
 /**
  * Returns null when the key must keep its default behaviour. Full table in the design doc (2.3).
+ * - Returns null whenever isComposing (checked first) or modalOpen: the native <dialog> handles Esc (settings close,
+ *   alert Stop).
  * - Returns null for Enter and Esc when target is 'command-bar': CommandBar handles them itself (start; clear + blur).
- * - Returns null whenever modalOpen: the native <dialog> handles Esc (settings close, alert Stop).
  * - Esc with target 'text-input', 'interactive' or 'other', no modal, status running|paused -> { type: 'stop' }.
- * - Returns null on key repeat for Space and Alt+digit, and whenever isComposing.
+ * - 1.15.0 (B8). restartRecent, for any target and status, exactly when altKey, !ctrlKey, !metaKey, !repeat, code is
+ *   'Digit0'..'Digit9' (never a Numpad code; `key` is not read), and either shiftKey or ctx.altDigits.
+ *   index = (digit + 9) % 10. Any other key with altKey -> null (so with altDigits false, plain Alt+digit is not
+ *   prevented and the browser or desktop keeps it).
+ * - Returns null on key repeat for Space and the Alt rows.
  */
 export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutAction | null;
+/**
+ * 1.15.0 (B8). The aria-keyshortcuts value of the Restart button of card `index` (0..9), N = (index + 1) % 10:
+ * `Alt+Shift+N Alt+N` when altDigits, else `Alt+Shift+N`. null when index is not an integer in 0..9. Pure.
+ */
+export function restartKeyShortcuts(index: number, altDigits: boolean): string | null;
 export function useGlobalShortcuts(): void;
 
 // ---------------------------------------------------------------------------
@@ -1180,4 +1201,5 @@ Playwright selects by role and accessible name first. Where that's ambiguous, th
 | `framed-notice` | the `<main>` shown instead of the app inside a frame (1.9.0) |
 | `sound-check-notice` | the dismissible sound check notice inside CountdownBlock (1.14.0, B24); each `li` carries `data-check` = its `SoundCheckId` (inert, never read by app code) |
 | `settings-sound-check` | the "Sound check" block in Settings > Alarm sound (1.14.0, B24); each `li` carries `data-check` |
+| `keyboard-shortcuts` | the "Keyboard shortcuts" `details` in Settings (1.15.0, B8; rows and text in design 2.3) |
 | `background-photo` | the photo element of the current (incoming) Background layer; since 1.12.0 (B18) it carries `data-background-id` = the manifest id it shows, so e2e can follow rotation without parsing hashed URLs. The attribute is inert; never read by app code |
