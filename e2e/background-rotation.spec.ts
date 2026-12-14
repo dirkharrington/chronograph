@@ -8,7 +8,6 @@ const manifest = JSON.parse(
 const IDS = manifest.backgrounds.map((b) => b.id);
 const MIN = 60_000;
 const photo = (page: Page) => page.getByTestId('background-photo');
-const shownId = (page: Page) => photo(page).getAttribute('data-background-id');
 
 async function openSettings(page: Page) {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -77,7 +76,7 @@ test.describe('rotating backgrounds (B18)', () => {
     await openApp(page);
     await chooseRotate(page);
     const rotation = JSON.parse(
-      (await page.evaluate("localStorage.getItem('chronograph.display')")) as string,
+      await page.evaluate<string>("localStorage.getItem('chronograph.display')"),
     ) as { rotation: { intervalMinutes: number; anchorAtMs: number; startBackgroundId: string } };
     await page.clock.fastForward(2 * 60 * MIN);
     const now = await page.evaluate<number>('Date.now()');
