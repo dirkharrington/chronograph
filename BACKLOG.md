@@ -25,7 +25,7 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B6, B8, B10, B12           | Accepted, not started                                                        |
 | B9                         | Accepted, not started                                                        |
 | B24                        | Accepted, not started (requested 2026-12-14 after the iOS silent-switch bug) |
-| B25                        | Proposed, not accepted (2026-12-14)                                          |
+| B25                        | Accepted, not started (2026-12-14)                                           |
 | B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal          |
 | B16                        | Accepted, not started; reopens the "several timers at once" non-goal         |
 | B2, B3, B11, B14, B15, B17 | Discarded (2026-12-13)                                                       |
@@ -238,13 +238,13 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 - **Risk:**
   - The alarm starts without a fresh gesture, so check that iOS lets the session change then and still plays through the silent switch.
   - Testing needs a real iPhone, as with PR #36.
-- **Decision needed:** accept, discard, or keep as is.
+- **Accepted** by the user, 2026-12-14.
 
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
 - **Done since:** B18, B20, B5, B4, B7.
-- **Next:** B24, B8, B10, B12, and B9.
+- **Next:** B24 and B25 (both touch the audio path), then B8, B10, B12, and B9.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
