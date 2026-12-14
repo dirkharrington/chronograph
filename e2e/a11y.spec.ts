@@ -87,6 +87,27 @@ test.describe('axe in each state', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('running with Drain down, light and dark, and the Progress bar group in an open-Settings scan', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const group = page.getByRole('group', { name: 'Progress bar' });
+    await group.getByRole('radio', { name: 'Drain down' }).check();
+    await expect(group).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.keyboard.press('Escape');
+    await startTimer(page, 'tea 4m');
+    await expect(page.getByRole('progressbar', { name: 'Remaining' })).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('radio', { name: 'Dark' }).check();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('progressbar', { name: 'Remaining' })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
   test('recents (grid on desktop, open sheet on the phone)', async ({ page }) => {
     await openApp(page);
     await startTimer(page, 'tea 4m');

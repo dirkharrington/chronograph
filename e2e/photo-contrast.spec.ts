@@ -163,4 +163,27 @@ test.describe('text on photo backgrounds', () => {
     const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
     expect(results.violations).toEqual([]);
   });
+
+  test('has no axe violations on a photo with a running timer and Drain down', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+        'chronograph.display': { version: 1, progressDirection: 'drain', rotation: null },
+      },
+    });
+    await expect(page.getByTestId('background-photo')).toBeVisible();
+    await startTimer(page, 'tea 4m');
+    await expect(page.getByRole('progressbar', { name: 'Remaining' })).toBeVisible();
+    await page.clock.resume();
+    const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+    expect(results.violations).toEqual([]);
+  });
 });
