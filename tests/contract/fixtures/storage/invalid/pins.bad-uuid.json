@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "not-a-uuid",
+      "label": "tea",
+      "durationSeconds": 240
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import { manifest } from '../assets/assets';
 import type { TimerState } from '../domain/timerMachine';
 import type { RecentTimer } from '../domain/recents';
 import type { StoredSettings } from '../settings/settingsStore';
-import { activeKey, displayKey, recentsKey, settingsKey } from './keys';
+import { activeKey, displayKey, pinsKey, recentsKey, settingsKey } from './keys';
 
 const ID1 = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
 const ID2 = '0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
@@ -401,5 +401,76 @@ describe('displayKey', () => {
     ) as unknown;
     expect(displayKey.decode(bad)).toBeNull();
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+});
+
+describe('pinsKey (1.13.0)', () => {
+  const pin = (over: Record<string, unknown> = {}) => ({
+    id: ID1,
+    label: 'tea',
+    durationSeconds: 240,
+    ...over,
+  });
+  const payload = (items: unknown[]) => ({ version: 1, items });
+
+  it('has the contract shape and an empty fallback', () => {
+    expect(pinsKey.key).toBe('chronograph.pins');
+    expect(pinsKey.currentVersion).toBe(1);
+    expect(pinsKey.migrations).toEqual({});
+    expect(pinsKey.fallback).toEqual([]);
+  });
+
+  it('round-trips new objects, keeping the stored order', () => {
+    const raw = payload([pin({ id: ID2, label: null }), pin()]);
+    const list = pinsKey.decode(raw) ?? [];
+    expect(list.map((i) => i.id)).toEqual([ID2, ID1]);
+    expect(list[0]).not.toBe(raw.items[0]);
+    expect(pinsKey.encode(list)).toEqual(raw);
+    expect(pinsKey.decode(pinsKey.encode([]))).toEqual([]);
+  });
+
+  it('accepts 10 items and rejects 11', () => {
+    const items = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        pin({ id: `0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c${String(10 + i)}`, durationSeconds: 60 + i }),
+      );
+    expect(pinsKey.decode(payload(items(10)))).toHaveLength(10);
+    expect(pinsKey.decode(payload(items(11)))).toBeNull();
+  });
+
+  it.each([
+    ['a non-object', 'x'],
+    ['version 2', { version: 2, items: [] }],
+    ['an extra property', { version: 1, items: [], x: 1 }],
+    ['items not an array', { version: 1, items: {} }],
+    ['a non-object item', payload(['x'])],
+    ['lastUsedAtMs on an item', payload([pin({ lastUsedAtMs: 1 })])],
+    ['a bad uuid', payload([pin({ id: 'nope' })])],
+    ['a numeric id', payload([pin({ id: 5 })])],
+    ['an empty label', payload([pin({ label: '' })])],
+    ['a bidi label', payload([pin({ label: 'te\u202Ea' })])],
+    ['duration 0', payload([pin({ durationSeconds: 0 })])],
+    ['duration 86401', payload([pin({ durationSeconds: 86_401 })])],
+  ])('rejects %s', (_name, raw) => {
+    expect(pinsKey.decode(raw)).toBeNull();
+  });
+
+  it('drops a later duplicate id or merge key, keeping the first, with no order rule', () => {
+    const list = pinsKey.decode(
+      payload([
+        pin({ label: 'Tea' }),
+        pin({ label: 'eggs' }),
+        pin({ id: ID2, label: 'tea' }),
+        pin({ id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e', label: null }),
+      ]),
+    );
+    expect(list?.map((i) => i.label)).toEqual(['Tea', null]);
+  });
+
+  it.each(['__proto__', 'constructor'])('rejects an own "%s" property on an item', (name) => {
+    const raw = JSON.parse(
+      `{"version":1,"items":[{"id":"${ID1}","label":"tea","durationSeconds":240,"${name}":{}}]}`,
+    ) as unknown;
+    expect(pinsKey.decode(raw)).toBeNull();
   });
 });

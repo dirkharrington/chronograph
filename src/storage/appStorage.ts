@@ -7,9 +7,13 @@ export type StorageStatus = 'ok' | 'unavailable';
  * parameter to PersistedKey<unknown>.
  */
 export interface PersistedKey<T> {
-  /** 1.12.0: 'chronograph.display' added (ADR 0007). */
+  /** 1.12.0: 'chronograph.display' added (ADR 0007). 1.13.0: 'chronograph.pins' (B4, ADR 0009). */
   readonly key:
-    'chronograph.settings' | 'chronograph.display' | 'chronograph.recents' | 'chronograph.active';
+    | 'chronograph.settings'
+    | 'chronograph.display'
+    | 'chronograph.recents'
+    | 'chronograph.pins'
+    | 'chronograph.active';
   readonly currentVersion: number;
   /** vN -> vN+1, keyed by N. Empty for v1. */
   readonly migrations: Readonly<Record<number, (old: unknown) => unknown>>;
@@ -45,6 +49,7 @@ const KEY_NAMES: ReadonlySet<string> = new Set([
   'chronograph.settings',
   'chronograph.display',
   'chronograph.recents',
+  'chronograph.pins',
   'chronograph.active',
 ]);
 

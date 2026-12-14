@@ -1,6 +1,12 @@
 import { manifest } from '../assets/assets';
 import { MAX_LABEL_LENGTH, normaliseLabel } from '../domain/duration';
-import { MAX_RECENTS, recentKey, type RecentTimer } from '../domain/recents';
+import {
+  MAX_PINNED,
+  MAX_RECENTS,
+  recentKey,
+  type RecentTimer,
+  type SavedTimer,
+} from '../domain/recents';
 import type { TimerSpec, TimerState } from '../domain/timerMachine';
 import type {
   BackgroundRotation,
@@ -219,6 +225,61 @@ export const recentsKey: PersistedKey<readonly RecentTimer[]> = {
       label: i.label,
       durationSeconds: i.durationSeconds,
       lastUsedAtMs: i.lastUsedAtMs,
+    })),
+  }),
+  fallback: Object.freeze([]),
+};
+
+// ---------------------------------------------------------------------------
+// pins (1.13.0, B4, ADR 0009)
+// ---------------------------------------------------------------------------
+function decodeSavedItem(value: unknown): SavedTimer | null {
+  const r = exactRecord(value, ['id', 'label', 'durationSeconds']);
+  if (r === null) return null;
+  const { id, label, durationSeconds } = r;
+  if (
+    typeof id !== 'string' ||
+    !UUID.test(id) ||
+    !isNullableLabel(label) ||
+    !intIn(durationSeconds, 1, 86_400)
+  ) {
+    return null;
+  }
+  return { id, label, durationSeconds };
+}
+
+/** Schema-level checks, then drop any item whose id or merge key was seen earlier (the first survives). No order rule. */
+function decodePins(value: unknown): readonly SavedTimer[] | null {
+  const r = exactRecord(value, ['version', 'items']);
+  if (r === null || r['version'] !== 1) return null;
+  const raw = r['items'];
+  if (!Array.isArray(raw) || raw.length > MAX_PINNED) return null;
+  const items: SavedTimer[] = [];
+  const ids = new Set<string>();
+  const merged = new Set<string>();
+  for (const entry of raw as unknown[]) {
+    const item = decodeSavedItem(entry);
+    if (item === null) return null;
+    const key = recentKey(item);
+    if (ids.has(item.id) || merged.has(key)) continue;
+    ids.add(item.id);
+    merged.add(key);
+    items.push(item);
+  }
+  return items;
+}
+
+export const pinsKey: PersistedKey<readonly SavedTimer[]> = {
+  key: 'chronograph.pins',
+  currentVersion: 1,
+  migrations: {},
+  decode: decodePins,
+  encode: (items) => ({
+    version: 1,
+    items: items.map((i) => ({
+      id: i.id,
+      label: i.label,
+      durationSeconds: i.durationSeconds,
     })),
   }),
   fallback: Object.freeze([]),
