@@ -1,4 +1,6 @@
-import { expect, isPhone, openApp, showRecents, startTimer, test } from './fixtures';
+import { expect, isPhone, openApp, showRecents, startTimer, test, WINDOWS_UA } from './fixtures';
+
+test.use({ userAgent: WINDOWS_UA }); // the Alt tests need a user agent with a free Alt+digit
 
 const WORDS = [
   'alpha',
@@ -36,12 +38,8 @@ test.describe('recents', () => {
 
     const cards = page.getByTestId('recent-card');
     await expect(cards).toHaveCount(10);
-    await expect(
-      cards.first().getByRole('button', { name: /^Restart kilo 1 min$/ }),
-    ).toBeVisible();
-    await expect(
-      cards.last().getByRole('button', { name: /^Restart bravo 1 min$/ }),
-    ).toBeVisible();
+    await expect(cards.first().getByRole('button', { name: /^Restart kilo 1 min$/ })).toBeVisible();
+    await expect(cards.last().getByRole('button', { name: /^Restart bravo 1 min$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Restart alpha/ })).toHaveCount(0); // the 11th fell off
 
     // Restart the oldest card: it runs again and becomes the first card.
