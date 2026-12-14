@@ -1,5 +1,12 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { activeKey, displayKey, pinsKey, recentsKey, settingsKey } from '../../storage/keys';
+import {
+  activeKey,
+  displayKey,
+  pinsKey,
+  presetsKey,
+  recentsKey,
+  settingsKey,
+} from '../../storage/keys';
 import type { AppStorage } from '../../storage/appStorage';
 import styles from './ErrorBoundary.module.css';
 
@@ -37,6 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
     storage.forceRemove(displayKey);
     storage.forceRemove(recentsKey);
     storage.forceRemove(pinsKey);
+    storage.forceRemove(presetsKey);
     storage.forceRemove(activeKey);
     reload();
   };

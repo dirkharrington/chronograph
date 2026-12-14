@@ -1,5 +1,6 @@
 import { manifest } from '../assets/assets';
 import { MAX_LABEL_LENGTH, normaliseLabel } from '../domain/duration';
+import { DEFAULT_PRESETS, MAX_PRESETS } from '../domain/presets';
 import {
   MAX_PINNED,
   MAX_RECENTS,
@@ -249,11 +250,11 @@ function decodeSavedItem(value: unknown): SavedTimer | null {
 }
 
 /** Schema-level checks, then drop any item whose id or merge key was seen earlier (the first survives). No order rule. */
-function decodePins(value: unknown): readonly SavedTimer[] | null {
+function decodeSavedList(value: unknown, max: number): readonly SavedTimer[] | null {
   const r = exactRecord(value, ['version', 'items']);
   if (r === null || r['version'] !== 1) return null;
   const raw = r['items'];
-  if (!Array.isArray(raw) || raw.length > MAX_PINNED) return null;
+  if (!Array.isArray(raw) || raw.length > max) return null;
   const items: SavedTimer[] = [];
   const ids = new Set<string>();
   const merged = new Set<string>();
@@ -269,20 +270,37 @@ function decodePins(value: unknown): readonly SavedTimer[] | null {
   return items;
 }
 
-export const pinsKey: PersistedKey<readonly SavedTimer[]> = {
-  key: 'chronograph.pins',
-  currentVersion: 1,
-  migrations: {},
-  decode: decodePins,
-  encode: (items) => ({
+const decodePins = (value: unknown): readonly SavedTimer[] | null =>
+  decodeSavedList(value, MAX_PINNED);
+
+function encodeSaved(items: readonly SavedTimer[]): unknown {
+  return {
     version: 1,
     items: items.map((i) => ({
       id: i.id,
       label: i.label,
       durationSeconds: i.durationSeconds,
     })),
-  }),
+  };
+}
+
+export const pinsKey: PersistedKey<readonly SavedTimer[]> = {
+  key: 'chronograph.pins',
+  currentVersion: 1,
+  migrations: {},
+  decode: decodePins,
+  encode: encodeSaved,
   fallback: Object.freeze([]),
+};
+
+// presets (1.13.0, B7, ADR 0009): as pins, at most MAX_PRESETS, may be empty; absent or invalid = built-ins
+export const presetsKey: PersistedKey<readonly SavedTimer[]> = {
+  key: 'chronograph.presets',
+  currentVersion: 1,
+  migrations: {},
+  decode: (value) => decodeSavedList(value, MAX_PRESETS),
+  encode: encodeSaved,
+  fallback: DEFAULT_PRESETS,
 };
 
 // ---------------------------------------------------------------------------

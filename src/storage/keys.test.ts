@@ -3,7 +3,8 @@ import { manifest } from '../assets/assets';
 import type { TimerState } from '../domain/timerMachine';
 import type { RecentTimer } from '../domain/recents';
 import type { StoredSettings } from '../settings/settingsStore';
-import { activeKey, displayKey, pinsKey, recentsKey, settingsKey } from './keys';
+import { DEFAULT_PRESETS } from '../domain/presets';
+import { activeKey, displayKey, pinsKey, presetsKey, recentsKey, settingsKey } from './keys';
 
 const ID1 = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
 const ID2 = '0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
@@ -472,5 +473,48 @@ describe('pinsKey (1.13.0)', () => {
       `{"version":1,"items":[{"id":"${ID1}","label":"tea","durationSeconds":240,"${name}":{}}]}`,
     ) as unknown;
     expect(pinsKey.decode(raw)).toBeNull();
+  });
+});
+
+describe('presetsKey (1.13.0)', () => {
+  const item = (over: Record<string, unknown> = {}) => ({
+    id: ID1,
+    label: 'tea',
+    durationSeconds: 240,
+    ...over,
+  });
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      item({ id: `0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c${String(10 + i)}`, durationSeconds: 60 + i }),
+    );
+
+  it('has the contract shape and falls back to the built-ins', () => {
+    expect(presetsKey.key).toBe('chronograph.presets');
+    expect(presetsKey.currentVersion).toBe(1);
+    expect(presetsKey.migrations).toEqual({});
+    expect(presetsKey.fallback).toBe(DEFAULT_PRESETS);
+  });
+
+  it('round-trips, allows empty, accepts 8 and rejects 9', () => {
+    const raw = { version: 1, items: [item({ id: ID2, label: null }), item()] };
+    const list = presetsKey.decode(raw) ?? [];
+    expect(presetsKey.encode(list)).toEqual(raw);
+    expect(presetsKey.decode({ version: 1, items: [] })).toEqual([]);
+    expect(presetsKey.decode({ version: 1, items: many(8) })).toHaveLength(8);
+    expect(presetsKey.decode({ version: 1, items: many(9) })).toBeNull();
+  });
+
+  it('rejects a bad item and drops a duplicate merge key', () => {
+    expect(presetsKey.decode({ version: 1, items: [item({ id: 'nope' })] })).toBeNull();
+    const list = presetsKey.decode({
+      version: 1,
+      items: [item({ label: 'Tea' }), item({ id: ID2, label: 'tea' })],
+    });
+    expect(list?.map((i) => i.label)).toEqual(['Tea']);
+  });
+
+  it('the built-ins are 1, 3, 5, 10 and 25 min with valid ids', () => {
+    expect(DEFAULT_PRESETS.map((p) => p.durationSeconds)).toEqual([60, 180, 300, 600, 1500]);
+    expect(presetsKey.decode(presetsKey.encode(DEFAULT_PRESETS))).toEqual(DEFAULT_PRESETS);
   });
 });
