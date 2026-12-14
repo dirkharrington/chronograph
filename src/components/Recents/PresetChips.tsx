@@ -1,14 +1,7 @@
-import { formatDuration, toDisplayLabel } from '../../domain/duration';
+import { presetChipText } from '../../domain/presets';
 import { usePresets } from '../../presets/usePresets';
 import { useTimerActions } from '../../timer/useTimer';
 import styles from './Recents.module.css';
-
-/** "tea · 4 min" or "4 min": the visible text is the whole accessible name. */
-function chipText(label: string | null, durationSeconds: number): string {
-  const shown = toDisplayLabel(label);
-  const time = formatDuration(durationSeconds);
-  return shown === null ? time : `${shown} · ${time}`;
-}
 
 /**
  * Always above the recents when there are any presets (the user's, or the built-in five until they edit them).
@@ -22,7 +15,7 @@ export function PresetChips({ onStarted }: { onStarted: () => void }) {
   return (
     <ul className={styles.chips} aria-label="Presets">
       {items.map((preset) => {
-        const text = chipText(preset.label, preset.durationSeconds);
+        const text = presetChipText(preset);
         return (
           <li key={preset.id} className={styles.chipItem}>
             <button

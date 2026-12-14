@@ -350,6 +350,85 @@
   min-height: var(--target-min);
 }
 
+.presetList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.presetRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.presetText {
+  flex: 1 1 var(--card-min);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.presetForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.presetLabel {
+  font-size: var(--font-size-md);
+}
+
+.presetAdd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.presetInput {
+  flex: 1 1 var(--card-min);
+  min-width: 0;
+  min-height: var(--target-min);
+  box-sizing: border-box;
+  padding: 0 var(--space-3);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.presetInput:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+.presetInput[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.presetInput[aria-disabled='true'],
+.button[aria-disabled='true'] {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.invalid {
+  color: var(--color-danger);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .button,
   .previewButton,

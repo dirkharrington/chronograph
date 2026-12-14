@@ -1,5 +1,5 @@
 import type { IdFactory } from '../platform/types';
-import { formatDuration } from './duration';
+import { formatDuration, toDisplayLabel } from './duration';
 import { recentKey, type SavedTimer } from './recents';
 import type { TimerSpec } from './timerMachine';
 
@@ -60,4 +60,18 @@ export function removePreset(list: readonly SavedTimer[], id: string): readonly 
 export function presetText(spec: TimerSpec): string {
   const time = formatDuration(spec.durationSeconds);
   return spec.label === null ? time : `${spec.label} ${time}`;
+}
+
+/** "tea · 4 min" or "4 min": a chip's visible text, so it is also its accessible name. Display-safe. */
+export function presetChipText(spec: TimerSpec): string {
+  const shown = toDisplayLabel(spec.label);
+  const time = formatDuration(spec.durationSeconds);
+  return shown === null ? time : `${shown} \u00B7 ${time}`;
+}
+
+/** "tea, 4 min" or "4 min": for button names such as "Edit tea, 4 min". */
+export function presetSpokenName(spec: TimerSpec): string {
+  const shown = toDisplayLabel(spec.label);
+  const time = formatDuration(spec.durationSeconds);
+  return shown === null ? time : `${shown}, ${time}`;
 }
