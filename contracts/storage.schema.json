@@ -3,7 +3,7 @@
   "$id": "https://chronograph.local/contracts/storage.schema.json",
   "title": "Chronograph localStorage",
   "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions (checked against the stored value at each write; only the user's explicit 'Reset saved data' removes them), and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
-  "x-contract-version": "1.12.0",
+  "x-contract-version": "1.13.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -17,6 +17,14 @@
     },
     "chronograph.recents": {
       "$ref": "#/$defs/RecentsV1",
+      "x-data-class": "public"
+    },
+    "chronograph.pins": {
+      "$ref": "#/$defs/PinsV1",
+      "x-data-class": "public"
+    },
+    "chronograph.presets": {
+      "$ref": "#/$defs/PresetsV1",
       "x-data-class": "public"
     },
     "chronograph.active": {
@@ -199,7 +207,7 @@
     },
     "RecentsV1": {
       "title": "chronograph.recents v1",
-      "description": "Newest first: lastUsedAtMs non-increasing (equal neighbours allowed). No two items share an id or the merge key (label lower-cased with toLocaleLowerCase('und'), or '' for null, plus durationSeconds). At most 10 items. Guard-only rules (JSON Schema cannot express them), applied in this order: an unsorted list makes the whole key fall back to []; then, walking from index 0, any item whose id or merge key appeared in an earlier item is dropped (the newest survives; on a timestamp tie the lower index wins).",
+      "description": "Newest first: lastUsedAtMs non-increasing (equal neighbours allowed). No two items share an id or the merge key (label lower-cased with toLocaleLowerCase('und'), or '' for null, plus durationSeconds). At most 10 items. Guard-only rules (JSON Schema cannot express them), applied in this order: an unsorted list makes the whole key fall back to []; then, walking from index 0, any item whose id or merge key appeared in an earlier item is dropped (the newest survives; on a timestamp tie the lower index wins). Unchanged in 1.13.0 (still v1, no migration): pinned timers move out of this key into chronograph.pins (ADR 0009), so it holds unpinned timers only, up to 10, even when fewer are shown.",
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "items"],
@@ -228,6 +236,78 @@
               "durationSeconds": 90,
               "lastUsedAtMs": 1796900000000
             }
+          ]
+        }
+      ]
+    },
+    "SavedTimerV1": {
+      "description": "A timer the user chose to keep (1.13.0, B4). Same item rules as RecentTimerV1 without lastUsedAtMs. Shared item shape for later saved lists (for example B7 presets in their own key, ADR 0009).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "durationSeconds"],
+      "properties": {
+        "id": {
+          "description": "The id the timer had in chronograph.recents when it was pinned; kept when it is unpinned.",
+          "type": "string",
+          "format": "uuid",
+          "x-data-class": "public"
+        },
+        "label": {
+          "oneOf": [{ "$ref": "#/$defs/Label" }, { "type": "null" }],
+          "x-data-class": "public"
+        },
+        "durationSeconds": {
+          "$ref": "#/$defs/DurationSeconds",
+          "x-data-class": "public"
+        }
+      }
+    },
+    "PinsV1": {
+      "title": "chronograph.pins v1",
+      "description": "Pinned timers (1.13.0, B4, ADR 0009), in display order: the oldest pin first, a new pin appended. Kept apart from chronograph.recents so that app versions before 1.13.0 (whose recents guard rejects any unknown property and whose 10-item cap knows nothing of pins) never see pins and can't drop them. A pinned timer is never also in chronograph.recents as written by 1.13.0 or later; a recents entry with the same id or merge key (written by an older tab) is hidden on display and removed at the next recents write. Absent or invalid: []. At most 10 items: pinned timers count toward the 10 cards shown. Guard-only rule (JSON Schema cannot express it): walking from index 0, any item whose id or merge key (label lower-cased with toLocaleLowerCase('und'), or '' for null, plus durationSeconds) appeared in an earlier item is dropped. No order rule.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "items"],
+      "properties": {
+        "version": { "const": 1, "x-data-class": "public" },
+        "items": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/SavedTimerV1" },
+          "x-data-class": "public"
+        }
+      },
+      "examples": [
+        {
+          "version": 1,
+          "items": [
+            { "id": "6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f", "label": "tea", "durationSeconds": 240 },
+            { "id": "0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d", "label": null, "durationSeconds": 90 }
+          ]
+        }
+      ]
+    },
+    "PresetsV1": {
+      "title": "chronograph.presets v1",
+      "description": "The user's preset chips (1.13.0, B7, ADR 0009), in display order. Absent or invalid: the built-in presets (label null; 1, 3, 5, 10 and 25 min). Written only when the user adds, edits or removes a preset; 'Restore default presets' removes the key. An empty list means the user removed every preset. Its own key, so app versions before 1.13.0 never see it (they show the built-in chips) and can't overwrite it. Guard-only rule as PinsV1: any item whose id or merge key appeared in an earlier item is dropped (the first survives).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "items"],
+      "properties": {
+        "version": { "const": 1, "x-data-class": "public" },
+        "items": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/SavedTimerV1" },
+          "x-data-class": "public"
+        }
+      },
+      "examples": [
+        {
+          "version": 1,
+          "items": [
+            { "id": "00000000-0000-4000-8000-000000000003", "label": null, "durationSeconds": 300 },
+            { "id": "6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f", "label": "tea", "durationSeconds": 240 }
           ]
         }
       ]

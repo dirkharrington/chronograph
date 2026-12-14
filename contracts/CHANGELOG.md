@@ -1,5 +1,37 @@
 # Contract changelog
 
+## 1.13.0 (2026-12-13)
+Backlog B4, "Pin recent timers so they never drop off", and B7, "Editable preset chips" (ADR 0009; design 2.1, 2.2,
+3.4, 3.4a, 3.11, 5, T2, T11). Minor. B4 adds one persisted key, one constant, four types and five pure functions,
+along with two store methods and one hook method. B7 is listed below. `chronograph.settings`, `.display`, `.recents` and `.active` are unchanged (all still v1, no migration), so
+older app versions in other tabs read every existing key exactly as before. `assets.schema.json`: version only.
+- New persisted key `chronograph.pins` v1 (`PinsV1`, `SavedTimerV1` in `storage.schema.json`):
+  `{ version: 1, items: [{ id, label, durationSeconds }] }`, at most 10, in display order. Pinning moves a timer out of
+  `chronograph.recents` into this key, so older versions never see a pin and their 10-item cap can't drop one. It is a
+  new key, not a `pinned` field or a recents v2: the shipped recents guard rejects unknown properties (the old tab would
+  then overwrite the list), and a v2 would leave old tabs with an empty list (ADR 0009).
+- `PersistedKey['key']` gains `'chronograph.pins'`; new `pinsKey: PersistedKey<readonly SavedTimer[]>`. ErrorBoundary
+  "Reset saved data" force-removes five keys.
+- `src/domain/recents.ts`: `MAX_PINNED`, `SavedTimer`, `RecentCard`, `RecentsLists`, `visibleCards`, `recordStart`,
+  `pinTimer`, `unpinTimer`, `deleteTimer`. `addRecent` and `removeRecent` are unchanged.
+- `RecentsStore` gains `pin` and `unpin`. `add` and `remove` follow the new pure rules. `getSnapshot` and
+  `useRecents().items` return `RecentCard` (`{ id, label, durationSeconds, pinned }`) instead of `RecentTimer`. This
+  narrows one in-app type: no app code reads `lastUsedAtMs` from them, and no persisted shape changes.
+  `useRecents()` gains `togglePin`.
+- DOM hook: `recent-card` carries `data-pinned`.
+- **B7, "Editable preset chips"** (design 2.1, 3.4a), in the same version. Its storage change is shared with B4 (one
+  `SavedTimerV1` item, sibling keys, one bump):
+  - New persisted key `chronograph.presets` v1 (`PresetsV1`): `{ version: 1, items: SavedTimerV1[] }`, 0 to 8 items.
+    Absent or invalid, it reads as the built-in 1, 3, 5, 10 and 25 min. Older versions never see it and keep showing
+    the built-in chips.
+  - `PersistedKey['key']` gains `'chronograph.presets'`; new `presetsKey`. "Reset saved data" force-removes six keys
+    when both are agreed.
+  - New pure module `src/domain/presets.ts` (`MAX_PRESETS`, `DEFAULT_PRESETS`, `PresetError`, `addPreset`,
+    `editPreset`, `removePreset`, `presetText`), new `PresetsStore`/`createPresetsStore`/`usePresets`, and
+    `AppServices.presets`.
+- B4 and B7 can each be agreed or dropped. A dropped feature's key, types and functions are removed from this version
+  before its storage task (B4b or B7a, design 11) lands; the other key is unaffected.
+
 ## 1.12.0 (2026-12-13)
 Backlog B20, "Progress bar counts up or down", and B18, "Rotate backgrounds automatically" (ADR 0007, ADR 0008; design
 2.1, 3.5, 3.11, 5, 7, T2). Minor and non-breaking. Types, constants, one pure module and one persisted key are added.
