@@ -1,5 +1,26 @@
 # Contract changelog
 
+## 1.14.0 (2026-12-14)
+Backlog B25, "Claim iOS media playback only while a sound plays", and B24, "Warn when something could stop the alarm
+sound" (ADR 0010; design 2, 2.1, 3.6, 3.13, 8 T11, T17, T18). Minor. No persisted shape changes, and both schemas
+change their version only: no new key, because a dismissed notice lasts for the page load only (Q31). Existing
+`AudioService` callers are unchanged. Implementers (fakes) add one method and `AppServices` gains one field, as
+`presets` did in 1.13.0.
+- **B25.** New `AudioSessionPort` (`claim`, `release`) and `AudioSessionPolicy` (`'on-sound' | 'while-armed'`), with the
+  claim rules on `AudioSessionPolicy`. `createAudioService` deps gain `session?` and `sessionPolicy?` (default
+  `'on-sound'`). Together they replace `prepareSession`, which PR #36 added to the deps without a contract entry; it
+  is removed. `AudioService.setArmed(armed)`. New export `AUDIO_SESSION_POLICY` in `createBrowserServices.ts`, with how
+  the root feeds `setArmed` from the timer. `createBrowserServices` takes an optional second argument,
+  `{ sessionPolicy }`, for tests; `main.tsx` keeps calling it with `window` only. `unlock()`, `preview()` and `startLoop()` keep their signatures and
+  documented behaviour; only the session calls around them move.
+- **B24.** New pure modules: `src/platform/device.ts` (`DeviceTraits`, `detectDevice`) and `src/audio/soundCheck.ts`
+  (`SoundCheckId`, `SoundCheckKind`, `SoundCheckItem`, `SoundCheckInput`, `soundCheck`, `SOUND_CHECK_DELAY_MS`).
+  `AppServices.device`.
+- DOM hooks: `sound-check-notice` and `settings-sound-check`, whose items carry `data-check`.
+- If the user drops B24, its modules, `AppServices.device` and the two hooks are removed from this version before
+  B24a lands. B25 is unaffected. If the user drops B25, the session types, `setArmed` and `AUDIO_SESSION_POLICY` are
+  removed instead, and `prepareSession` stays as it is, uncontracted.
+
 ## 1.13.0 (2026-12-13)
 Backlog B4, "Pin recent timers so they never drop off", and B7, "Editable preset chips" (ADR 0009; design 2.1, 2.2,
 3.4, 3.4a, 3.11, 5, T2, T11). Minor. B4 adds one persisted key, one constant, four types and five pure functions,
