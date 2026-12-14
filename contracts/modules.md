@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.13.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.14.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -802,7 +802,41 @@ export interface AudioService {
   startLoop(soundId: string, volume: number): Promise<void>;
   setVolume(volume: number): void;   // 0..100, applies to the playing loop/preview
   stop(): void;                      // stops loop, preview and any pending loop
+  /**
+   * 1.14.0 (B25, ADR 0010). Whether a timer is set (running, paused or ringing). The composition root calls it with
+   * timer status !== 'idle' at creation and on every timer change; repeated calls with the same value do nothing.
+   * Only the 'while-armed' policy acts on it (see AudioSessionPolicy). Never throws, never starts an audible sound.
+   */
+  setArmed(armed: boolean): void;
 }
+
+/**
+ * 1.14.0 (B25, ADR 0010, design 3.13). The page's audio session. The browser port sets navigator.audioSession.type:
+ * claim() -> 'playback' (exclusive; the iOS Ring/Silent switch does not mute it), release() -> 'auto' (WebKit gives a
+ * Web Audio-only page the mixable 'ambient' category). Both are no-ops when navigator.audioSession is missing or
+ * already has that type, and never throw (a throwing setter is caught).
+ */
+export interface AudioSessionPort {
+  claim(): void;
+  release(): void;
+}
+
+/**
+ * 1.14.0 (ADR 0010). When the service holds the claim ("wanted"):
+ * - always: from startLoop() (also while locked, as a pending loop) until stop(); and from preview() (synchronously,
+ *   before unlock() runs) until that preview's sound ends, it plays nothing, a newer preview replaces it, or stop().
+ * - 'on-sound' (target): only the two cases above. setArmed() is recorded but changes nothing.
+ * - 'while-armed' (fallback): also while setArmed(true). On the change to armed, with a context that exists and is
+ *   not closed, it plays the same silent one-frame buffer and calls resume() as unlock() does (meant to run inside
+ *   the Start gesture, so the context is activated under 'playback').
+ * Rules for both: claim() runs exactly when "wanted" goes false -> true and release() exactly when it goes true ->
+ * false, so they alternate, starting with claim(); nothing is called at creation (the page starts as 'auto').
+ * claim() runs before any createContext(), resume() or start() of the source it is for, so a context created or
+ * resumed by unlock() while a sound is wanted is created or resumed under 'playback'. unlock() itself never calls the
+ * port (PR #36's call on every gesture is gone). When the status becomes 'unsupported', a held claim is released once
+ * and the port is never called again.
+ */
+export type AudioSessionPolicy = 'on-sound' | 'while-armed';
 
 export interface SynthRecipe {
   readonly durationMs: number;
@@ -830,7 +864,18 @@ export function createAudioService(deps: {
   fetchSound: (url: string) => Promise<ArrayBuffer>;                   // same-origin, served from SW precache; unused while the manifest is synth only
   manifest: AssetManifest;
   recipes: Readonly<Record<string, SynthRecipe>>;
+  session?: AudioSessionPort;        // 1.14.0; replaces PR #36's uncontracted prepareSession. Absent: no session calls
+  sessionPolicy?: AudioSessionPolicy; // 1.14.0; default 'on-sound'. The browser root passes AUDIO_SESSION_POLICY
 }): AudioService;
+
+// src/app/createBrowserServices.ts (1.14.0, ADR 0010)
+/**
+ * The policy the app ships. 'on-sound' only after the iPhone checklist (design 3.13, B25c) passes; else 'while-armed'.
+ * createBrowserServices passes it with createAudioPorts(win).session, then calls
+ * audio.setArmed(timer.getSnapshot().state.status !== 'idle') once after creating the timer controller and again from
+ * a timer.subscribe listener (synchronously, so a Start click's activation is still live). dispose() unsubscribes.
+ */
+export const AUDIO_SESSION_POLICY: AudioSessionPolicy;
 
 // ---------------------------------------------------------------------------
 // src/alerts/notifier.ts, titleFlasher.ts, alarm.ts
@@ -882,6 +927,55 @@ export function createAlarm(deps: {
   visibility: VisibilitySource;
   getSettings: () => Settings;
 }): Alarm;
+
+// ---------------------------------------------------------------------------
+// src/platform/device.ts (pure; 1.14.0, B24, design 3.13)
+// ---------------------------------------------------------------------------
+/** Read once at startup from navigator, in memory only: never stored, logged or sent (T11). Hints only, never claims. */
+export interface DeviceTraits {
+  /** iPhone, iPad or iPod: userAgent has iPhone|iPad|iPod, or platform 'MacIntel' with maxTouchPoints > 1 (iPadOS). */
+  readonly appleTouch: boolean;
+  /** appleTouch, or userAgentData.mobile === true, or userAgent has 'Android'. */
+  readonly mobile: boolean;
+  /** navigator.audioSession !== undefined (Safari 16.4+). */
+  readonly audioSession: boolean;
+}
+export function detectDevice(nav: {
+  readonly userAgent: string;
+  readonly platform: string;
+  readonly maxTouchPoints: number;
+  readonly userAgentData?: { readonly mobile: boolean };
+  readonly audioSession?: unknown;
+}): DeviceTraits;
+
+// ---------------------------------------------------------------------------
+// src/audio/soundCheck.ts (pure; 1.14.0, B24, design 3.13)
+// ---------------------------------------------------------------------------
+export type SoundCheckId =
+  | 'unsupported'            // problem: audio status 'unsupported'
+  | 'locked'                 // problem: audio status 'locked'
+  | 'volume-zero'            // problem: volume === 0 and status not 'unsupported'
+  | 'ios-silent-switch'      // problem: appleTouch, no audioSession, status not 'unsupported'
+  | 'mobile-background'      // caution: mobile
+  | 'notifications-blocked'  // caution: notificationsEnabled and permission 'denied'
+  | 'apple-volume-hint';     // hint: appleTouch, audioSession, status not 'unsupported'
+export type SoundCheckKind = 'problem' | 'caution' | 'hint';
+export interface SoundCheckItem {
+  readonly id: SoundCheckId;
+  readonly kind: SoundCheckKind;
+  readonly text: string;     // the exact sentence in design 3.13; the same text is shown and announced
+}
+export interface SoundCheckInput {
+  readonly audioStatus: AudioStatus;
+  readonly volume: number;
+  readonly notificationsEnabled: boolean;
+  readonly notifyPermission: NotifyPermission;
+  readonly device: DeviceTraits;
+}
+/** Every item whose condition holds, in SoundCheckId declaration order (problems, then cautions, then the hint). */
+export function soundCheck(input: SoundCheckInput): readonly SoundCheckItem[];
+/** Delay after a timer starts before the notice is evaluated, so the Start gesture's unlock() can settle (design 3.13). */
+export const SOUND_CHECK_DELAY_MS = 1000;
 
 // ---------------------------------------------------------------------------
 // src/theme/theme.ts + useTheme.ts
@@ -994,9 +1088,14 @@ export interface AppServices {
   readonly timer: TimerController;
   readonly audio: AudioService;
   readonly notifier: Notifier;
+  readonly device: DeviceTraits;       // 1.14.0 (B24): detectDevice(window.navigator) in createBrowserServices
   readonly announce: (message: string) => void; // writes to the polite live region
 }
-export function createBrowserServices(win: Window): AppServices;
+/** 1.14.0: options.sessionPolicy (default AUDIO_SESSION_POLICY) exists so tests can run the root under both policies. */
+export function createBrowserServices(
+  win: Window,
+  options?: { readonly sessionPolicy?: AudioSessionPolicy },
+): AppServices;
 export function AppServicesProvider(props: { services: AppServices; children: React.ReactNode }): React.JSX.Element;
 export function useServices(): AppServices; // throws outside the provider (programming error)
 
@@ -1079,4 +1178,6 @@ Playwright selects by role and accessible name first. Where that's ambiguous, th
 | `status-storage` | "Not saving" chip |
 | `times-up` | time's-up alertdialog |
 | `framed-notice` | the `<main>` shown instead of the app inside a frame (1.9.0) |
+| `sound-check-notice` | the dismissible sound check notice inside CountdownBlock (1.14.0, B24); each `li` carries `data-check` = its `SoundCheckId` (inert, never read by app code) |
+| `settings-sound-check` | the "Sound check" block in Settings > Alarm sound (1.14.0, B24); each `li` carries `data-check` |
 | `background-photo` | the photo element of the current (incoming) Background layer; since 1.12.0 (B18) it carries `data-background-id` = the manifest id it shows, so e2e can follow rotation without parsing hashed URLs. The attribute is inert; never read by app code |
