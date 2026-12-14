@@ -22,6 +22,7 @@ export interface Harness {
   readonly scheduler: ManualScheduler;
   readonly visibility: FakeVisibility;
   readonly backend: FakeBackend;
+  readonly events: FakeStorageEvents;
   readonly alarm: Alarm;
   readonly audioCalls: string[];
   readonly Wrapper: (props: { children: ReactNode }) => React.JSX.Element;
@@ -33,7 +34,8 @@ export function createHarness(stored?: TimerState): Harness {
   const scheduler = new ManualScheduler(clock);
   const visibility = new FakeVisibility();
   const backend = new FakeBackend();
-  const storage = createAppStorage({ getBackend: () => backend, events: new FakeStorageEvents() });
+  const events = new FakeStorageEvents();
+  const storage = createAppStorage({ getBackend: () => backend, events });
   if (stored !== undefined) storage.write(activeKey, stored);
   const settings = createSettingsStore({ storage, manifest });
   const recents = createRecentsStore({ storage, clock, newId: createFakeIds() });
@@ -89,5 +91,5 @@ export function createHarness(stored?: TimerState): Harness {
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <AppServicesProvider services={services}>{children}</AppServicesProvider>
   );
-  return { services, clock, scheduler, visibility, backend, alarm, audioCalls, Wrapper };
+  return { services, clock, scheduler, visibility, backend, events, alarm, audioCalls, Wrapper };
 }

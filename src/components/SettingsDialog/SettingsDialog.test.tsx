@@ -190,6 +190,72 @@ describe('SettingsDialog', () => {
     expect(h.services.settings.getSnapshot().theme).toBe('dark');
   });
 
+  describe('Progress bar (B20)', () => {
+    const group = () => screen.getByRole('group', { name: 'Progress bar' });
+
+    it('comes after Theme and before Credits, with Fill up checked by default', () => {
+      setup();
+      const order = [
+        screen.getByRole('group', { name: 'Theme' }),
+        group(),
+        screen.getByText('Credits'),
+      ];
+      expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(order[1]?.compareDocumentPosition(order[2] as Node)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(
+        within(group())
+          .getAllByRole('radio')
+          .map((r) => r.closest('label')?.textContent),
+      ).toEqual(['Fill up', 'Drain down']);
+      expect(within(group()).getByRole('radio', { name: 'Fill up' })).toBeChecked();
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).not.toBeChecked();
+    });
+
+    it('Drain down updates once, writes only the display key, and checks the radio', async () => {
+      const { h } = setup();
+      const settingsBefore = h.backend.data.get('chronograph.settings');
+      const update = vi.spyOn(h.services.settings, 'update');
+      await userEvent.click(within(group()).getByRole('radio', { name: 'Drain down' }));
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith({ progressDirection: 'drain' });
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).toBeChecked();
+      expect(JSON.parse(h.backend.data.get('chronograph.display') ?? '{}')).toMatchObject({
+        progressDirection: 'drain',
+      });
+      expect(h.backend.data.get('chronograph.settings')).toBe(settingsBefore);
+      // positive control: a Theme click does change the settings string
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Theme' })).getByRole('radio', { name: 'Dark' }),
+      );
+      expect(h.backend.data.get('chronograph.settings')).not.toBe(settingsBefore);
+    });
+
+    it('follows a display storage event while open, and uses the 44 px choice rows', () => {
+      const { h } = setup();
+      act(() => {
+        h.events.emit(
+          'chronograph.display',
+          JSON.stringify({ version: 1, progressDirection: 'drain', rotation: null }),
+        );
+      });
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).toBeChecked();
+      for (const radio of within(group()).getAllByRole('radio')) {
+        expect(radio.closest('label')?.className).toContain('choice');
+      }
+    });
+
+    it('opens with Drain down checked when the store holds drain', () => {
+      const h = createHarness();
+      h.services.settings.update({ progressDirection: 'drain' });
+      render(<SettingsDialog open onClose={() => undefined} />, { wrapper: h.Wrapper });
+      expect(within(group()).getByRole('radio', { name: 'Drain down' })).toBeChecked();
+    });
+  });
+
   it('lists credits as text with safe source links', async () => {
     const { h, view } = setup();
     await userEvent.click(screen.getByText('Credits'));

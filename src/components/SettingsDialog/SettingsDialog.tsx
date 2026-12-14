@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/unbound-method -- service methods are closures that never use `this`; useSyncExternalStore needs the stable references */
 import { useEffect, useReducer, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { useServices } from '../../app/services';
-import type { ThemeSetting } from '../../settings/settingsStore';
+import type { ProgressDirection, ThemeSetting } from '../../settings/settingsStore';
 import { useSettings } from '../../settings/useSettings';
 import { Credits } from './Credits';
 import styles from './SettingsDialog.module.css';
@@ -10,6 +10,11 @@ const THEMES: readonly { readonly value: ThemeSetting; readonly label: string }[
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
   { value: 'system', label: 'System' },
+];
+
+const DIRECTIONS: readonly { readonly value: ProgressDirection; readonly label: string }[] = [
+  { value: 'fill', label: 'Fill up' },
+  { value: 'drain', label: 'Drain down' },
 ];
 
 /**
@@ -239,6 +244,27 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
                   onChange={() => update({ theme: t.value })}
                 />
                 <span className={styles['choiceText']}>{t.label}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+
+      <fieldset className={styles['group']}>
+        <legend className={styles['legend']}>Progress bar</legend>
+        <ul className={styles['themes']}>
+          {DIRECTIONS.map((d) => (
+            <li key={d.value}>
+              <label className={styles['choice']}>
+                <input
+                  type="radio"
+                  name="progress-direction"
+                  className={styles['radio']}
+                  value={d.value}
+                  checked={settings.progressDirection === d.value}
+                  onChange={() => update({ progressDirection: d.value })}
+                />
+                <span className={styles['choiceText']}>{d.label}</span>
               </label>
             </li>
           ))}
