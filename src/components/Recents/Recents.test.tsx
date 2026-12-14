@@ -211,3 +211,143 @@ describe('RecentsArea accessibility (axe)', () => {
     expect(results.violations).toEqual([]);
   });
 });
+
+describe('RecentsArea pins (B4)', () => {
+  const names = () =>
+    screen.getAllByTestId('recent-card').map((c) => c.querySelector('button')?.textContent?.trim());
+
+  it('gives each card a Pin button between Restart and Delete with an unfilled hidden icon', () => {
+    const { h } = setup();
+    seed(h, [
+      ['tea', 240],
+      [null, 60],
+    ]);
+    const card = screen.getAllByTestId('recent-card')[0] as HTMLElement;
+    const buttons = within(card).getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())).toEqual([
+      'Restart tea 4 min',
+      'Pin tea, 4 min',
+      'Delete tea, 4 min',
+    ]);
+    const pin = buttons[1] as HTMLElement;
+    expect(pin).toHaveAttribute('title', 'Pin');
+    expect(pin).not.toHaveAttribute('aria-pressed');
+    const svg = pin.querySelector('svg');
+    expect(svg).toHaveAttribute('aria-hidden', 'true');
+    expect(svg).toHaveAttribute('focusable', 'false');
+    expect(svg).toHaveAttribute('fill', 'none');
+    expect(svg?.querySelector('title')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pin 1 min' })).toBeInTheDocument();
+    expect(card).toHaveAttribute('data-pinned', 'false');
+  });
+
+  it('Pin moves the card first, renames the button, fills the icon, focuses it and moves Alt+1', async () => {
+    const { h } = setup();
+    seed(h, [
+      ['a', 60],
+      ['b', 120],
+    ]);
+    expect(screen.getByRole('button', { name: 'Restart a 1 min' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Alt+1',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Pin b, 2 min' }));
+    const unpin = screen.getByRole('button', { name: 'Unpin b, 2 min' });
+    expect(unpin).toHaveFocus();
+    expect(unpin).toHaveAttribute('title', 'Unpin');
+    expect(unpin.querySelector('svg')).toHaveAttribute('fill', 'currentColor');
+    expect(unpin.closest('li')).toHaveAttribute('data-pinned', 'true');
+    expect(screen.getByRole('button', { name: 'Restart b 2 min' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Alt+1',
+    );
+    expect(screen.getByTestId('live-announcer')).toHaveTextContent('Pinned b, 2 min');
+  });
+
+  it('restarting a pinned card leaves the order unchanged', async () => {
+    const { h } = setup();
+    seed(h, [
+      ['a', 60],
+      ['b', 120],
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Pin b, 2 min' }));
+    const before = names();
+    await userEvent.click(screen.getByRole('button', { name: 'Restart b 2 min' }));
+    expect(names()).toEqual(before);
+    await userEvent.click(screen.getByRole('button', { name: 'Restart a 1 min' }));
+    expect(names().map((n) => n?.replace(/\s+/g, ' '))).toEqual([
+      'Restart b 2 min',
+      'Restart a 1 min',
+    ]);
+  });
+
+  it('Unpin puts the card first among the unpinned and focuses its Pin button', async () => {
+    const { h } = setup();
+    seed(h, [
+      ['a', 60],
+      ['b', 120],
+      ['c', 180],
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Pin c, 3 min' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pin b, 2 min' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unpin c, 3 min' }));
+    const pin = screen.getByRole('button', { name: 'Pin c, 3 min' });
+    expect(pin).toHaveFocus();
+    const cards = screen.getAllByTestId('recent-card');
+    expect(cards.map((c) => c.getAttribute('data-pinned'))).toEqual(['true', 'false', 'false']);
+    expect(cards[1]).toContainElement(pin);
+    expect(screen.getByTestId('live-announcer')).toHaveTextContent('Unpinned c, 3 min');
+  });
+
+  it('deleting a pinned card removes it completely and moves focus by the existing rule', async () => {
+    const { h } = setup();
+    seed(h, [
+      ['a', 60],
+      ['b', 120],
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Pin b, 2 min' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete b, 2 min' }));
+    expect(screen.getByRole('button', { name: 'Restart a 1 min' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /b 2 min/ })).toBeNull();
+    expect(screen.getAllByTestId('recent-card')).toHaveLength(1);
+  });
+
+  it('shows the all-pinned hint at 10 pins and not at 9', async () => {
+    const { h } = setup();
+    seed(
+      h,
+      Array.from({ length: 10 }, (_, i): [string, number] => [`t${i}`, 60 + i]),
+    );
+    const text = /All 10 places are pinned, so new timers aren.t listed\. Unpin one to make room\./;
+    for (let i = 9; i > 0; i -= 1) {
+      await userEvent.click(screen.getByRole('button', { name: new RegExp(`^Pin t${i}, `) }));
+    }
+    expect(screen.queryByText(text)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Pin t0, / }));
+    expect(screen.getByText(text)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Unpin t0, / }));
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it('renders a hostile label as text in the name, never as an element', () => {
+    const { h } = setup();
+    seed(h, [['<img src=x onerror=alert(1)>', 240]]);
+    expect(
+      screen.getByRole('button', { name: 'Pin <img src=x onerror=alert(1)>, 4 min' }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('works inside the phone sheet and is axe-clean with a pinned card', async () => {
+    const { h, container } = setup(true);
+    seed(h, [
+      ['a', 60],
+      ['b', 120],
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Recent (2)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pin b, 2 min' }));
+    expect(screen.getByRole('button', { name: 'Unpin b, 2 min' })).toHaveFocus();
+    const results = await axe.run(container, { rules: { region: { enabled: false } } });
+    expect(results.violations).toEqual([]);
+  });
+});

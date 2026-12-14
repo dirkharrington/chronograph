@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { formatDuration, toDisplayLabel } from '../../domain/duration';
+import { MAX_PINNED } from '../../domain/recents';
 import { useRecents } from '../../recents/useRecents';
 import styles from './Recents.module.css';
 
@@ -11,6 +13,19 @@ function shortcutFor(index: number): string {
 export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
   const recents = useRecents();
   const { items } = recents;
+  // The toggled card moves, which can drop focus in some browsers, so focus goes back to its button after the render.
+  const focusAfter = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusAfter.current;
+    focusAfter.current = null;
+    if (id !== null) document.getElementById(`recent-pin-${id}`)?.focus();
+  });
+  const pinnedCount = items.filter((item) => item.pinned).length;
+
+  function onTogglePin(id: string) {
+    focusAfter.current = id;
+    recents.togglePin(id);
+  }
 
   function onDelete(index: number, id: string) {
     const neighbour = items[index + 1] ?? items[index - 1];
@@ -20,37 +35,73 @@ export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
   }
 
   return (
-    <ol className={styles.grid}>
-      {items.map((item, index) => {
-        const label = toDisplayLabel(item.label);
-        const length = formatDuration(item.durationSeconds);
-        const name = label === null ? length : `${label}, ${length}`;
-        return (
-          <li key={item.id} className={styles.card} data-testid="recent-card">
-            <button
-              type="button"
-              id={`recent-restart-${item.id}`}
-              className={styles.restart}
-              aria-keyshortcuts={shortcutFor(index)}
-              onClick={() => recents.restart(index)}
+    <>
+      <ol className={styles.grid}>
+        {items.map((item, index) => {
+          const label = toDisplayLabel(item.label);
+          const length = formatDuration(item.durationSeconds);
+          const name = label === null ? length : `${label}, ${length}`;
+          return (
+            <li
+              key={item.id}
+              className={styles.card}
+              data-testid="recent-card"
+              data-pinned={item.pinned ? 'true' : 'false'}
             >
-              <span className={styles.srOnly}>Restart</span>
-              {' '}
-              {label !== null && <span className={styles.cardLabel}>{label}</span>}
-              {' '}
-              <span className={styles.cardTime}>{length}</span>
-            </button>
-            <button
-              type="button"
-              className={styles.delete}
-              aria-label={`Delete ${name}`}
-              onClick={() => onDelete(index, item.id)}
-            >
-              <span aria-hidden="true">×</span>
-            </button>
-          </li>
-        );
-      })}
-    </ol>
+              <button
+                type="button"
+                id={`recent-restart-${item.id}`}
+                className={styles.restart}
+                aria-keyshortcuts={shortcutFor(index)}
+                onClick={() => recents.restart(index)}
+              >
+                <span className={styles.srOnly}>Restart</span>{' '}
+                {label !== null && <span className={styles.cardLabel}>{label}</span>}{' '}
+                <span className={styles.cardTime}>{length}</span>
+              </button>
+              <div className={styles.actions}>
+                <button
+                  type="button"
+                  id={`recent-pin-${item.id}`}
+                  className={styles.pin}
+                  title={item.pinned ? 'Unpin' : 'Pin'}
+                  onClick={() => onTogglePin(item.id)}
+                >
+                  <svg
+                    className={styles.pinIcon}
+                    viewBox="0 0 24 24"
+                    fill={item.pinned ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M9 3h6l-1 6l3 3v2H7v-2l3-3ZM12 14v7" />
+                  </svg>
+                  <span
+                    className={styles.srOnly}
+                  >{`${item.pinned ? 'Unpin' : 'Pin'} ${name}`}</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.delete}
+                  aria-label={`Delete ${name}`}
+                  onClick={() => onDelete(index, item.id)}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {pinnedCount === MAX_PINNED && (
+        <p className={styles.hint}>
+          All 10 places are pinned, so new timers aren&apos;t listed. Unpin one to make room.
+        </p>
+      )}
+    </>
   );
 }

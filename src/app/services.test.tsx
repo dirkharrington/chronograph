@@ -258,6 +258,9 @@ describe('useRecents togglePin (B4)', () => {
     const bare = result.current.items.find((i) => i.label === null)?.id ?? '';
     act(() => result.current.togglePin(bare));
     expect(text()).toBe('Pinned 1 min 30 s');
+    vi.spyOn(h.services.recents, 'unpin').mockReturnValue(false);
+    act(() => result.current.togglePin(bare));
+    expect(text()).toBe('Pinned 1 min 30 s'); // the store changed nothing, so nothing new was announced
   });
 });
 
