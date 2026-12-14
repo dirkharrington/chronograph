@@ -1,5 +1,27 @@
 # Contract changelog
 
+## 1.12.0 (2026-12-13)
+Backlog B20, "Progress bar counts up or down", and B18, "Rotate backgrounds automatically" (ADR 0007, ADR 0008; design
+2.1, 3.5, 3.11, 5, 7, T2). Minor and non-breaking. Types, constants, one pure module and one persisted key are added.
+No signature is removed. The value type of `settingsKey` is renamed to `StoredSettings`, with the same five fields.
+`chronograph.settings`, `.recents` and `.active` are unchanged (all still v1, no migration), so older app versions in
+other tabs read every existing key exactly as before. `assets.schema.json`: version only.
+- New persisted key `chronograph.display` v1 (`DisplayV1`, `BackgroundRotationV1` in `storage.schema.json`):
+  `{ version: 1, progressDirection: 'fill' | 'drain', rotation: null | { intervalMinutes: 5 | 15 | 60, anchorAtMs,
+  startBackgroundId } }`. It is a new key, not a field in `chronograph.settings`, because the shipped settings guard rejects any
+  unknown property. An older tab would then fall back to default settings and could overwrite the user's real ones
+  (ADR 0007). Older versions never read, write or remove the new key.
+- `PersistedKey['key']` gains `'chronograph.display'`; new `displayKey: PersistedKey<DisplayPrefs>` in `keys.ts`.
+  ErrorBoundary "Reset saved data" force-removes four keys.
+- `Settings` = `StoredSettings` + `DisplayPrefs` (`progressDirection`, `rotation`); `DEFAULT_SETTINGS` adds `'fill'`
+  and `null`. `SettingsStore` reads and follows both keys; `update` validates the new fields and writes each key the
+  patch names, `chronograph.settings` first.
+- New types `ProgressDirection`, `RotationIntervalMinutes`, `BackgroundRotation`, `DisplayPrefs`, `StoredSettings`.
+- New pure module `src/settings/backgroundRotation.ts`: `ROTATION_INTERVALS_MINUTES`,
+  `DEFAULT_ROTATION_INTERVAL_MINUTES`, `rotationPhotoIds`, `shownBackgroundId`, `msUntilNextRotation`, `startRotation`.
+- If the user drops B18 or B20 before the build, that feature's field and its types are removed from this version
+  before BDa lands (design 11). The key stays v1 either way.
+
 ## 1.11.0 (2026-12-13)
 Backlog B22, "Clear a timer's label, keep its time" (design 2.1, 3.2, 3.3, 3.4, 5). Minor and non-breaking: one
 `TimerEvent` variant, one pure function and one action added; no signature removed or changed; no persisted shape

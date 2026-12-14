@@ -3,12 +3,16 @@
   "$id": "https://chronograph.local/contracts/storage.schema.json",
   "title": "Chronograph localStorage",
   "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions (checked against the stored value at each write; only the user's explicit 'Reset saved data' removes them), and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
-  "x-contract-version": "1.11.0",
+  "x-contract-version": "1.12.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "chronograph.settings": {
       "$ref": "#/$defs/SettingsV1",
+      "x-data-class": "public"
+    },
+    "chronograph.display": {
+      "$ref": "#/$defs/DisplayV1",
       "x-data-class": "public"
     },
     "chronograph.recents": {
@@ -116,6 +120,57 @@
           "notificationsEnabled": false
         }
       ]
+    },
+    "DisplayV1": {
+      "title": "chronograph.display v1",
+      "description": "Display preferences, kept apart from chronograph.settings so that app versions from before contract 1.12.0 (whose settings guard rejects any unknown property) never see them and can't overwrite them (ADR 0007). Absent or invalid: { progressDirection: 'fill', rotation: null }. Written only when the user changes one of these fields. A field added later needs DisplayV2 and a migration.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "progressDirection", "rotation"],
+      "properties": {
+        "version": { "const": 1, "x-data-class": "public" },
+        "progressDirection": {
+          "description": "B20. 'fill': the countdown's progress bar grows with elapsed time (the default, behaviour before 1.12.0). 'drain': it shows the time remaining and shrinks to empty.",
+          "enum": ["fill", "drain"],
+          "x-data-class": "public"
+        },
+        "rotation": {
+          "description": "B18. null: the background is chronograph.settings backgroundId. Otherwise the background rotates through the bundled photos (ADR 0008) and backgroundId is ignored for display.",
+          "oneOf": [{ "$ref": "#/$defs/BackgroundRotationV1" }, { "type": "null" }],
+          "x-data-class": "public"
+        }
+      },
+      "examples": [
+        { "version": 1, "progressDirection": "fill", "rotation": null },
+        {
+          "version": 1,
+          "progressDirection": "drain",
+          "rotation": { "intervalMinutes": 15, "anchorAtMs": 1796904000000, "startBackgroundId": "mavora-lake" }
+        }
+      ]
+    },
+    "BackgroundRotationV1": {
+      "description": "Shown photo = photos[(indexOf(startBackgroundId) + floor((now - anchorAtMs) / (intervalMinutes * 60000))) mod n], photos being the asset manifest's backgrounds in manifest order (Plain is never included), floored division and a non-negative modulo, so a clock before anchorAtMs still gives a valid photo. Derived by every tab from its own clock; nothing is written while rotating. The id is only a lookup key into the manifest, never a URL; an unknown id starts from the first photo at read time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intervalMinutes", "anchorAtMs", "startBackgroundId"],
+      "properties": {
+        "intervalMinutes": {
+          "description": "Minutes each photo shows. Only these values (open question Q23).",
+          "enum": [5, 15, 60],
+          "x-data-class": "public"
+        },
+        "anchorAtMs": {
+          "description": "When rotation was turned on or its interval last changed (Date.now()).",
+          "$ref": "#/$defs/EpochMs",
+          "x-data-class": "public"
+        },
+        "startBackgroundId": {
+          "description": "The photo shown at anchorAtMs: the photo on screen when rotation started, or the first photo when it started from Plain.",
+          "$ref": "#/$defs/AssetId",
+          "x-data-class": "public"
+        }
+      }
     },
     "RecentTimerV1": {
       "type": "object",

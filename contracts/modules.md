@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.11.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.12.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -268,7 +268,8 @@ export type StorageStatus = 'ok' | 'unavailable';
  * accepts a key is therefore generic in T; never widen a parameter to PersistedKey<unknown>.
  */
 export interface PersistedKey<T> {
-  readonly key: 'chronograph.settings' | 'chronograph.recents' | 'chronograph.active';
+  /** 1.12.0: 'chronograph.display' added (ADR 0007). AppStorage's KEY_NAMES (storage events it delivers) lists all four. */
+  readonly key: 'chronograph.settings' | 'chronograph.display' | 'chronograph.recents' | 'chronograph.active';
   readonly currentVersion: number;
   /** vN -> vN+1, keyed by N. Empty for v1. */
   readonly migrations: Readonly<Record<number, (old: unknown) => unknown>>;
@@ -310,8 +311,8 @@ export interface AppStorage {
   remove<T>(key: PersistedKey<T>): void;
   /**
    * Never throws. Removes the key from the active store WITHOUT the version gate, so newer-version data is deleted too.
-   * Only for the explicit "Reset saved data" action (ErrorBoundary), which calls it for settingsKey, recentsKey and
-   * activeKey, then reloads. Does not notify this tab's onExternalChange listeners. On failure switches to memory mode
+   * Only for the explicit "Reset saved data" action (ErrorBoundary), which calls it for settingsKey, displayKey (1.12.0),
+   * recentsKey and activeKey, then reloads. Does not notify this tab's onExternalChange listeners. On failure switches to memory mode
    * and removes the key from the map.
    */
   forceRemove<T>(key: PersistedKey<T>): void;
@@ -331,7 +332,21 @@ export function createAppStorage(deps: {
 }): AppStorage;
 
 // src/storage/keys.ts
-export const settingsKey: PersistedKey<Settings>;
+/**
+ * chronograph.settings v1, unchanged in 1.12.0: decodes and encodes ONLY the five v1 fields. Its value type is
+ * StoredSettings (1.12.0 name for the five fields; Settings minus DisplayPrefs). Never write display fields here
+ * (ADR 0007: older app versions reject the whole object if it has an unknown property).
+ */
+export const settingsKey: PersistedKey<StoredSettings>;
+/**
+ * 1.12.0 (ADR 0007). chronograph.display v1, schema DisplayV1. decode is an exact allow-list like the others: own keys
+ * exactly version, progressDirection, rotation; version === 1; progressDirection 'fill' | 'drain'; rotation null or an
+ * object whose own keys are exactly intervalMinutes (5 | 15 | 60), anchorAtMs (integer 0..8_640_000_000_000_000) and
+ * startBackgroundId (AssetId pattern, 1..40 chars; whether it is a known photo is repaired by SettingsStore, not here).
+ * Returns a NEW object (and a new rotation object). fallback = { progressDirection: 'fill', rotation: null }.
+ * encode = { version: 1, progressDirection, rotation } with rotation copied field by field (or null).
+ */
+export const displayKey: PersistedKey<DisplayPrefs>;
 /**
  * decode (design 3.11), after the schema-level checks (at most MAX_RECENTS items, each valid, every label equal to
  * normaliseLabel(label)):
@@ -466,26 +481,106 @@ export function useRecents(): {
 // ---------------------------------------------------------------------------
 export type ThemeSetting = 'light' | 'dark' | 'system';
 
-export interface Settings {
+/** The five fields stored in chronograph.settings v1 (1.12.0: named; the shape is unchanged). */
+export interface StoredSettings {
   readonly soundId: string;          // manifest sound id
   readonly volume: number;           // 0..100
-  readonly backgroundId: string;     // manifest background id or 'plain'
+  readonly backgroundId: string;     // manifest background id or 'plain'; while rotation !== null: the last fixed choice
   readonly theme: ThemeSetting;
   readonly notificationsEnabled: boolean;
 }
 
-/** soundId/backgroundId from manifest.defaults, volume 70, theme 'system', notificationsEnabled false. */
+/** 1.12.0 (B20). 'fill': the bar shows elapsed time (default). 'drain': it shows remaining time. Design 2.1. */
+export type ProgressDirection = 'fill' | 'drain';
+/** 1.12.0 (B18). Minutes each photo shows (open question Q23). */
+export type RotationIntervalMinutes = 5 | 15 | 60;
+/** 1.12.0 (B18, ADR 0008). Rotation is derived from these three values and the clock; nothing is stored as it runs. */
+export interface BackgroundRotation {
+  readonly intervalMinutes: RotationIntervalMinutes;
+  readonly anchorAtMs: number;       // integer epoch ms: when rotation was turned on or its interval last changed
+  readonly startBackgroundId: string; // a manifest photo id (SettingsStore repairs unknown ids to the first photo)
+}
+/** 1.12.0 (ADR 0007). The fields stored in chronograph.display v1. */
+export interface DisplayPrefs {
+  readonly progressDirection: ProgressDirection;
+  readonly rotation: BackgroundRotation | null; // null: show backgroundId
+}
+
+/** 1.12.0: StoredSettings plus DisplayPrefs. Still the one settings object the UI reads. */
+export interface Settings extends StoredSettings, DisplayPrefs {}
+
+/**
+ * soundId/backgroundId from manifest.defaults, volume 70, theme 'system', notificationsEnabled false;
+ * 1.12.0: progressDirection 'fill', rotation null.
+ */
 export const DEFAULT_SETTINGS: Settings;
 
 export interface SettingsStore {
   getSnapshot(): Settings;
   subscribe(listener: () => void): () => void;
-  /** Clamps volume, replaces unknown ids with defaults, then persists. */
+  /**
+   * Clamps volume, replaces unknown ids with defaults, then persists.
+   * 1.12.0 (ADR 0007, design 3.5):
+   * - progressDirection: applied only if 'fill' or 'drain'; any other value is ignored (current kept).
+   * - rotation: undefined (absent) = not named. null = stop rotating. An object is applied only if intervalMinutes is
+   *   5, 15 or 60 and anchorAtMs an integer in 0..8_640_000_000_000_000; otherwise ignored (current kept). Its
+   *   startBackgroundId is repaired: not a manifest photo -> the first manifest photo; manifest without photos ->
+   *   rotation null. The stored and published rotation is a NEW object built from those three fields.
+   * - Writes chronograph.settings when the patch names any StoredSettings field (as before 1.12.0), and
+   *   chronograph.display when it names progressDirection or rotation, settings FIRST, so another tab never sees
+   *   rotation stop before the new backgroundId arrives. Listeners fire once per update call, and not at all when the
+   *   repaired result equals the snapshot (snapshot reference kept).
+   * Reading (boot and onExternalChange of EITHER key) applies the same repair, so the snapshot always satisfies the
+   * rules above. A storage event for one key never resets the other key's fields.
+   */
   update(patch: Partial<Settings>): void;
 }
+/** 1.12.0: reads and follows settingsKey AND displayKey (deps unchanged). */
 export function createSettingsStore(deps: { storage: AppStorage; manifest: AssetManifest }): SettingsStore;
 
 export function useSettings(): { readonly settings: Settings; update(patch: Partial<Settings>): void };
+
+// ---------------------------------------------------------------------------
+// src/settings/backgroundRotation.ts  (pure; 1.12.0, B18, ADR 0008, design 3.5)
+// ---------------------------------------------------------------------------
+/** Offered in Settings in this order; labels "5 min", "15 min", "1 hour". */
+export const ROTATION_INTERVALS_MINUTES: readonly [5, 15, 60];
+/** Used when the user picks "Rotate" and no interval was chosen before (open question Q23). */
+export const DEFAULT_ROTATION_INTERVAL_MINUTES: 15;
+
+/** Ids of m.backgrounds in manifest order. Plain is not a manifest background, so it is never included. */
+export function rotationPhotoIds(m: AssetManifest): readonly string[];
+
+/**
+ * The background id to display. Pure, never throws.
+ * - rotation null, or photoIds empty: settings.backgroundId.
+ * - Otherwise photoIds[mod(start + k, n)] where n = photoIds.length, start = photoIds.indexOf(startBackgroundId)
+ *   (0 if absent), k = Math.floor((now - anchorAtMs) / (intervalMinutes * 60_000)), mod(a, n) = ((a % n) + n) % n.
+ *   So now < anchorAtMs (clock set back, edited value) still gives a valid photo, and k never needs a stored counter.
+ */
+export function shownBackgroundId(
+  settings: Pick<Settings, 'backgroundId' | 'rotation'>,
+  photoIds: readonly string[],
+  now: number,
+): string;
+
+/**
+ * Milliseconds from now to the next photo change: I - mod(now - anchorAtMs, I), I = intervalMinutes * 60_000.
+ * Always an integer in 1..I for integer inputs (exactly at a boundary it returns I). Pure, never throws.
+ */
+export function msUntilNextRotation(rotation: BackgroundRotation, now: number): number;
+
+/**
+ * The rotation to store when the user picks "Rotate" or changes the interval: { intervalMinutes, anchorAtMs: now,
+ * startBackgroundId: shownId if it is in photoIds, else photoIds[0] }. So the photo on screen doesn't change at that
+ * moment (from Plain the first photo appears). Returns null when photoIds is empty. Pure.
+ */
+export function startRotation(
+  shownId: string,
+  photoIds: readonly string[],
+  intervalMinutes: RotationIntervalMinutes,
+  now: number,
+): BackgroundRotation | null;
 
 // ---------------------------------------------------------------------------
 // src/assets/assets.ts
@@ -788,7 +883,8 @@ export function Toasts(props: { readonly pwa: PwaStatus }): React.JSX.Element;
 // src/components/ErrorBoundary/ErrorBoundary.tsx (class component; outermost, OUTSIDE AppServicesProvider)
 /**
  * Render errors show a fallback <main> (data-testid="error-fallback") with no error text: "Reload" calls reload();
- * "Reset saved data" calls storage.forceRemove for settingsKey, recentsKey and activeKey, then reload().
+ * "Reset saved data" calls storage.forceRemove for settingsKey, displayKey (1.12.0), recentsKey and activeKey, then
+ * reload().
  * componentDidCatch logs with console.error only (T7).
  */
 export class ErrorBoundary extends React.Component<{
@@ -846,3 +942,4 @@ Playwright selects by role and accessible name first. Where that's ambiguous, th
 | `status-storage` | "Not saving" chip |
 | `times-up` | time's-up alertdialog |
 | `framed-notice` | the `<main>` shown instead of the app inside a frame (1.9.0) |
+| `background-photo` | the photo element of the current (incoming) Background layer; since 1.12.0 (B18) it carries `data-background-id` = the manifest id it shows, so e2e can follow rotation without parsing hashed URLs. The attribute is inert; never read by app code |
