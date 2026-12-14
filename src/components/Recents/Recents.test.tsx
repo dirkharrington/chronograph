@@ -93,6 +93,65 @@ describe('RecentsArea with recents', () => {
   });
 });
 
+describe('RecentsArea editable presets (B7)', () => {
+  const chipNames = () =>
+    within(screen.getByRole('list', { name: 'Presets' }))
+      .getAllByRole('button')
+      .map((c) => c.textContent);
+
+  it('shows the built-ins with no stored key and no write at boot, then a added chip last', () => {
+    const { h } = setup();
+    const write = vi.spyOn(h.services.storage, 'write');
+    expect(chipNames()).toEqual(['1 min', '3 min', '5 min', '10 min', '25 min']);
+    expect(h.services.presets.getSnapshot().isDefault).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    act(() => {
+      h.services.presets.add({ label: 'tea', durationSeconds: 240 });
+    });
+    expect(chipNames().at(-1)).toBe('tea \u00B7 4 min');
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('a labelled chip starts with its label, is named by its visible text and has a title', async () => {
+    const { h } = setup();
+    act(() => {
+      h.services.presets.add({ label: 'tea', durationSeconds: 240 });
+    });
+    const chip = screen.getByRole('button', { name: 'tea \u00B7 4 min' });
+    expect(chip).toHaveAttribute('title', 'tea \u00B7 4 min');
+    expect(chip).not.toHaveAttribute('aria-label');
+    await userEvent.click(chip);
+    expect(h.services.timer.getSnapshot().state).toMatchObject({
+      status: 'running',
+      timer: { label: 'tea', durationSeconds: 240 },
+    });
+    expect(screen.getByRole('region', { name: 'Ready' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Restart tea 4 min' })).toBeInTheDocument();
+  });
+
+  it('renders no Presets list with none, and one with a single preset', () => {
+    const { h } = setup();
+    act(() => {
+      for (const item of [...h.services.presets.getSnapshot().items])
+        h.services.presets.remove(item.id);
+    });
+    expect(screen.queryByRole('list', { name: 'Presets' })).toBeNull();
+    act(() => {
+      h.services.presets.add({ label: null, durationSeconds: 90 });
+    });
+    expect(chipNames()).toEqual(['1 min 30 s']);
+  });
+
+  it('renders a markup label as text', () => {
+    const { h, container } = setup();
+    act(() => {
+      h.services.presets.add({ label: '<img src=x onerror=alert(1)>', durationSeconds: 60 });
+    });
+    expect(container.querySelector('img')).toBeNull();
+    expect(chipNames().at(-1)).toBe('<img src=x onerror=alert(1)> \u00B7 1 min');
+  });
+});
+
 describe('RecentsArea list', () => {
   it('renders cards newest first with names, shortcuts and display-safe labels', () => {
     const { h } = setup();

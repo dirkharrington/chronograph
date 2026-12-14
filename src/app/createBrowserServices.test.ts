@@ -148,6 +148,12 @@ describe('createBrowserServices', () => {
     expect(createBrowserServices(win).storage.status).toBe('unavailable');
   });
 
+  it('creates presets with window.crypto ids', () => {
+    const services = createBrowserServices(makeWin());
+    services.presets.add({ label: 'tea', durationSeconds: 240 });
+    expect(services.presets.getSnapshot().items.at(-1)?.id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   it('creates recents with window.crypto ids', () => {
     const services = createBrowserServices(makeWin());
     services.recents.add({ label: 'tea', durationSeconds: 240 });

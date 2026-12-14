@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "10000001-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": "Tea",
+      "durationSeconds": 240
+    },
+    {
+      "id": "10000002-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": "tea",
+      "durationSeconds": 240
+    },
+    {
+      "id": "10000003-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 90
+    }
+  ]
+}

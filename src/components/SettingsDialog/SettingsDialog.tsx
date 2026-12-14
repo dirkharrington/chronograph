@@ -15,6 +15,7 @@ import type {
 } from '../../settings/settingsStore';
 import { useSettings } from '../../settings/useSettings';
 import { Credits } from './Credits';
+import { PresetsEditor } from './PresetsEditor';
 import styles from './SettingsDialog.module.css';
 
 const THEMES: readonly { readonly value: ThemeSetting; readonly label: string }[] = [
@@ -335,6 +336,8 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
           ))}
         </ul>
       </fieldset>
+
+      <PresetsEditor />
 
       <Credits credits={manifest.credits} />
     </div>

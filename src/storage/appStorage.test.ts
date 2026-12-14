@@ -532,6 +532,20 @@ describe('listener isolation', () => {
     expect(backend.data.get('chronograph.pins')).toBe(stored(9, 2));
   });
 
+  it('delivers chronograph.presets events and leaves a newer one byte-identical', () => {
+    const { backend, events, storage } = setup();
+    const presets = vi.fn();
+    const key = makeKey({ key: 'chronograph.presets' });
+    storage.onExternalChange(key, presets);
+    events.emit('chronograph.presets', stored(3));
+    expect(presets.mock.calls).toEqual([[{ n: 3 }]]);
+    storage.write(key, { n: 1 });
+    expect(backend.data.get('chronograph.presets')).toBe(stored(1));
+    backend.data.set('chronograph.presets', stored(9, 2));
+    storage.write(key, { n: 2 });
+    expect(backend.data.get('chronograph.presets')).toBe(stored(9, 2));
+  });
+
   it('a throwing external listener does not stop the others or later events', () => {
     const { events, storage } = setup();
     const after = vi.fn();

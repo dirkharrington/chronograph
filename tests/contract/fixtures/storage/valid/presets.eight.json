@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "10000000-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 60
+    },
+    {
+      "id": "10000001-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 61
+    },
+    {
+      "id": "10000002-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 62
+    },
+    {
+      "id": "10000003-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 63
+    },
+    {
+      "id": "10000004-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 64
+    },
+    {
+      "id": "10000005-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 65
+    },
+    {
+      "id": "10000006-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 66
+    },
+    {
+      "id": "10000007-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+      "label": null,
+      "durationSeconds": 67
+    }
+  ]
+}

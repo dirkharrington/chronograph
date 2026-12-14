@@ -40,8 +40,18 @@
   list-style: none;
 }
 
+.chipItem {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .chip {
   min-width: var(--target-min);
+  max-width: min(100%, calc(var(--card-min) * 2));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   min-height: var(--target-min);
   padding: 0 var(--space-4);
   border: var(--border-thin) solid var(--color-border);

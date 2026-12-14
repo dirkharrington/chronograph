@@ -6,6 +6,7 @@ import type { Notifier } from '../alerts/notifier';
 import { createAnnouncer, useMinuteLeftAnnouncement } from '../components/LiveAnnouncer/announcer';
 import { LiveAnnouncer } from '../components/LiveAnnouncer/LiveAnnouncer';
 import type { Clock, Scheduler, VisibilitySource } from '../platform/types';
+import type { PresetsStore } from '../presets/presetsStore';
 import type { RecentsStore } from '../recents/recentsStore';
 import type { SettingsStore } from '../settings/settingsStore';
 import type { AppStorage } from '../storage/appStorage';
@@ -19,6 +20,7 @@ export interface AppServices {
   readonly manifest: AssetManifest;
   readonly settings: SettingsStore;
   readonly recents: RecentsStore;
+  readonly presets: PresetsStore; // 1.13.0 (B7)
   readonly timer: TimerController;
   readonly audio: AudioService;
   readonly notifier: Notifier;

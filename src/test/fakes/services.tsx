@@ -4,6 +4,7 @@ import type { Notifier } from '../../alerts/notifier';
 import { manifest } from '../../assets/assets';
 import type { AudioService } from '../../audio/audioService';
 import { AppServicesProvider, type AppServices } from '../../app/services';
+import { createPresetsStore } from '../../presets/presetsStore';
 import { createRecentsStore } from '../../recents/recentsStore';
 import { createSettingsStore } from '../../settings/settingsStore';
 import { createAppStorage } from '../../storage/appStorage';
@@ -39,6 +40,11 @@ export function createHarness(stored?: TimerState): Harness {
   if (stored !== undefined) storage.write(activeKey, stored);
   const settings = createSettingsStore({ storage, manifest });
   const recents = createRecentsStore({ storage, clock, newId: createFakeIds() });
+  let presetSeq = 0;
+  const presets = createPresetsStore({
+    storage,
+    newId: () => `20000000-0000-4000-8000-${String(++presetSeq).padStart(12, '0')}`,
+  });
   const audioCalls: string[] = [];
   const audio: AudioService = {
     getStatus: () => 'ready',
@@ -83,6 +89,7 @@ export function createHarness(stored?: TimerState): Harness {
     manifest,
     settings,
     recents,
+    presets,
     timer,
     audio,
     notifier,

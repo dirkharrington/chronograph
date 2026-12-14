@@ -164,4 +164,42 @@ test.describe('axe in each state', () => {
     await expect(page.getByRole('button', { name: '25 min' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
+
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`settings with the Presets editor in a row-edit state (${theme})`, async ({ page }) => {
+      await openApp(page);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      await dialog.getByRole('radio', { name: theme, exact: true }).check();
+      const input = dialog.getByRole('textbox', { name: 'New preset' });
+      await input.fill('tea 4m');
+      await input.press('Enter');
+      await dialog.getByRole('button', { name: 'Edit tea, 4 min' }).click();
+      await expect(dialog.getByRole('textbox', { name: 'Edit tea, 4 min' })).toBeFocused();
+      await expectNoAxeViolations(page);
+    });
+  }
+
+  test('chips with a custom preset, in the dark theme', async ({ page }) => {
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'plain',
+          theme: 'dark',
+          notificationsEnabled: false,
+        },
+        'chronograph.presets': {
+          version: 1,
+          items: [
+            { id: '20000000-1e2f-4a3b-8c9d-0e1f2a3b4c5d', label: 'tea', durationSeconds: 240 },
+          ],
+        },
+      },
+    });
+    await expect(page.getByRole('button', { name: 'tea \u00B7 4 min' })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
 });
