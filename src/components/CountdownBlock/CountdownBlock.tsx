@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { formatClock, toDisplayLabel } from '../../domain/duration';
 import { ADJUST_STEP_MS, canAdjust, canClearLabel } from '../../domain/timerMachine';
+import { useSettings } from '../../settings/useSettings';
 import { useTimer, useTimerActions } from '../../timer/useTimer';
 import styles from './CountdownBlock.module.css';
 import { MissedNote } from './MissedNote';
@@ -15,6 +16,7 @@ const ADJUST_BUTTONS = [
 export function CountdownBlock() {
   const view = useTimer();
   const actions = useTimerActions();
+  const { settings } = useSettings();
   useDocumentTitle(view);
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -76,7 +78,11 @@ export function CountdownBlock() {
       >
         {formatClock(view.remainingMs)}
       </div>
-      <ProgressBar value={view.progress} />
+      <ProgressBar
+        value={view.progress}
+        status={view.state.status}
+        direction={settings.progressDirection}
+      />
       {active ? (
         <div className={styles.controls}>
           <button

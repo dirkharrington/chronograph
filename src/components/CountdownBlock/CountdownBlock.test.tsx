@@ -462,17 +462,151 @@ describe('CountdownBlock focus target', () => {
   });
 });
 
-describe('ProgressBar', () => {
-  it.each([
-    [0.5, '50'],
-    [-1, '0'],
-    [7, '100'],
-    [Number.NaN, '0'],
-    [Number.POSITIVE_INFINITY, '0'],
-    [Number.NEGATIVE_INFINITY, '0'],
-  ])('maps %s to %s', (value, now) => {
-    render(<ProgressBar value={value} />);
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', now);
+/** The drawn width and the announced value must be the same number (B20). */
+function expectBar(percent: number, name: 'Elapsed' | 'Remaining') {
+  const bar = screen.getByRole('progressbar', { name });
+  expect(bar).toHaveAttribute('aria-valuenow', String(percent));
+  expect(bar.firstElementChild).toHaveStyle({ width: `${percent}%` });
+  expect(screen.getAllByRole('progressbar')).toHaveLength(1);
+}
+
+describe('ProgressBar (B20)', () => {
+  const cases: [number, number, number][] = [
+    [0, 0, 100],
+    [0.125, 13, 87],
+    [0.5, 50, 50],
+    [0.995, 100, 0],
+    [1, 100, 0],
+    [-0.2, 0, 100],
+    [1.3, 100, 0],
+    [Number.NaN, 0, 100],
+    [Number.POSITIVE_INFINITY, 0, 100],
+  ];
+
+  describe.each(['running', 'paused'] as const)('while %s', (status) => {
+    it.each(cases)('f=%s: fill %s "Elapsed", drain %s "Remaining"', (f, fill, drain) => {
+      const { unmount } = render(<ProgressBar value={f} status={status} direction="fill" />);
+      expectBar(fill, 'Elapsed');
+      unmount();
+      render(<ProgressBar value={f} status={status} direction="drain" />);
+      expectBar(drain, 'Remaining');
+    });
+  });
+
+  it('is empty when idle in both directions (positive control: running at 0 with drain is full)', () => {
+    for (const direction of ['fill', 'drain'] as const) {
+      const { unmount } = render(<ProgressBar value={0} status="idle" direction={direction} />);
+      expectBar(0, direction === 'fill' ? 'Elapsed' : 'Remaining');
+      unmount();
+    }
+    render(<ProgressBar value={0} status="running" direction="drain" />);
+    expectBar(100, 'Remaining');
+  });
+
+  it('is full with fill and empty with drain when ringing', () => {
+    const { unmount } = render(<ProgressBar value={1} status="ringing" direction="fill" />);
+    expectBar(100, 'Elapsed');
+    unmount();
+    render(<ProgressBar value={1} status="ringing" direction="drain" />);
+    expectBar(0, 'Remaining');
+  });
+});
+
+describe('CountdownBlock progress direction (B20)', () => {
+  it('idle with a missed note is 0 in both directions', () => {
+    const endedAtMs = h.clock.now() - 4_000_000;
+    h.services.storage.write(activeKey, {
+      status: 'running',
+      timer: TEA,
+      endsAtMs: endedAtMs,
+      segmentMs: 240_000,
+    });
+    const timer = createTimerController({
+      ...h.services,
+      onRingStart: () => undefined,
+      onRingStop: () => undefined,
+    });
+    const node = (
+      <AppServicesProvider services={{ ...h.services, timer }}>
+        <CountdownBlock />
+      </AppServicesProvider>
+    );
+    const { unmount } = render(node);
+    expect(screen.getByTestId('missed-note')).toBeInTheDocument();
+    expectBar(0, 'Elapsed');
+    unmount();
+    h.services.settings.update({ progressDirection: 'drain' });
+    render(node);
+    expect(screen.getByTestId('missed-note')).toBeInTheDocument();
+    expectBar(0, 'Remaining');
+  });
+
+  it('goes through the real reducer: pause, +1 min and -1 min keep fill and drain adding to 100', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+      h.scheduler.advance(180_000);
+      h.services.timer.togglePause();
+    });
+    expect(h.services.timer.getSnapshot().state.status).toBe('paused');
+    expectBar(75, 'Elapsed');
+    act(() => {
+      h.services.settings.update({ progressDirection: 'drain' });
+    });
+    expectBar(25, 'Remaining');
+    act(() => {
+      h.services.timer.adjust(60_000);
+    });
+    expectBar(40, 'Remaining');
+    act(() => {
+      h.services.settings.update({ progressDirection: 'fill' });
+    });
+    expectBar(60, 'Elapsed');
+    act(() => {
+      h.services.timer.adjust(-60_000);
+    });
+    expectBar(75, 'Elapsed');
+  });
+
+  it('starts, resets and adds a minute at 100 with drain', () => {
+    h.services.settings.update({ progressDirection: 'drain' });
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: 'x', durationSeconds: 10 });
+    });
+    expectBar(100, 'Remaining');
+    act(() => {
+      h.scheduler.advance(5_000);
+    });
+    expectBar(50, 'Remaining');
+    act(() => {
+      h.services.timer.reset();
+    });
+    expectBar(100, 'Remaining');
+    act(() => {
+      h.services.timer.togglePause();
+      h.scheduler.advance(10_000);
+    });
+    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expectBar(0, 'Remaining');
+    act(() => {
+      h.services.timer.addMinute();
+    });
+    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expectBar(100, 'Remaining');
+  });
+
+  it('flips a running bar from 75 elapsed to 25 remaining when the setting changes', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+      h.scheduler.advance(180_000);
+    });
+    expectBar(75, 'Elapsed');
+    act(() => {
+      h.services.settings.update({ progressDirection: 'drain' });
+    });
+    expectBar(25, 'Remaining');
   });
 });
 
