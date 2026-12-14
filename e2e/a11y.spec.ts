@@ -108,6 +108,21 @@ test.describe('axe in each state', () => {
     await expectNoAxeViolations(page);
   });
 
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`settings open with Rotate checked and Change every visible (${theme})`, async ({
+      page,
+    }) => {
+      await openApp(page);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      await dialog.getByRole('radio', { name: theme, exact: true }).check();
+      await dialog.getByRole('radio', { name: 'Rotate' }).check();
+      await expect(dialog.getByRole('radio', { name: 'Rotate' })).toBeChecked();
+      await expect(dialog.getByRole('group', { name: 'Change every' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('recents (grid on desktop, open sheet on the phone)', async ({ page }) => {
     await openApp(page);
     await startTimer(page, 'tea 4m');
