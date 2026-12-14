@@ -52,7 +52,9 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
   const pwa = usePwa();
   const { settings } = useSettings();
   const { manifest } = useServices();
-  const onPhoto = findBackground(manifest, settings.backgroundId) !== undefined;
+  // Rotation always shows a photo (the store drops it when the manifest has none).
+  const onPhoto =
+    settings.rotation !== null || findBackground(manifest, settings.backgroundId) !== undefined;
   useTheme(settings.theme); // keeps data-theme in step with the setting and the system
   useGlobalShortcuts();
   useAudioUnlock();

@@ -97,6 +97,19 @@ describe('text-on-photo switch', () => {
     });
     expect(shell).toHaveAttribute('data-bg', 'photo');
   });
+
+  it('is photo while rotating, even when the fixed background is Plain', () => {
+    const h = createHarness();
+    const { container } = mount(h);
+    const shell = container.querySelector('[data-bg]');
+    act(() => {
+      h.services.settings.update({
+        rotation: { intervalMinutes: 15, anchorAtMs: 1, startBackgroundId: 'mavora-lake' },
+      });
+    });
+    expect(h.services.settings.getSnapshot().backgroundId).toBe('plain');
+    expect(shell).toHaveAttribute('data-bg', 'photo');
+  });
 });
 
 describe('TimesUpAlert is always mounted', () => {

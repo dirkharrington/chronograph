@@ -12,6 +12,9 @@ export class FakeVisibility implements VisibilitySource {
       this.listeners.delete(listener);
     };
   }
+  get listenerCount(): number {
+    return this.listeners.size;
+  }
   setVisible(visible: boolean): void {
     this.visible = visible;
   }
