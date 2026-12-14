@@ -1,5 +1,22 @@
 # Contract changelog
 
+## 1.16.0 (2026-12-14)
+Backlog B10, "Rename a recent timer" (design 2, 2.1, 3.4, 3.4b, 5, T2, T3, T11; Q40-Q43). Minor and additive. No
+persisted shape changes: both schemas change their version only. A rename rewrites `label` on an existing item of
+`chronograph.recents` or `chronograph.pins`, which the v1 guards already accept, keeps `lastUsedAtMs` and order, and
+merges duplicates exactly as the guards' dedupe would, so no new key, no v2 and no migration. Older app versions in
+other tabs read the result as before. `TimerEvent` and `TimerActions` are unchanged: renaming a card never renames the
+running timer (Q42).
+- `src/domain/duration.ts`: `LabelError`, `LabelCheck`, `checkLabel` (the command bar's label rules for a name typed
+  alone).
+- `src/domain/recents.ts`: `renameTimer` (rename in place; a collision merges, keeping the newer recent, the pin, or
+  the earlier pin).
+- `RecentsStore.rename` (writes recents, then pins). `useRecents().rename` and `RenameResult`, with the announcements
+  "Renamed to <name>" and "Merged with <name>".
+- `ShortcutContext.modalOpen`: comment only. The Rename timer dialog is a native modal `<dialog>`, so the existing
+  `dialog[open]` check already turns every shortcut off while it is open.
+- If the user drops B10, this version is withdrawn before B10a lands and 1.15.0 stays current.
+
 ## 1.15.0 (2026-12-14)
 Backlog B8, "A second restart shortcut that works on Linux" (design 2.1, 2.3, 2.3.1, T11, T18; resolves Q7, with
 Q36-Q39). Minor. No persisted shape changes: both schemas change their version only. `ShortcutAction` is unchanged.

@@ -3,7 +3,7 @@
   "$id": "https://chronograph.local/contracts/storage.schema.json",
   "title": "Chronograph localStorage",
   "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions (checked against the stored value at each write; only the user's explicit 'Reset saved data' removes them), and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
-  "x-contract-version": "1.15.0",
+  "x-contract-version": "1.16.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
