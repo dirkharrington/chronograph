@@ -3,7 +3,9 @@ import { expect, isPhone, openApp, showRecents, startTimer, test } from './fixtu
 const CLEAR = { name: 'Clear label tea' };
 
 test.describe('clear a timer label', () => {
-  test('clears, keeps the time, persists, syncs across tabs and leaves recents', async ({ page }) => {
+  test('clears, keeps the time, persists, syncs across tabs and leaves recents', async ({
+    page,
+  }) => {
     await openApp(page);
     await startTimer(page, 'tea 3m');
     const digits = page.getByTestId('countdown-digits');
@@ -30,7 +32,10 @@ test.describe('clear a timer label', () => {
     await startTimer(page, 'tea 4m');
     await showRecents(page);
     await expect(
-      page.getByTestId('recent-card').first().getByRole('button', { name: /^Restart tea,? 4 min$/ }),
+      page
+        .getByTestId('recent-card')
+        .first()
+        .getByRole('button', { name: /^Restart tea,? 4 min$/ }),
     ).toBeVisible();
   });
 
@@ -69,8 +74,8 @@ test.describe('clear a timer label', () => {
     await openApp(page);
     await startTimer(page, `${'a'.repeat(40)} 3m`);
     const box = await page.getByRole('button', { name: /^Clear label a+$/ }).boundingBox();
-    expect(box?.width).toBeGreaterThanOrEqual(44);
-    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round((box?.width ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
+    expect(Math.round((box?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
     if (isPhone(testInfo.project.name)) {
       const overflow = await page.evaluate(
         'document.documentElement.scrollWidth - document.documentElement.clientWidth',

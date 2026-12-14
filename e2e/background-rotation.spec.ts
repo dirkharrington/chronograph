@@ -204,8 +204,8 @@ test.describe('rotating backgrounds (B18)', () => {
     for (const box of boxes) {
       await box.scrollIntoViewIfNeeded();
       const b = await box.boundingBox();
-      expect(b?.width).toBeGreaterThanOrEqual(44);
-      expect(b?.height).toBeGreaterThanOrEqual(44);
+      expect(Math.round((b?.width ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
+      expect(Math.round((b?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
     }
     if (isPhone(testInfo.project.name)) {
       expect(

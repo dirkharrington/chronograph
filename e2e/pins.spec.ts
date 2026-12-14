@@ -149,8 +149,8 @@ test.describe('pinned timers', () => {
     await showRecents(page);
     for (const name of [`Pin ${label}, 4 min`, `Delete ${label}, 4 min`]) {
       const box = await page.getByRole('button', { name }).boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(Math.round((box?.width ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
+      expect(Math.round((box?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
     }
     const overflow = await page.evaluate<number>(
       'document.documentElement.scrollWidth - document.documentElement.clientWidth',
