@@ -38,7 +38,13 @@ async function startAndWait(page: Page, options: OpenOptions = {}): Promise<void
 }
 
 test.describe('sound check on a desktop', () => {
-  test('a restored timer shows "locked" until the first gesture', async ({ page }) => {
+  test('a restored timer shows "locked" until the first gesture', async ({ page, browserName }) => {
+    // Same cause as e2e/audio.spec.ts: headless Firefox on a CI runner without an audio device never reaches
+    // AudioContext "running", so the "locked" line never goes. Unlock is covered by src/audio/audioService.test.ts.
+    test.skip(
+      browserName === 'firefox',
+      'headless Firefox on a CI runner never reaches AudioContext "running"',
+    );
     await openApp(page, { seed: activeRunning('tea', 240, 240_000) });
     await expect(page.getByRole('heading', { level: 1, name: 'tea' })).toBeVisible();
     await page.clock.runFor(1000);
@@ -74,6 +80,13 @@ test.describe('sound check on a desktop', () => {
 
 test.describe('sound check on an iPhone', () => {
   test.use({ userAgent: IPHONE_UA, hasTouch: true });
+  // Same cause as e2e/audio.spec.ts: headless Firefox on a CI runner without an audio device never moves an
+  // AudioContext to "running", so audio stays locked and the "locked" line never goes. The environment, not the app:
+  // soundCheck and unlock are covered by src/audio/soundCheck.test.ts and src/audio/audioService.test.ts.
+  test.skip(
+    ({ browserName }) => browserName === 'firefox',
+    'headless Firefox on a CI runner without an audio device never reaches AudioContext "running"',
+  );
 
   test('lists the background caution then the volume hint, and Settings repeats them', async ({
     page,
