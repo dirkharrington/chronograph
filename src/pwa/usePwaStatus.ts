@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { browserUpdateEnv, watchForUpdates } from './watchForUpdates';
 
 /**
  * registerType 'prompt' (ADR 0004). update() reloads THIS tab only (design 3.10): the plugin calls onNeedReload in
@@ -15,11 +16,18 @@ export function usePwaStatus(): {
   // useRegisterSW reads its options once (first render), so the callback closes over refs, not state.
   const requested = useRef(false);
   const controlling = useRef(false);
+  // The registration arrives asynchronously; `stop` removes the update-check listeners, `closed` covers an unmount first.
+  const stop = useRef<(() => void) | undefined>(undefined);
+  const closed = useRef(false);
   const {
     offlineReady: [offlineReady, setOfflineReady],
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW({
+    onRegisteredSW(_swUrl, registration) {
+      if (registration === undefined || closed.current) return;
+      stop.current = watchForUpdates(registration, browserUpdateEnv());
+    },
     onNeedReload() {
       controlling.current = true;
       if (requested.current) {
@@ -27,6 +35,14 @@ export function usePwaStatus(): {
       }
     },
   });
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      stop.current?.();
+      stop.current = undefined;
+    };
+  }, []);
   return {
     offlineReady,
     needRefresh,

@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useOnlineStatus } from './useOnlineStatus';
 import { usePwaStatus } from './usePwaStatus';
 
-type Options = { onNeedReload?: () => void };
+type Options = {
+  onNeedReload?: () => void;
+  onRegisteredSW?: (url: string, r: ServiceWorkerRegistration | undefined) => void;
+};
 
 const sw = vi.hoisted(() => ({
-  options: undefined as { onNeedReload?: () => void } | undefined,
+  options: undefined as Options | undefined,
   setOfflineReady: vi.fn(),
   setNeedRefresh: vi.fn(),
   updateServiceWorker: vi.fn(() => Promise.resolve()),
@@ -81,6 +84,32 @@ describe('usePwaStatus', () => {
     await result.current.update();
     expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('usePwaStatus update checks', () => {
+  const reg = (update: () => Promise<void>) => ({ update }) as unknown as ServiceWorkerRegistration;
+
+  it('checks for updates on visibility after registration, and stops on unmount', () => {
+    const update = vi.fn(() => Promise.resolve());
+    const { unmount } = renderHook(() => usePwaStatus());
+    sw.options?.onRegisteredSW?.('/sw.js', undefined);
+    sw.options?.onRegisteredSW?.('/sw.js', reg(update));
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(update).toHaveBeenCalledTimes(1);
+    unmount();
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not listen when the registration arrives after unmount', () => {
+    const update = vi.fn(() => Promise.resolve());
+    const { unmount } = renderHook(() => usePwaStatus());
+    unmount();
+    sw.options?.onRegisteredSW?.('/sw.js', reg(update));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(update).not.toHaveBeenCalled();
   });
 });
 
