@@ -1,7 +1,18 @@
 /* eslint-disable @typescript-eslint/unbound-method -- service methods are closures that never use `this`; useSyncExternalStore needs the stable references */
 import { useEffect, useReducer, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { useServices } from '../../app/services';
-import type { ProgressDirection, ThemeSetting } from '../../settings/settingsStore';
+import {
+  DEFAULT_ROTATION_INTERVAL_MINUTES,
+  ROTATION_INTERVALS_MINUTES,
+  rotationPhotoIds,
+  shownBackgroundId,
+  startRotation,
+} from '../../settings/backgroundRotation';
+import type {
+  ProgressDirection,
+  RotationIntervalMinutes,
+  ThemeSetting,
+} from '../../settings/settingsStore';
 import { useSettings } from '../../settings/useSettings';
 import { Credits } from './Credits';
 import styles from './SettingsDialog.module.css';
@@ -11,6 +22,12 @@ const THEMES: readonly { readonly value: ThemeSetting; readonly label: string }[
   { value: 'dark', label: 'Dark' },
   { value: 'system', label: 'System' },
 ];
+
+const INTERVAL_LABELS: Readonly<Record<RotationIntervalMinutes, string>> = {
+  5: '5 min',
+  15: '15 min',
+  60: '1 hour',
+};
 
 const DIRECTIONS: readonly { readonly value: ProgressDirection; readonly label: string }[] = [
   { value: 'fill', label: 'Fill up' },
@@ -55,7 +72,7 @@ export function SettingsDialog({
 }
 
 function SettingsBody({ onClose }: { readonly onClose: () => void }) {
-  const { manifest, audio, notifier, announce } = useServices();
+  const { manifest, audio, notifier, announce, clock } = useServices();
   const { settings, update } = useSettings();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
@@ -68,6 +85,16 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
       : permission === 'unsupported'
         ? "Notifications aren't available in this browser"
         : null;
+
+  const photoIds = rotationPhotoIds(manifest);
+  const rotating = settings.rotation !== null;
+
+  /** Starts or re-times rotation so the photo on screen stays (design 2.1). */
+  function rotateEvery(minutes: RotationIntervalMinutes): void {
+    const now = clock.now();
+    const shown = shownBackgroundId(settings, photoIds, now);
+    update({ rotation: startRotation(shown, photoIds, minutes, now) });
+  }
 
   function toggleNotifications(): void {
     if (notificationsOn) {
@@ -205,8 +232,8 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
                   name="background"
                   className={styles['tileInput']}
                   value={bg.id}
-                  checked={settings.backgroundId === bg.id}
-                  onChange={() => update({ backgroundId: bg.id })}
+                  checked={!rotating && settings.backgroundId === bg.id}
+                  onChange={() => update({ backgroundId: bg.id, rotation: null })}
                 />
                 <img className={styles['thumb']} src={bg.thumbUrl} alt="" loading="lazy" />
                 <span className={styles['srOnly']}>{bg.title}</span>
@@ -220,14 +247,52 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
                 name="background"
                 className={styles['tileInput']}
                 value="plain"
-                checked={settings.backgroundId === 'plain'}
-                onChange={() => update({ backgroundId: 'plain' })}
+                checked={!rotating && settings.backgroundId === 'plain'}
+                onChange={() => update({ backgroundId: 'plain', rotation: null })}
               />
               <span className={styles['plain']}>Plain</span>
             </label>
           </li>
+          {photoIds.length === 0 ? null : (
+            <li>
+              <label className={styles['tile']}>
+                <input
+                  type="radio"
+                  name="background"
+                  className={styles['tileInput']}
+                  value="rotate"
+                  checked={rotating}
+                  onChange={() => rotateEvery(DEFAULT_ROTATION_INTERVAL_MINUTES)}
+                />
+                <span className={styles['plain']}>Rotate</span>
+              </label>
+            </li>
+          )}
         </ul>
       </fieldset>
+
+      {settings.rotation === null ? null : (
+        <fieldset className={styles['group']}>
+          <legend className={styles['legend']}>Change every</legend>
+          <ul className={styles['themes']}>
+            {ROTATION_INTERVALS_MINUTES.map((minutes) => (
+              <li key={minutes}>
+                <label className={styles['choice']}>
+                  <input
+                    type="radio"
+                    name="rotation-interval"
+                    className={styles['radio']}
+                    value={minutes}
+                    checked={settings.rotation?.intervalMinutes === minutes}
+                    onChange={() => rotateEvery(minutes)}
+                  />
+                  <span className={styles['choiceText']}>{INTERVAL_LABELS[minutes]}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
 
       <fieldset className={styles['group']}>
         <legend className={styles['legend']}>Theme</legend>
