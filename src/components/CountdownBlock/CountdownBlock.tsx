@@ -1,5 +1,6 @@
+import { useRef } from 'react';
 import { formatClock, toDisplayLabel } from '../../domain/duration';
-import { ADJUST_STEP_MS, canAdjust } from '../../domain/timerMachine';
+import { ADJUST_STEP_MS, canAdjust, canClearLabel } from '../../domain/timerMachine';
 import { useTimer, useTimerActions } from '../../timer/useTimer';
 import styles from './CountdownBlock.module.css';
 import { MissedNote } from './MissedNote';
@@ -15,6 +16,7 @@ export function CountdownBlock() {
   const view = useTimer();
   const actions = useTimerActions();
   useDocumentTitle(view);
+  const sectionRef = useRef<HTMLElement>(null);
 
   const { state } = view;
   const idle = state.status === 'idle';
@@ -24,14 +26,42 @@ export function CountdownBlock() {
 
   return (
     <section
+      ref={sectionRef}
       className={styles.block}
       aria-labelledby="timer-label"
       tabIndex={-1}
       data-status={state.status}
     >
-      <h1 id="timer-label" className={styles.label}>
-        {label}
-      </h1>
+      <div className={styles.labelRow}>
+        <h1 id="timer-label" className={styles.label}>
+          {label}
+        </h1>
+        {canClearLabel(state) ? (
+          <button
+            type="button"
+            className={`${styles.button} ${styles.iconButton}`}
+            title="Clear label"
+            onClick={() => {
+              actions.clearLabel();
+              sectionRef.current?.focus();
+            }}
+          >
+            <svg
+              className={styles.icon}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M6 6L18 18M18 6L6 18" />
+            </svg>
+            <span className={styles.srOnly}>Clear label {label}</span>
+          </button>
+        ) : null}
+      </div>
       {paused ? (
         <span className={styles.badge} data-testid="paused-badge">
           Paused

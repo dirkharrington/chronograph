@@ -274,10 +274,10 @@ describe('CountdownBlock adjust row (B1)', () => {
       h.services.timer.start(TEA);
     });
     const names = () => screen.getAllByRole('button').map((b) => b.textContent);
-    expect(names()).toEqual(['Pause', 'Reset', MINUS, '+1 min']);
+    expect(names()).toEqual(['Clear label tea', 'Pause', 'Reset', MINUS, '+1 min']);
     expect(group()).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Pause' }));
-    expect(names()).toEqual(['Resume', 'Reset', MINUS, '+1 min']);
+    expect(names()).toEqual(['Clear label tea', 'Resume', 'Reset', MINUS, '+1 min']);
   });
 
   it('shows neither button when idle, idle with a missed note, or ringing', () => {
@@ -344,6 +344,110 @@ describe('CountdownBlock adjust row (B1)', () => {
     const plus = screen.getByRole('button', { name: '+1 min' });
     expect(plus).toHaveAttribute('aria-disabled', 'true');
     expect(plus).not.toBeDisabled();
+  });
+});
+
+describe('CountdownBlock clear label (B22)', () => {
+  const clearBtn = () => screen.queryByRole('button', { name: /^Clear label/ });
+
+  it('renders after the h1, before Pause, outside the h1, with a decorative svg', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+    });
+    const btn = screen.getByRole('button', { name: 'Clear label tea' });
+    const h1 = screen.getByRole('heading', { level: 1 });
+    expect(btn).toHaveAttribute('title', 'Clear label');
+    expect(h1).toHaveTextContent(/^tea$/);
+    expect(h1.contains(btn)).toBe(false);
+    expect(h1.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const pause = screen.getByRole('button', { name: 'Pause' });
+    expect(btn.compareDocumentPosition(pause) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const svg = btn.querySelector('svg');
+    expect(svg).toHaveAttribute('aria-hidden', 'true');
+    expect(svg).toHaveAttribute('focusable', 'false');
+    expect(svg?.querySelector('title')).toBeNull();
+  });
+
+  it('clears running: heading Timer, digits kept, focus on the section, announced, title updated', async () => {
+    const user = userEvent.setup();
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+    });
+    expect(document.title).toBe('4:00 · tea · Chronograph');
+    const digits = screen.getByTestId('countdown-digits').textContent;
+    await user.click(screen.getByRole('button', { name: 'Clear label tea' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Timer');
+    expect(clearBtn()).toBeNull();
+    expect(screen.getByTestId('countdown-digits').textContent).toBe(digits);
+    expect(document.activeElement).toBe(
+      document.querySelector('section[aria-labelledby="timer-label"]'),
+    );
+    expect(screen.getByTestId('live-announcer')).toHaveTextContent('Label cleared');
+    expect(document.title).toBe('4:00 · Chronograph');
+  });
+
+  it('clears paused and keeps the badge and Resume', async () => {
+    const user = userEvent.setup();
+    render(ui());
+    act(() => {
+      h.services.timer.start(TEA);
+      h.services.timer.pause();
+    });
+    await user.click(screen.getByRole('button', { name: 'Clear label tea' }));
+    expect(screen.getByTestId('paused-badge')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(clearBtn()).toBeNull();
+  });
+
+  it('is absent for idle, missed, ringing and unnamed (positive control: named renders it)', () => {
+    render(ui());
+    expect(clearBtn()).toBeNull();
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 240 });
+    });
+    expect(clearBtn()).toBeNull();
+    act(() => {
+      h.services.timer.start(TEA);
+    });
+    expect(clearBtn()).not.toBeNull();
+    act(() => {
+      h.scheduler.advance(240_000);
+    });
+    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(clearBtn()).toBeNull();
+  });
+
+  it('does not render the missed-note idle state with the button', () => {
+    h.services.storage.write(activeKey, {
+      status: 'running',
+      timer: TEA,
+      endsAtMs: h.clock.now() - 4_000_000,
+      segmentMs: 240_000,
+    });
+    const timer = createTimerController({
+      ...h.services,
+      onRingStart: () => undefined,
+      onRingStop: () => undefined,
+    });
+    render(
+      <AppServicesProvider services={{ ...h.services, timer }}>
+        <CountdownBlock />
+      </AppServicesProvider>,
+    );
+    expect(clearBtn()).toBeNull();
+  });
+
+  it('renders a hostile label as text only', () => {
+    render(ui());
+    act(() => {
+      h.services.timer.start({ label: '<img src=x onerror=alert(1)>', durationSeconds: 60 });
+    });
+    expect(
+      screen.getByRole('button', { name: 'Clear label <img src=x onerror=alert(1)>' }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('section img')).toBeNull();
   });
 });
 

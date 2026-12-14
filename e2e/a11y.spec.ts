@@ -22,6 +22,7 @@ test.describe('axe in each state', () => {
     await startTimer(page, 'tea 4m');
     await expect(page.getByTestId('countdown-digits')).toHaveText('4:00');
     await expect(page.getByRole('group', { name: 'Adjust time' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear label tea' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
 
@@ -31,6 +32,7 @@ test.describe('axe in each state', () => {
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(page.getByTestId('paused-badge')).toBeVisible();
     await expect(page.getByRole('group', { name: 'Adjust time' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear label tea' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
 
@@ -43,6 +45,7 @@ test.describe('axe in each state', () => {
     await startTimer(page, 'tea 4m');
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(page.getByRole('group', { name: 'Adjust time' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear label tea' })).toBeVisible();
     await expectNoAxeViolations(page);
   });
 
