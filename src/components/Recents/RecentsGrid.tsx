@@ -46,11 +46,12 @@ export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
               data-testid="recent-card"
               data-pinned={item.pinned ? 'true' : 'false'}
             >
+              {/* index is 0..9 (at most 10 cards), so the value is never null */}
               <button
                 type="button"
                 id={`recent-restart-${item.id}`}
                 className={styles.restart}
-                aria-keyshortcuts={restartKeyShortcuts(index, altDigits) ?? undefined}
+                aria-keyshortcuts={restartKeyShortcuts(index, altDigits) as string}
                 onClick={() => recents.restart(index)}
               >
                 <span className={styles.srOnly}>Restart</span>{' '}

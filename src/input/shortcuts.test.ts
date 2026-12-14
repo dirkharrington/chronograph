@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { resolveShortcut, restartKeyShortcuts, type KeyLike, type ShortcutContext } from './shortcuts';
+import {
+  resolveShortcut,
+  restartKeyShortcuts,
+  type KeyLike,
+  type ShortcutContext,
+} from './shortcuts';
 
 const key = (k: string, extra: Partial<KeyLike> = {}): KeyLike => ({
   key: k,
@@ -171,22 +176,28 @@ describe('Alt+Shift+digit (B8)', () => {
     key(k, { code, altKey: true, shiftKey: true, ...extra });
   const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
-  it.each(['!', '\u2044', '1', '&'])('restarts card N for key %s, any target, status, altDigits', (k) => {
-    for (const altDigits of [true, false]) {
-      for (const target of ['other', 'interactive', 'text-input', 'command-bar'] as const) {
-        for (const status of ['idle', 'running', 'paused', 'ringing'] as const) {
-          digits.forEach((n, i) => {
-            expect(
-              resolveShortcut(altShift(`Digit${n}`, k), ctx({ altDigits, target, status })),
-            ).toEqual({ type: 'restartRecent', index: i });
-          });
+  it.each(['!', '\u2044', '1', '&'])(
+    'restarts card N for key %s, any target, status, altDigits',
+    (k) => {
+      for (const altDigits of [true, false]) {
+        for (const target of ['other', 'interactive', 'text-input', 'command-bar'] as const) {
+          for (const status of ['idle', 'running', 'paused', 'ringing'] as const) {
+            digits.forEach((n, i) => {
+              expect(
+                resolveShortcut(altShift(`Digit${n}`, k), ctx({ altDigits, target, status })),
+              ).toEqual({ type: 'restartRecent', index: i });
+            });
+          }
         }
       }
-    }
-  });
+    },
+  );
   it('plain Alt+digit needs altDigits (positive controls: altDigits true, and Alt+Shift)', () => {
     const plain = key('1', { code: 'Digit1', altKey: true });
-    expect(resolveShortcut(plain, ctx({ altDigits: true }))).toEqual({ type: 'restartRecent', index: 0 });
+    expect(resolveShortcut(plain, ctx({ altDigits: true }))).toEqual({
+      type: 'restartRecent',
+      index: 0,
+    });
     expect(resolveShortcut(plain, ctx({ altDigits: false }))).toBeNull();
     expect(resolveShortcut(altShift('Digit1'), ctx({ altDigits: false }))).toEqual({
       type: 'restartRecent',
