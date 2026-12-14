@@ -12,12 +12,20 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 
 ## Status
 
-| ID                                                    | Status                               |
-| ----------------------------------------------------- | ------------------------------------ |
-| B19                                                   | Done (PR #15)                        |
-| B1                                                    | Designed (PR #16), build not started |
-| B4, B5, B6, B7, B8, B10, B12, B18, B20, B21, B22, B23 | Accepted, not started                |
-| All others                                            | Proposed, awaiting a decision        |
+| ID                         | Status                                                               |
+| -------------------------- | -------------------------------------------------------------------- |
+| B19                        | Done (PR #15)                                                        |
+| B1                         | Done (design PR #16, build PR #20)                                   |
+| B21                        | Done (PR #21)                                                        |
+| B23                        | Done (PR #22)                                                        |
+| B22                        | Done (design PR #23, build PR #24)                                   |
+| B18, B20                   | Designed (PR #25), building                                          |
+| B4, B5                     | Accepted, starting after the B18/B20 design merges                   |
+| B6, B7, B8, B10, B12       | Accepted, not started                                                |
+| B9                         | Accepted, not started                                                |
+| B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal  |
+| B16                        | Accepted, not started; reopens the "several timers at once" non-goal |
+| B2, B3, B11, B14, B15, B17 | Discarded (2026-12-13)                                               |
 
 ## Baseline
 
@@ -201,14 +209,14 @@ As a user, I want the Settings dialog's Close button to stay on screen when I sc
 
 ## Release groupings
 
-- **Now: B1, B2, B3, B5.** These have the most everyday value at low risk. B2 and B3 share one settings migration, and B5 catches Safari problems before more UI ships.
-- **Next: B4, B7, B8, B12, B10.** This is the recents and presets work. B4 and B7 should share one storage version bump.
-- **Later: B6, B9, B11, and B13–B17.** These need a CSP or input review, or your decision to reverse a non-goal.
+- **Done:** B1, B19, B21, B22, B23.
+- **Now:** B18 and B20 (one design, one storage key), then B5 and B4.
+- **Next:** B7, B8, B10, B12, and B9. B4 and B7 should share one storage change.
+- **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
+- **Discarded:** B2, B3, B11, B14, B15, B17.
 
 ## Open questions
 
-1. Should auto-silence (B3) default to Never, which keeps today's behaviour, or to a limit such as 10 minutes?
-2. Is any non-goal worth reopening? A clock-time alarm (B13) is the cheapest; several timers at once (B16) is the costliest.
-3. For favicon progress (B6), is widening the CSP to `img-src blob:` acceptable, or should it use static icons only?
-4. Should pinned timers (B4) count toward the 10, or have their own allowance?
-5. Should the Firefox and WebKit tests (B5) become blocking once they're stable?
+1. For favicon progress (B6), is widening the CSP to `img-src blob:` acceptable, or should it use static icons only?
+2. Should pinned timers (B4) count toward the 10, or have their own allowance?
+3. Should the Firefox and WebKit tests (B5) become blocking once they're stable?
