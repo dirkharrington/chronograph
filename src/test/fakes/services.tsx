@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { createAlarm, type Alarm } from '../../alerts/alarm';
 import type { Notifier } from '../../alerts/notifier';
 import { manifest } from '../../assets/assets';
-import type { AudioService } from '../../audio/audioService';
+import type { AudioService, AudioStatus } from '../../audio/audioService';
+import type { DeviceTraits } from '../../platform/device';
 import { AppServicesProvider, type AppServices } from '../../app/services';
 import { createPresetsStore } from '../../presets/presetsStore';
 import { createRecentsStore } from '../../recents/recentsStore';
@@ -26,11 +27,16 @@ export interface Harness {
   readonly events: FakeStorageEvents;
   readonly alarm: Alarm;
   readonly audioCalls: string[];
+  /** Sets the fake audio status and tells subscribers (starts 'ready'). */
+  readonly setAudioStatus: (status: AudioStatus) => void;
   readonly Wrapper: (props: { children: ReactNode }) => React.JSX.Element;
 }
 
 /** Real stores and controller over fake clock, scheduler and storage; recording audio and notifier. */
-export function createHarness(stored?: TimerState): Harness {
+export function createHarness(
+  stored?: TimerState,
+  options: { readonly device?: DeviceTraits } = {},
+): Harness {
   const clock = new FakeClock(1_000_000);
   const scheduler = new ManualScheduler(clock);
   const visibility = new FakeVisibility();
@@ -46,9 +52,14 @@ export function createHarness(stored?: TimerState): Harness {
     newId: () => `20000000-0000-4000-8000-${String(++presetSeq).padStart(12, '0')}`,
   });
   const audioCalls: string[] = [];
+  let audioStatus: AudioStatus = 'ready';
+  const audioListeners = new Set<() => void>();
   const audio: AudioService = {
-    getStatus: () => 'ready',
-    subscribe: () => () => undefined,
+    getStatus: () => audioStatus,
+    subscribe(listener) {
+      audioListeners.add(listener);
+      return () => audioListeners.delete(listener);
+    },
     unlock: () => Promise.resolve(),
     preview: () => Promise.resolve(),
     startLoop(soundId) {
@@ -94,10 +105,26 @@ export function createHarness(stored?: TimerState): Harness {
     timer,
     audio,
     notifier,
+    device: options.device ?? { appleTouch: false, mobile: false, audioSession: false },
     announce: () => undefined,
+  };
+  const setAudioStatus = (status: AudioStatus): void => {
+    audioStatus = status;
+    audioListeners.forEach((l) => l());
   };
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <AppServicesProvider services={services}>{children}</AppServicesProvider>
   );
-  return { services, clock, scheduler, visibility, backend, events, alarm, audioCalls, Wrapper };
+  return {
+    services,
+    clock,
+    scheduler,
+    visibility,
+    backend,
+    events,
+    alarm,
+    audioCalls,
+    setAudioStatus,
+    Wrapper,
+  };
 }

@@ -6,6 +6,7 @@ import { useTimer, useTimerActions } from '../../timer/useTimer';
 import styles from './CountdownBlock.module.css';
 import { MissedNote } from './MissedNote';
 import { ProgressBar } from './ProgressBar';
+import { SoundCheckNotice } from './SoundCheckNotice';
 import { useDocumentTitle } from './useDocumentTitle';
 
 const ADJUST_BUTTONS = [
@@ -125,6 +126,7 @@ export function CountdownBlock() {
           })}
         </div>
       ) : null}
+      <SoundCheckNotice sectionRef={sectionRef} />
       {idle && view.missed !== null ? (
         <MissedNote
           missed={view.missed}

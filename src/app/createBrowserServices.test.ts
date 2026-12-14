@@ -10,13 +10,14 @@ import {
 } from './createBrowserServices';
 
 type Over = Record<string, unknown>;
+const baseNavigator = { userAgent: '', platform: '', maxTouchPoints: 0 };
 
 /** A Window stand-in that forwards events and timers to the jsdom window, with per-test overrides. */
 function makeWin(over: Over = {}): Window {
   const win: Over = {
     document,
     crypto: window.crypto,
-    navigator: {},
+    navigator: baseNavigator,
     localStorage: window.localStorage,
     setTimeout: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
     clearTimeout: (h: number) => window.clearTimeout(h),
@@ -25,7 +26,8 @@ function makeWin(over: Over = {}): Window {
     focus: vi.fn(),
     fetch: vi.fn(),
   };
-  for (const [key, value] of Object.entries(over)) {
+  for (const [key, given] of Object.entries(over)) {
+    const value = key === 'navigator' ? { ...baseNavigator, ...(given as Over) } : given;
     Object.defineProperty(win, key, {
       value,
       configurable: true,
@@ -159,6 +161,25 @@ describe('createBrowserServices', () => {
     const services = createBrowserServices(makeWin());
     services.recents.add({ label: 'tea', durationSeconds: 240 });
     expect(services.recents.getSnapshot()[0]?.id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('reads the device from the window navigator', () => {
+    const iphone = {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+      audioSession: { type: 'auto' },
+    };
+    expect(createBrowserServices(makeWin({ navigator: iphone })).device).toEqual({
+      appleTouch: true,
+      mobile: true,
+      audioSession: true,
+    });
+    expect(createBrowserServices(makeWin()).device).toEqual({
+      appleTouch: false,
+      mobile: false,
+      audioSession: false,
+    });
   });
 
   it('has a placeholder announce (the provider owns the live region)', () => {

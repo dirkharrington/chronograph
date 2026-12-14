@@ -10,6 +10,7 @@ import {
 } from '../audio/audioService';
 import { synthRecipes } from '../audio/synthRecipes';
 import type { OfflineAudioContextLike } from '../audio/synth';
+import { detectDevice } from '../platform/device';
 import type { Clock, Scheduler, StorageEventSource, VisibilitySource } from '../platform/types';
 import { createPresetsStore } from '../presets/presetsStore';
 import { createRecentsStore } from '../recents/recentsStore';
@@ -189,6 +190,7 @@ export function createBrowserServices(
     timer,
     audio,
     notifier,
+    device: detectDevice(win.navigator),
     // The live region belongs to AppServicesProvider, which supplies its own `announce` to the tree.
     announce: () => undefined,
   };

@@ -140,3 +140,44 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
+
+.soundCheck {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--card-min) * 4);
+  padding: var(--space-3);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  text-align: start;
+}
+
+.soundCheckTitle {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.soundCheckList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.soundCheckItem {
+  padding-inline-start: var(--space-2);
+  border-inline-start: calc(var(--border-thin) * 3) solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.soundCheckProblem {
+  border-inline-start-color: var(--color-danger);
+}
