@@ -233,7 +233,7 @@ describe('Alt+digit shortcuts', () => {
     act(() => {
       h.services.recents.add({ label: 'tea', durationSeconds: 240 });
     });
-    fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', altKey: true });
+    fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', altKey: true, shiftKey: true });
     expect(h.services.timer.getSnapshot().state).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },

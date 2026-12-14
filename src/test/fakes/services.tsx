@@ -105,7 +105,7 @@ export function createHarness(
     timer,
     audio,
     notifier,
-    device: options.device ?? { appleTouch: false, mobile: false, audioSession: false },
+    device: options.device ?? { appleTouch: false, mobile: false, audioSession: false, altDigitsTaken: false },
     announce: () => undefined,
   };
   const setAudioStatus = (status: AudioStatus): void => {

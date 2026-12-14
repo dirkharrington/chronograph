@@ -9,9 +9,11 @@ import { RecentsArea } from './RecentsArea';
 const layout = vi.hoisted(() => ({ value: 'desktop' }));
 vi.mock('../../theme/breakpoints', () => ({ useLayout: () => layout.value }));
 
-function setup(phone = false) {
+const TAKEN = { appleTouch: false, mobile: false, audioSession: false, altDigitsTaken: true };
+
+function setup(phone = false, altDigitsTaken = false) {
   layout.value = phone ? 'phone' : 'desktop';
-  const h = createHarness();
+  const h = createHarness(undefined, { device: { ...TAKEN, altDigitsTaken } });
   const view = render(
     <h.Wrapper>
       <main>
@@ -163,10 +165,10 @@ describe('RecentsArea list', () => {
     const cards = screen.getAllByTestId('recent-card');
     expect(cards).toHaveLength(3);
     const restart = screen.getByRole('button', { name: 'Restart tea 4 min' });
-    expect(restart).toHaveAttribute('aria-keyshortcuts', 'Alt+1');
+    expect(restart).toHaveAttribute('aria-keyshortcuts', 'Alt+Shift+1 Alt+1');
     expect(screen.getByRole('button', { name: 'Restart 1 min' })).toHaveAttribute(
       'aria-keyshortcuts',
-      'Alt+2',
+      'Alt+Shift+2 Alt+2',
     );
     expect(screen.getByRole('button', { name: 'Restart ab 1 min 30 s' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete 1 min' })).toBeInTheDocument();
@@ -180,7 +182,35 @@ describe('RecentsArea list', () => {
     );
     expect(screen.getByRole('button', { name: 'Restart t9 1 min 9 s' })).toHaveAttribute(
       'aria-keyshortcuts',
-      'Alt+0',
+      'Alt+Shift+0 Alt+0',
+    );
+  });
+
+  it('lists only Alt+Shift where Alt+digit is taken, and all ten cards in screen order', () => {
+    const { h } = setup(false, true);
+    seed(
+      h,
+      Array.from({ length: 10 }, (_, i): [string, number] => [`t${i}`, 60 + i]),
+    );
+    const keys = screen
+      .getAllByRole('button', { name: /^Restart / })
+      .map((b) => b.getAttribute('aria-keyshortcuts'));
+    expect(keys).toEqual(
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((n) => `Alt+Shift+${n}`),
+    );
+  });
+
+  it('lists both bindings on all ten cards when Alt+digit is free (positive control)', () => {
+    const { h } = setup();
+    seed(
+      h,
+      Array.from({ length: 10 }, (_, i): [string, number] => [`t${i}`, 60 + i]),
+    );
+    const keys = screen
+      .getAllByRole('button', { name: /^Restart / })
+      .map((b) => b.getAttribute('aria-keyshortcuts'));
+    expect(keys).toEqual(
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((n) => `Alt+Shift+${n} Alt+${n}`),
     );
   });
 
@@ -308,7 +338,7 @@ describe('RecentsArea pins (B4)', () => {
     ]);
     expect(screen.getByRole('button', { name: 'Restart a 1 min' })).toHaveAttribute(
       'aria-keyshortcuts',
-      'Alt+1',
+      'Alt+Shift+1 Alt+1',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Pin b, 2 min' }));
     const unpin = screen.getByRole('button', { name: 'Unpin b, 2 min' });
@@ -318,7 +348,7 @@ describe('RecentsArea pins (B4)', () => {
     expect(unpin.closest('li')).toHaveAttribute('data-pinned', 'true');
     expect(screen.getByRole('button', { name: 'Restart b 2 min' })).toHaveAttribute(
       'aria-keyshortcuts',
-      'Alt+1',
+      'Alt+Shift+1 Alt+1',
     );
     expect(screen.getByTestId('live-announcer')).toHaveTextContent('Pinned b, 2 min');
   });

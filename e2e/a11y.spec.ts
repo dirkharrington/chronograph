@@ -76,6 +76,18 @@ test.describe('axe in each state', () => {
     await expectNoAxeViolations(page);
   });
 
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`settings with Keyboard shortcuts open (${theme})`, async ({ page }) => {
+      await openApp(page);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      await dialog.getByRole('radio', { name: theme, exact: true }).check();
+      await dialog.getByText('Keyboard shortcuts').click();
+      await expect(dialog.getByTestId('keyboard-shortcuts')).toHaveAttribute('open', '');
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('settings open in the dark theme, then the page in the dark theme', async ({ page }) => {
     await openApp(page);
     await page.getByRole('button', { name: 'Settings' }).click();

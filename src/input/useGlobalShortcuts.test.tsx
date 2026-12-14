@@ -37,9 +37,17 @@ function Page() {
   );
 }
 
-function setup(): Harness {
-  const h = createHarness();
-  h.services.recents.add({ label: 'tea', durationSeconds: 240 });
+const device = (altDigitsTaken: boolean) => ({
+  appleTouch: false,
+  mobile: false,
+  audioSession: false,
+  altDigitsTaken,
+});
+
+function setup(altDigitsTaken = false, cards = 1): Harness {
+  const h = createHarness(undefined, { device: device(altDigitsTaken) });
+  for (let i = cards; i >= 1; i--)
+    h.services.recents.add({ label: `tea${i}`, durationSeconds: 240 + i });
   render(<Page />, { wrapper: h.Wrapper });
   return h;
 }
@@ -82,6 +90,86 @@ describe('useGlobalShortcuts', () => {
     expect(status()).toBe('idle');
     await user.keyboard('{Alt>}2{/Alt}');
     expect(status()).toBe('idle');
+  });
+
+  it('prevents default for Alt+digit and Alt+Shift+digit when Alt+digit is free', () => {
+    setup(false, 3);
+    const seen: boolean[] = [];
+    const spy = (e: KeyboardEvent) => {
+      if (e.code === 'Digit1') seen.push(e.defaultPrevented);
+    };
+    window.addEventListener('keydown', spy);
+    for (const shiftKey of [false, true]) {
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: '1',
+            code: 'Digit1',
+            altKey: true,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      expect(status()).toBe('running');
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+    }
+    window.removeEventListener('keydown', spy);
+    expect(seen).toEqual([true, true]);
+  });
+
+  it('where Alt+digit is taken, leaves it alone but Alt+Shift+digit restarts (positive control)', () => {
+    setup(true, 3);
+    const seen: boolean[] = [];
+    const spy = (e: KeyboardEvent) => {
+      if (e.code === 'Digit1') seen.push(e.defaultPrevented);
+    };
+    window.addEventListener('keydown', spy);
+    const press = (shiftKey: boolean) =>
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: '1',
+            code: 'Digit1',
+            altKey: true,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    press(false);
+    expect(status()).toBe('idle');
+    expect(seen).toEqual([false]);
+    press(true);
+    expect(status()).toBe('running');
+    expect(seen).toEqual([false, true]);
+    window.removeEventListener('keydown', spy);
+  });
+
+  it('Alt+Shift+digit in the bar restarts that card and types nothing', () => {
+    const h = setup(true, 3);
+    bar().focus();
+    const event = new KeyboardEvent('keydown', {
+      key: '@',
+      code: 'Digit2',
+      altKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      bar().dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(bar()).toHaveValue('');
+    expect(h.services.timer.getSnapshot().state).toMatchObject({
+      status: 'running',
+      timer: { label: 'tea2' },
+    });
   });
 
   it('Space toggles pause on a non-interactive target, not on a button or an input', async () => {

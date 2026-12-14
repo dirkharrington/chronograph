@@ -174,11 +174,13 @@ describe('createBrowserServices', () => {
       appleTouch: true,
       mobile: true,
       audioSession: true,
+      altDigitsTaken: false,
     });
     expect(createBrowserServices(makeWin()).device).toEqual({
       appleTouch: false,
       mobile: false,
       audioSession: false,
+      altDigitsTaken: false,
     });
   });
 

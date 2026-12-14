@@ -1,17 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { formatDuration, toDisplayLabel } from '../../domain/duration';
 import { MAX_PINNED } from '../../domain/recents';
+import { useServices } from '../../app/services';
+import { restartKeyShortcuts } from '../../input/shortcuts';
 import { useRecents } from '../../recents/useRecents';
 import styles from './Recents.module.css';
-
-/** Alt+1..Alt+9, then Alt+0 for the tenth card (design 2.3). */
-function shortcutFor(index: number): string {
-  return `Alt+${(index + 1) % 10}`;
-}
 
 /** The `ol` of cards. After a delete, focus goes to the next card, else the previous one, else `focusHeading`. */
 export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
   const recents = useRecents();
+  const altDigits = !useServices().device.altDigitsTaken;
   const { items } = recents;
   // The toggled card moves, which can drop focus in some browsers, so focus goes back to its button after the render.
   const focusAfter = useRef<string | null>(null);
@@ -48,11 +46,12 @@ export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
               data-testid="recent-card"
               data-pinned={item.pinned ? 'true' : 'false'}
             >
+              {/* index is 0..9 (at most 10 cards), so the value is never null */}
               <button
                 type="button"
                 id={`recent-restart-${item.id}`}
                 className={styles.restart}
-                aria-keyshortcuts={shortcutFor(index)}
+                aria-keyshortcuts={restartKeyShortcuts(index, altDigits) as string}
                 onClick={() => recents.restart(index)}
               >
                 <span className={styles.srOnly}>Restart</span>{' '}

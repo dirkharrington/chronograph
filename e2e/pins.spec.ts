@@ -1,5 +1,7 @@
 import type { Locator } from '@playwright/test';
-import { expect, isPhone, openApp, showRecents, startTimer, test } from './fixtures';
+import { expect, isPhone, openApp, showRecents, startTimer, test, WINDOWS_UA } from './fixtures';
+
+test.use({ userAgent: WINDOWS_UA }); // the Alt tests need a user agent with a free Alt+digit
 
 const WORDS = [
   'alpha',

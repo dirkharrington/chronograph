@@ -6,6 +6,8 @@ export interface DeviceTraits {
   readonly mobile: boolean;
   /** navigator.audioSession !== undefined (Safari 16.4+). */
   readonly audioSession: boolean;
+  /** userAgent matches /\b(?:X11|Linux|CrOS)\b/ (case-sensitive): plain Alt+digit belongs to the browser or desktop. */
+  readonly altDigitsTaken: boolean;
 }
 
 export function detectDevice(nav: {
@@ -20,5 +22,10 @@ export function detectDevice(nav: {
     (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
   const mobile =
     appleTouch || nav.userAgentData?.mobile === true || nav.userAgent.includes('Android');
-  return { appleTouch, mobile, audioSession: nav.audioSession !== undefined };
+  return {
+    appleTouch,
+    mobile,
+    audioSession: nav.audioSession !== undefined,
+    altDigitsTaken: /\b(?:X11|Linux|CrOS)\b/.test(nav.userAgent),
+  };
 }

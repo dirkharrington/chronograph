@@ -26,6 +26,42 @@ describe('detectDevice', () => {
     expect(detectDevice({ userAgent, platform, maxTouchPoints })).toMatchObject(expected);
   });
 
+  it.each([
+    [
+      'Ubuntu Firefox',
+      'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0',
+    ],
+    [
+      'Linux Chrome',
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Safari/537.36',
+    ],
+    ['FreeBSD Firefox', 'Mozilla/5.0 (X11; FreeBSD amd64; rv:124.0) Gecko/20100101 Firefox/124.0'],
+    [
+      'ChromeOS',
+      'Mozilla/5.0 (X11; CrOS x86_64 15662.76.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Safari/537.36',
+    ],
+    ['Android Chrome', ANDROID],
+  ])('marks Alt+digit as taken on %s', (_name, userAgent) => {
+    expect(detectDevice({ userAgent, platform: '', maxTouchPoints: 0 }).altDigitsTaken).toBe(true);
+  });
+
+  it.each([
+    ['Windows Chrome', WINDOWS_CHROME],
+    [
+      'Windows Firefox',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0',
+    ],
+    ['Windows Edge', `${WINDOWS_CHROME} Edg/123.0`],
+    ['macOS Safari', MAC],
+    ['iPhone Safari', IPHONE_SAFARI],
+    [
+      'jsdom lower-case linux',
+      'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/22.0',
+    ],
+  ])('leaves Alt+digit free on %s', (_name, userAgent) => {
+    expect(detectDevice({ userAgent, platform: '', maxTouchPoints: 0 }).altDigitsTaken).toBe(false);
+  });
+
   it('treats userAgentData.mobile as mobile', () => {
     const base = { userAgent: WINDOWS_CHROME, platform: 'Win32', maxTouchPoints: 0 };
     expect(detectDevice({ ...base, userAgentData: { mobile: true } }).mobile).toBe(true);

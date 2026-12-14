@@ -85,6 +85,12 @@ export const test = base.extend<{ csp: CspViolation[]; localhostUpgrade: void }>
 
 export { expect };
 
+/** CI runs on Linux, whose headless user agent has "Linux" (so plain Alt+digit is off). Alt tests pin one of these. */
+export const WINDOWS_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Safari/537.36';
+export const LINUX_FIREFOX_UA =
+  'Mozilla/5.0 (X11; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0';
+
 export function isPhone(projectName: string): boolean {
   return projectName === 'phone';
 }
