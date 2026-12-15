@@ -88,6 +88,26 @@ export function normaliseLabel(raw: string): string | null {
   return cleaned === '' ? null : cleaned;
 }
 
+/** A subset of ParseError, so the command bar's messages apply unchanged. */
+export type LabelError = 'input-too-long' | 'label-too-long';
+export type LabelCheck =
+  | { readonly ok: true; readonly label: string | null }
+  | { readonly ok: false; readonly error: LabelError };
+
+/**
+ * The command bar's label rules for a name typed on its own (the Rename field). Reads no duration:
+ * "5m" and "tea 4m" are names here. Linear time, never throws.
+ */
+export function checkLabel(raw: string): LabelCheck {
+  if (raw.length > MAX_INPUT_CODE_UNITS) return { ok: false, error: 'input-too-long' };
+  if (Array.from(raw).length > MAX_INPUT_LENGTH) return { ok: false, error: 'input-too-long' };
+  const label = normaliseLabel(raw);
+  if (label !== null && Array.from(label).length > MAX_LABEL_LENGTH) {
+    return { ok: false, error: 'label-too-long' };
+  }
+  return { ok: true, label };
+}
+
 /** Label made safe for display outside React text (document.title, system notifications). */
 export function toDisplayLabel(raw: string | null): string | null {
   if (raw === null) return null;

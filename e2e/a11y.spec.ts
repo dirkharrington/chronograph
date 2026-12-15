@@ -161,6 +161,31 @@ test.describe('axe in each state', () => {
     });
   }
 
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`recents with Rename buttons, and the open Rename dialog with an error (${theme})`, async ({
+      page,
+    }) => {
+      await openApp(page);
+      await startTimer(page, 'tea 4m');
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('radio', { name: theme, exact: true }).check();
+      await page.keyboard.press('Escape');
+      await showRecents(page);
+      await expect(page.getByRole('button', { name: 'Rename tea, 4 min' })).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.getByRole('button', { name: 'Rename tea, 4 min' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Rename timer' });
+      await dialog.getByRole('textbox', { name: 'Name' }).fill('a'.repeat(41));
+      await dialog.getByRole('textbox', { name: 'Name' }).press('Enter');
+      await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+      await expect(dialog.locator('#rename-hint')).toHaveText('Name up to 40 characters');
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('recents empty (preset chips)', async ({ page }) => {
     await openApp(page);
     await expect(page.getByRole('button', { name: '25 min' })).toBeVisible();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  checkLabel,
   formatClock,
   formatDuration,
   MAX_INPUT_CODE_UNITS,
@@ -361,5 +362,98 @@ describe('formatClock', () => {
     [Number.NEGATIVE_INFINITY, '0:00'],
   ])('%f ms -> %s', (ms, text) => {
     expect(formatClock(ms)).toBe(text);
+  });
+});
+
+describe('checkLabel', () => {
+  const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
+  const SCOT = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+  const ok = (label: string | null) => ({ ok: true, label });
+
+  it.each([
+    ['tea', 'tea'],
+    ['  Tea   time ', 'Tea time'],
+    ['', null],
+    ['   ', null],
+    ['\u200B', null],
+    ['te\u202Ea', 'tea'],
+    [FAMILY, FAMILY],
+    [SCOT, SCOT],
+    ['5m', '5m'],
+    ['tea 4m', 'tea 4m'],
+  ])('%j gives %j', (raw, label) => {
+    expect(checkLabel(raw)).toEqual(ok(label));
+  });
+
+  it('allows 40 code points with a ZWJ emoji and refuses 41', () => {
+    const name = FAMILY + 'a'.repeat(33);
+    expect(Array.from(name)).toHaveLength(40);
+    expect(checkLabel(name)).toEqual(ok(name));
+    expect(checkLabel(name + 'a')).toEqual({ ok: false, error: 'label-too-long' });
+  });
+
+  it('separates the input limits from the label limit', () => {
+    expect(checkLabel('a'.repeat(81))).toEqual({ ok: false, error: 'input-too-long' });
+    expect(checkLabel('a'.repeat(161))).toEqual({ ok: false, error: 'input-too-long' });
+    expect(checkLabel('\u{1F600}'.repeat(80))).toEqual({ ok: false, error: 'label-too-long' });
+    expect(checkLabel('\u{1F600}'.repeat(81))).toEqual({ ok: false, error: 'input-too-long' });
+  });
+
+  it('agrees with parseDuration on the same name', () => {
+    const names = [
+      'tea',
+      'Tea time',
+      'te\u202Ea',
+      FAMILY,
+      SCOT,
+      '\u{1F600}',
+      'a  b   c',
+      'x\u200D y',
+      'a\u200D\u200Db',
+      'a'.repeat(40),
+      'a'.repeat(41),
+      FAMILY + 'a'.repeat(36),
+      FAMILY + 'a'.repeat(37),
+      'b'.repeat(77),
+      '\u{1F600}'.repeat(40),
+      '\u{1F600}'.repeat(41),
+      'cafe\u0301',
+      'Tea\u200Bpot',
+      '  padded  ',
+      'z',
+    ];
+    let okCount = 0;
+    let longCount = 0;
+    for (const name of names) {
+      const check = checkLabel(name);
+      const parsed = parseDuration(`${name} 5m`);
+      if (check.ok) {
+        okCount += 1;
+        expect(parsed).toEqual({ ok: true, seconds: 300, label: check.label });
+      } else {
+        longCount += 1;
+        expect(parsed).toEqual({ ok: false, error: check.error });
+      }
+    }
+    expect(okCount).toBeGreaterThan(0);
+    expect(longCount).toBeGreaterThan(0);
+  });
+
+  it('only returns labels that are already normalised and bounded', () => {
+    for (const raw of ['  Tea  ', FAMILY, 'te\u202Ea', 'a\u200D b', SCOT + ' x']) {
+      const result = checkLabel(raw);
+      if (!result.ok || result.label === null) throw new Error('expected a label');
+      expect(normaliseLabel(result.label)).toBe(result.label);
+      expect(Array.from(result.label).length).toBeLessThanOrEqual(40);
+      expect(checkLabel(result.label)).toEqual(ok(result.label));
+    }
+  });
+
+  it('returns quickly on hostile input', () => {
+    for (const raw of ['x'.repeat(10_000), '\u200D \u{E0020}'.repeat(26).slice(0, 80)]) {
+      const start = performance.now();
+      checkLabel(raw);
+      expect(performance.now() - start).toBeLessThan(50);
+    }
   });
 });

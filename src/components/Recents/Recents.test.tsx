@@ -305,7 +305,7 @@ describe('RecentsArea pins (B4)', () => {
   const names = () =>
     screen.getAllByTestId('recent-card').map((c) => c.querySelector('button')?.textContent?.trim());
 
-  it('gives each card a Pin button between Restart and Delete with an unfilled hidden icon', () => {
+  it('gives each card a Pin button after Rename and before Delete with an unfilled hidden icon', () => {
     const { h } = setup();
     seed(h, [
       ['tea', 240],
@@ -315,10 +315,11 @@ describe('RecentsArea pins (B4)', () => {
     const buttons = within(card).getAllByRole('button');
     expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())).toEqual([
       'Restart tea 4 min',
+      'Rename tea, 4 min',
       'Pin tea, 4 min',
       'Delete tea, 4 min',
     ]);
-    const pin = buttons[1] as HTMLElement;
+    const pin = buttons[2] as HTMLElement;
     expect(pin).toHaveAttribute('title', 'Pin');
     expect(pin).not.toHaveAttribute('aria-pressed');
     const svg = pin.querySelector('svg');

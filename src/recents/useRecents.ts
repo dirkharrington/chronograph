@@ -2,8 +2,16 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { useServices } from '../app/services';
 import { formatDuration, toDisplayLabel } from '../domain/duration';
-import type { RecentCard } from '../domain/recents';
+import { recentKey, type RecentCard } from '../domain/recents';
 import { useTimerActions } from '../timer/useTimer';
+
+export type RenameResult = 'renamed' | 'merged' | 'unchanged';
+
+function cardName(label: string | null, durationSeconds: number): string {
+  const name = toDisplayLabel(label);
+  const length = formatDuration(durationSeconds);
+  return name === null ? length : `${name}, ${length}`;
+}
 
 export function useRecents(): {
   readonly items: readonly RecentCard[];
@@ -12,6 +20,8 @@ export function useRecents(): {
   restart(index: number): void;
   /** Pins or unpins the card; announces "Pinned tea, 4 min" / "Unpinned tea, 4 min" when something changed. */
   togglePin(id: string): void;
+  /** Renames the card; announces "Renamed to tea, 4 min" or "Merged with coffee, 4 min"; nothing when unchanged. */
+  rename(id: string, label: string | null): RenameResult;
 } {
   const { recents, announce } = useServices();
   const items = useSyncExternalStore(recents.subscribe, recents.getSnapshot);
@@ -29,12 +39,27 @@ export function useRecents(): {
       if (card === undefined) return;
       const changed = card.pinned ? recents.unpin(id) : recents.pin(id);
       if (!changed) return;
-      const label = toDisplayLabel(card.label);
-      const length = formatDuration(card.durationSeconds);
-      const name = label === null ? length : `${label}, ${length}`;
-      announce(`${card.pinned ? 'Unpinned' : 'Pinned'} ${name}`);
+      announce(
+        `${card.pinned ? 'Unpinned' : 'Pinned'} ${cardName(card.label, card.durationSeconds)}`,
+      );
     },
     [items, recents, announce],
   );
-  return { items, remove: (id) => recents.remove(id), restart, togglePin };
+  const rename = useCallback(
+    (id: string, label: string | null): RenameResult => {
+      const card = items.find((item) => item.id === id);
+      if (card === undefined) return 'unchanged';
+      const key = recentKey({ label, durationSeconds: card.durationSeconds });
+      const other = items.find((item) => item.id !== id && recentKey(item) === key);
+      if (!recents.rename(id, label)) return 'unchanged';
+      if (other !== undefined) {
+        announce(`Merged with ${cardName(other.label, other.durationSeconds)}`);
+        return 'merged';
+      }
+      announce(`Renamed to ${cardName(label, card.durationSeconds)}`);
+      return 'renamed';
+    },
+    [items, recents, announce],
+  );
+  return { items, remove: (id) => recents.remove(id), restart, togglePin, rename };
 }

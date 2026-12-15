@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { pinsKey, recentsKey } from '../storage/keys';
 import { createFakeIds } from '../test/fakes/fakeIds';
 import {
   addRecent,
@@ -8,6 +9,7 @@ import {
   recentKey,
   recordStart,
   removeRecent,
+  renameTimer,
   unpinTimer,
   visibleCards,
   type RecentsLists,
@@ -252,5 +254,180 @@ describe('pinned timers (B4)', () => {
       const l = lists(pins(1), many(1));
       expect(deleteTimer(l, 'zzz')).toBe(l);
     });
+  });
+});
+
+describe('renameTimer', () => {
+  const deepFreeze = <T>(value: T): T => {
+    if (typeof value === 'object' && value !== null) {
+      Object.values(value).forEach(deepFreeze);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  const pin = (id: string, label: string | null, d: number): SavedTimer => ({
+    id,
+    label,
+    durationSeconds: d,
+  });
+  const lists = (pinned: SavedTimer[], recents: RecentTimer[]): RecentsLists =>
+    deepFreeze({ pinned, recents });
+  // The storage guards want uuids: map the short test ids to uuids before encoding.
+  const uuid = (id: string): string =>
+    `00000000-0000-4000-8000-${Array.from(id, (c) => c.charCodeAt(0).toString(16))
+      .join('')
+      .padStart(12, '0')}`;
+  const guarded = (r: RecentsLists): RecentsLists => {
+    const recents = r.recents.map((x) => ({ ...x, id: uuid(x.id) }));
+    const pinned = r.pinned.map((x) => ({ ...x, id: uuid(x.id) }));
+    return {
+      recents: recentsKey.decode(recentsKey.encode(recents)) as readonly RecentTimer[],
+      pinned: pinsKey.decode(pinsKey.encode(pinned)) as readonly SavedTimer[],
+    };
+  };
+  const survives = (r: RecentsLists): void => {
+    const g = guarded(r);
+    expect(g.recents.map((x) => x.id)).toEqual(r.recents.map((x) => uuid(x.id)));
+    expect(g.pinned.map((x) => x.id)).toEqual(r.pinned.map((x) => uuid(x.id)));
+  };
+  const view = (l: RecentsLists) => ({
+    pinned: l.pinned.map((p) => `${p.id}:${p.label}`),
+    recents: l.recents.map((r) => `${r.id}:${r.label}:${r.lastUsedAtMs}`),
+  });
+
+  it('renames a recent in place', () => {
+    const l = lists([], [entry('a', 'tae', 240, 9), entry('b', 'coffee', 180, 5)]);
+    const r = renameTimer(l, 'a', 'tea');
+    expect(view(r)).toEqual({ pinned: [], recents: ['a:tea:9', 'b:coffee:5'] });
+    expect(r.pinned).toBe(l.pinned);
+  });
+
+  it('keeps the newer recent on a collision', () => {
+    const newer = lists([], [entry('a', 'tae', 240, 9), entry('b', 'tea', 240, 5)]);
+    expect(view(renameTimer(newer, 'a', 'Tea')).recents).toEqual(['a:Tea:9']);
+    const older = lists([], [entry('b', 'tea', 240, 9), entry('a', 'tae', 240, 5)]);
+    expect(view(renameTimer(older, 'a', 'Tea')).recents).toEqual(['b:tea:9']);
+  });
+
+  it('merges a recent into a pin and leaves the pin alone', () => {
+    const l = lists([pin('p', 'tea', 240)], [entry('a', 'tae', 240, 9), entry('c', 'x', 60, 1)]);
+    const r = renameTimer(l, 'a', 'TEA');
+    expect(view(r)).toEqual({ pinned: ['p:tea'], recents: ['c:x:1'] });
+    expect(r.pinned).toBe(l.pinned);
+  });
+
+  it('renames a pin and drops the duplicates of its old and new key', () => {
+    const l = lists(
+      [pin('p', 'tae', 240)],
+      [entry('a', 'tea', 240, 9), entry('b', 'tae', 240, 8), entry('c', 'x', 60, 1)],
+    );
+    const r = renameTimer(l, 'p', 'tea');
+    expect(view(r)).toEqual({ pinned: ['p:tea'], recents: ['c:x:1'] });
+  });
+
+  it('keeps the recents reference when a pin rename removes nothing', () => {
+    const l = lists([pin('p', 'tae', 240)], [entry('c', 'x', 60, 1)]);
+    const r = renameTimer(l, 'p', 'tea');
+    expect(r).not.toBe(l);
+    expect(r.recents).toBe(l.recents);
+    expect(view(r).pinned).toEqual(['p:tea']);
+  });
+
+  it('merges two pins: the earlier one survives', () => {
+    const a = lists([pin('p', 'tea', 240), pin('q', 'tae', 240)], []);
+    expect(view(renameTimer(a, 'q', 'tea')).pinned).toEqual(['p:tea']);
+    const b = lists([pin('q', 'tae', 240), pin('p', 'tea', 240)], []);
+    expect(view(renameTimer(b, 'q', 'tea')).pinned).toEqual(['q:tea']);
+  });
+
+  it('clears a name and merges with an unnamed card', () => {
+    const l = lists([], [entry('a', 'tea', 240, 9), entry('b', null, 240, 5)]);
+    expect(view(renameTimer(l, 'a', null)).recents).toEqual(['a:null:9']);
+  });
+
+  it('changes only the case of a name', () => {
+    const l = lists([], [entry('z', 'x', 1, 9), entry('a', 'Tea', 240, 5), entry('y', 'y', 2, 1)]);
+    expect(view(renameTimer(l, 'a', 'tea')).recents).toEqual(['z:x:9', 'a:tea:5', 'y:y:1']);
+  });
+
+  it('returns the same object when nothing changes', () => {
+    const l = lists([pin('p', 'tea', 240)], [entry('h', 'tea', 240, 9), entry('a', 'tea', 180, 5)]);
+    expect(renameTimer(l, 'nope', 'x')).toBe(l);
+    expect(renameTimer(l, 'a', 'tea')).toBe(l);
+    expect(renameTimer(l, 'p', 'tea')).toBe(l);
+    expect(renameTimer(l, 'h', 'other')).toBe(l);
+    expect(renameTimer(l, 'a', 'te\u202Ea')).toBe(l);
+    expect(renameTimer(l, 'a', 'a'.repeat(41))).toBe(l);
+    expect(renameTimer(l, 'a', '')).toBe(l);
+    expect(renameTimer(l, 'a', 'coffee')).not.toBe(l);
+  });
+
+  it('refuses a recent hidden by a pin matched by key', () => {
+    const l = lists([pin('p', 'tea', 240)], [entry('h', 'Tea', 240, 9)]);
+    expect(renameTimer(l, 'h', 'x')).toBe(l);
+  });
+
+  it('round-trips through the storage guards (and the check can fail)', () => {
+    const dup = lists([], [entry('a', 'tea', 240, 9), entry('b', 'Tea', 240, 5)]);
+    expect(guarded(dup).recents).toHaveLength(1);
+    expect(() => survives(dup)).toThrow();
+    const cases: [RecentsLists, string, string | null][] = [
+      [lists([], [entry('a', 'tae', 240, 9), entry('b', 'tea', 240, 5)]), 'a', 'Tea'],
+      [lists([pin('p', 'tae', 240)], [entry('a', 'tea', 240, 9)]), 'p', 'tea'],
+      [lists([pin('p', 'tea', 240), pin('q', 'tae', 240)], []), 'q', 'tea'],
+    ];
+    for (const [l, id, label] of cases) {
+      const r = renameTimer(l, id, label);
+      expect(r).not.toBe(l);
+      survives(r);
+    }
+  });
+
+  it('holds its invariants over 500 seeded random lists', () => {
+    let seed = 12345;
+    const rnd = (n: number): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) % n;
+    };
+    const labels = ['tea', 'Tea', 'tae', null];
+    const durations = [180, 240];
+    for (let i = 0; i < 500; i += 1) {
+      const used = new Set<string>();
+      const fresh = (): { label: string | null; d: number } => {
+        for (;;) {
+          const label = labels[rnd(4)] ?? null;
+          const d = durations[rnd(2)] as number;
+          const k = recentKey({ label, durationSeconds: d });
+          if (!used.has(k)) {
+            used.add(k);
+            return { label, d };
+          }
+        }
+      };
+      const pins: SavedTimer[] = [];
+      const recents: RecentTimer[] = [];
+      const nPins = rnd(5);
+      const nRecents = rnd(11);
+      for (let n = 0; n < nPins + nRecents && used.size < 6; n += 1) {
+        const { label, d } = fresh();
+        if (n < nPins) pins.push(pin(`p${n}`, label, d));
+        else recents.push(entry(`r${n}`, label, d, 1000 - n));
+      }
+      const l = lists(pins, recents);
+      const ids = [...pins.map((p) => p.id), ...recents.map((r) => r.id)];
+      if (ids.length === 0) continue;
+      const id = ids[rnd(ids.length)] as string;
+      const label = labels[rnd(4)] ?? null;
+      const r = renameTimer(l, id, label);
+      survives(r);
+      expect(r.pinned.length + r.recents.length).toBeLessThanOrEqual(ids.length);
+      for (const item of r.recents) {
+        const before = recents.find((x) => x.id === item.id);
+        expect(before?.lastUsedAtMs).toBe(item.lastUsedAtMs);
+      }
+      for (const item of [...r.pinned, ...r.recents]) expect(ids).toContain(item.id);
+    }
   });
 });
