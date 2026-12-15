@@ -15,8 +15,8 @@
 //              (the preconditions for the service worker the offline specs need)
 //   untrusted  must be refused: navigation throws an error that is not a timeout, and no WebKit request reaches the
 //              server (the positive control that this probe can fail)
-// Prints one fixed `ok` or `FAIL` line for each, with at most one sanitised `detail:` line after a FAIL; exit 0 when
-// both are ok, 1 otherwise. Never prints a key or file contents.
+// Prints one fixed `ok` or `FAIL` line for each, with at most one sanitised `detail:` line after a FAIL, every line
+// starting with `webkit-tls-probe: `; exit 0 when both are ok, 1 otherwise. Never prints a key or file contents.
 
 import { readFileSync } from 'node:fs';
 import { createServer, get } from 'node:https';
@@ -27,15 +27,25 @@ const TIMEOUT_MS = 5_000;
 const MARKER = 'chronograph-webkit-tls-probe';
 const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>probe</title><p id="m">${MARKER}</p>`;
 
+// Every line the probe writes goes through here and starts with the fixed text `webkit-tls-probe: `. Two things keep
+// an output line from being read as a GitHub workflow command:
+//   `::name::` commands  the runner trims leading whitespace and then looks for `::` at the start of the line; every
+//                        line here starts with `webkit-tls-probe:`, so that never matches (indenting alone would not
+//                        help, because of the trim)
+//   `##[name]` commands  the runner's older syntax is matched anywhere in a line, so a prefix does not stop it; the
+//                        fixed text passed here contains no `#`, and detail() replaces every `#` with `?`
+// Callers pass fixed text that starts with `ok` or `FAIL`, or the sanitised text from detail().
 function line(text) {
   process.stdout.write(`webkit-tls-probe: ${text}\n`);
 }
 
-// One line, printable ASCII only, capped, and indented so it can never start a workflow command.
+// The first line of an error message, with `#` and every character outside printable ASCII (control characters,
+// newlines, non-ASCII) replaced by `?` and the result capped at 200 characters, printed through line() as
+// `webkit-tls-probe: detail: ...`.
 function detail(error) {
   const first = String(error instanceof Error ? error.message : error).split('\n')[0] ?? '';
-  const clean = first.replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
-  process.stdout.write(`  detail: ${clean}\n`);
+  const clean = first.replace(/[^\x20-\x22\x24-\x7e]/g, '?').slice(0, 200);
+  line(`detail: ${clean}`);
 }
 
 const certFile = process.env['CHRONOGRAPH_E2E_TLS_CERT'] ?? '';
@@ -174,7 +184,14 @@ try {
   detail(error);
   exitCode = 1;
 } finally {
-  if (browser !== undefined) await browser.close();
+  // A failure here is reported through line() and detail() too, so nothing unprefixed reaches stderr.
+  try {
+    if (browser !== undefined) await browser.close();
+  } catch (error) {
+    line('FAIL the browser did not close');
+    detail(error);
+    exitCode = 1;
+  }
   for (const server of servers) {
     server.closeAllConnections();
     server.close();
