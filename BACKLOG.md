@@ -34,8 +34,8 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B26                        | Done (design PR #61, build PR #65; real-device checks WL1-WL5 passed 2026-12-15)            |
 | B27                        | Done (PR #67)                                                                               |
 | B28                        | Done (PR #68)                                                                               |
-| B29                        | In progress: design agreed (PR #69, Q57-Q61); build next                                    |
-| B30                        | Accepted (2026-12-15), not started                                                          |
+| B29                        | Done (design PR #69; build PRs #73, #71, #75; WebKit offline e2e passing in CI)             |
+| B30                        | Done (PR #74)                                                                               |
 | B2, B3, B11, B14, B15, B17 | Discarded (2026-12-13)                                                                      |
 
 ## Baseline
@@ -256,8 +256,8 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
-- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28. Test fixes: Firefox Clear dialog (PR #56) and focus view (PR #58). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
-- **Next:** B29 (design agreed, build next). Accepted and not started: B6, B13, B16.
+- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28, B29, B30. Test fixes: Firefox Clear dialog (PR #56) and focus view (PR #58). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
+- **Next:** accepted and not started: B6, B13, B16. Open follow-ups: fix the B29a probe comment (devsecops, Low), and de-flake the local a11y "focus view running" timeout.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
