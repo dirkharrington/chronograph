@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { resolveBase } from './config/base.ts';
+import { resolveE2eServerCommand } from './config/e2eServer.ts';
 import { resolveE2eTls } from './config/e2eTls.ts';
 
 const base = resolveBase(process.env);
@@ -15,6 +16,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 2 : 0,
+  // CI runners have 4 vCPU; the default (50%) would use 2. Locally the default is unchanged.
+  ...(process.env['CI'] ? { workers: 4 } : {}),
   reporter: [['list'], ['html', { open: 'never' }], ['./e2e/reporters/csp-guard-reporter.ts']],
   use: {
     baseURL: origin,
@@ -24,7 +27,7 @@ export default defineConfig({
     locale: 'en-GB',
   },
   webServer: {
-    command: 'npm run build && npm run preview -- --strictPort',
+    command: resolveE2eServerCommand(process.env),
     url: origin,
     reuseExistingServer: !process.env['CI'],
   },
