@@ -2,8 +2,9 @@
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
 #
 # Jobs, on separate runners and started together: static (audits, lint, typecheck, build and the gates below),
-# unit (unit tests with the coverage gate) and e2e (Playwright shards: desktop in 6, phone in 3). The required check
-# "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all three, always runs, and fails unless every
+# unit-app (app unit tests under src/ with the 100% coverage gate), unit-tools (tooling tests under tests/) and e2e
+# (Playwright shards: desktop in 6, phone in 3). The required check
+# "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all four, always runs, and fails unless every
 # needed job (and every matrix leg) succeeded, so a failed, skipped or cancelled job fails it. Every job that runs
 # dependency code installs with --ignore-scripts and checks registry signatures first (T4, ASVS 10.3.2).
 # D7: tests for the deploy's base guard (check-base.sh), the live-site check (check-pages.sh) and the permission
@@ -123,9 +124,11 @@ jobs:
             exit 1
           fi
 
-  # The unit tests on their own runner, started with static: the longest single step.
-  unit:
-    name: Unit tests with 100% coverage gate
+  # The unit tests run in two jobs on their own runners, started with static. Together they run what npm run test:ci
+  # runs with CI set (vitest run --coverage src/, then vitest run tests/), in parallel instead of in sequence.
+  # unit-app: the app tests under src/ with coverage; the 100% thresholds come from vitest.config.ts.
+  unit-app:
+    name: Unit tests (app, 100% coverage gate)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -148,8 +151,8 @@ jobs:
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
 
-      - name: Unit tests with 100% coverage gate
-        run: npm run test:ci
+      - name: Unit tests (app, src/) with 100% coverage gate
+        run: npx --no-install vitest run --coverage src/
 
       - name: Upload coverage report
         if: ${{ !cancelled() }}
@@ -160,8 +163,36 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # unit-tools: the tooling tests under tests/ (assets, config, contract, lint, theme), no coverage, as in test:ci.
+  unit-tools:
+    name: Unit tests (tooling)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No dependency cache (cache poisoning), as in static.
+          package-manager-cache: false
+
+      - name: Install dependencies (lockfile only, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # T4, ASVS 10.3.2: before Vitest or anything else from node_modules runs in this job. The audits run in static.
+      - name: Registry signatures and attestations of installed packages
+        run: npm audit signatures
+
+      - name: Unit tests (tooling, tests/)
+        run: npx --no-install vitest run tests/
+
   # One leg per Playwright shard of a Chromium project (desktop in 6, phone in 3), each on its own runner, started
-  # with static and unit. Each leg checks registry signatures before any dependency code runs, builds the site
+  # with static and the unit jobs. Each leg checks registry signatures before any dependency code runs, builds the site
   # itself and serves that dist/ to Playwright. fullyParallel splits a project's tests, not files, across its shards;
   # together the shards run every test of the project once, and each shard's CSP guard reporter checks its own tests.
   e2e:
@@ -284,10 +315,10 @@ jobs:
   # The required check (branch protection matches this name). No checkout and no dependency code: it reads only
   # the results of the jobs it needs. always() makes it run when one of them failed, was skipped or was cancelled,
   # and then it fails. needs.e2e.result is success only when every matrix leg succeeded; the matrix is one need, so
-  # three needs in all.
+  # four needs in all.
   required:
     name: Lint, typecheck, unit tests, build, e2e
-    needs: [static, unit, e2e]
+    needs: [static, unit-app, unit-tools, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -299,7 +330,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          if ! jq -e 'length == 3 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
-            echo "::error::A required job (static, unit or an e2e leg) did not succeed; see its log."
+          if ! jq -e 'length == 4 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            echo "::error::A required job (static, unit-app, unit-tools or an e2e leg) did not succeed; see its log."
             exit 1
           fi
