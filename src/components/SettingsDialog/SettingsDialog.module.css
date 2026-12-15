@@ -367,11 +367,19 @@
 }
 
 .presetText {
-  flex: 1 1 var(--card-min);
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.presetRow .button {
+  flex: none;
+}
+
+.presetRow .presetInput {
+  flex: 1 1 0;
 }
 
 .presetForm {
