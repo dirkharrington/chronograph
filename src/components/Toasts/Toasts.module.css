@@ -58,8 +58,19 @@
 }
 
 @media (max-width: 639.98px) {
+  /* Phones: at the bottom, clear of the safe area, so the countdown and controls stay uncovered (B27). */
   .region {
+    inset-block: auto calc(var(--space-4) + env(safe-area-inset-bottom));
     inset-inline: var(--space-4);
     align-items: stretch;
+  }
+
+  /* The toast text is not interactive and may sit over the Recent handle: let taps through; the buttons still work. */
+  .toast {
+    pointer-events: none;
+  }
+
+  .actions {
+    pointer-events: auto;
   }
 }
