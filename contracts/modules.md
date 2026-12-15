@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.16.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.17.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -568,6 +568,13 @@ export function deleteTimer(lists: RecentsLists, id: string): RecentsLists;
  */
 export function renameTimer(lists: RecentsLists, id: string, label: string | null): RecentsLists;
 
+// --- 1.17.0 (B12, design 3.4c): clear recent timers -----------------------------------------------------------------
+/**
+ * Pure. Returns the SAME lists object (===) when recents is empty; otherwise { pinned: lists.pinned (same reference),
+ * recents: [] }. Pinned timers are never cleared (Q44). Removes the recents hidden by the cut or by a pinned match too.
+ */
+export function clearRecents(lists: RecentsLists): RecentsLists;
+
 /**
  * Reads and follows recentsKey AND pinsKey (1.13.0). Write order when both keys change: the key that GAINS the timer
  * first (pin: pins then recents; unpin: recents then pins; delete of a pinned timer: recents then pins), so another tab
@@ -593,8 +600,29 @@ export interface RecentsStore {
    * changed.
    */
   rename(id: string, label: string | null): boolean;
+  /**
+   * 1.17.0 (B12). clearRecents; when it changed something, storage.remove(recentsKey) (never a write, and pins are never
+   * written), then adopt and notify. remove keeps the lazy version gate. True when something changed.
+   */
+  clear(): boolean;
+  /**
+   * 1.17.0 (B12). True when the recents list this store holds is not empty, shown or hidden (cut by pins, or matching a
+   * pin). A boolean, so usable directly as a useSyncExternalStore snapshot.
+   */
+  canClear(): boolean;
 }
-export function createRecentsStore(deps: { storage: AppStorage; clock: Clock; newId: IdFactory }): RecentsStore;
+/**
+ * 1.17.0 (B12, Q47): optional `visibility`. On visibility.onWake the store reads recentsKey and pinsKey (the normal read
+ * pipeline) and adopts each list that differs from the one it holds, compared item by item (id, label,
+ * durationSeconds, and lastUsedAtMs for recents). An equal list keeps its reference; when both are equal nothing is
+ * notified and getSnapshot keeps its reference. Never writes. Without `visibility` there is no re-read (as before).
+ */
+export function createRecentsStore(deps: {
+  storage: AppStorage;
+  clock: Clock;
+  newId: IdFactory;
+  visibility?: VisibilitySource;
+}): RecentsStore;
 
 export function useRecents(): {
   /** 1.13.0: visible cards, pinned first. */
@@ -616,6 +644,13 @@ export function useRecents(): {
    * Delete button ("tea, 4 min"; "4 min" with no label).
    */
   rename(id: string, label: string | null): RenameResult;
+  /** 1.17.0 (B12). RecentsStore.canClear, re-rendering when it changes. */
+  readonly canClear: boolean;
+  /**
+   * 1.17.0 (B12, design 3.4c). RecentsStore.clear. Announces exactly "Recent timers cleared" when it returns true;
+   * nothing otherwise. Never touches the timer.
+   */
+  clear(): boolean;
 };
 /** 1.16.0 (B10). */
 export type RenameResult = 'renamed' | 'merged' | 'unchanged';
@@ -1096,7 +1131,7 @@ export interface KeyLike {
 
 export interface ShortcutContext {
   readonly target: 'command-bar' | 'text-input' | 'interactive' | 'other';
-  readonly modalOpen: boolean;       // any open <dialog>: settings, time's-up alert, Rename timer (1.16.0, B10)
+  readonly modalOpen: boolean;       // any open <dialog>: settings, time's-up alert, Rename timer (1.16.0, B10), Clear recent timers (1.17.0, B12)
   readonly status: TimerState['status'];
   /**
    * 1.15.0 (B8). Whether plain Alt+digit restarts cards. useGlobalShortcuts passes !services.device.altDigitsTaken.
