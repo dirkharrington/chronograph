@@ -217,6 +217,24 @@ describe('createBrowserServices', () => {
     expect(services.focusView.getSnapshot()).toEqual({ on: true, fullscreen: false });
   });
 
+  it('keeps the screen awake in focus view only when the navigator has a wake lock', async () => {
+    const jsdomServices = createBrowserServices(makeWin());
+    expect(jsdomServices.focusView.enter()).toBe(true);
+    expect(jsdomServices.focusView.leave()).toBe(true);
+
+    const sentinel = { released: false, release: vi.fn(() => Promise.resolve()) };
+    const request = vi.fn(() => Promise.resolve(sentinel));
+    const services = createBrowserServices(makeWin({ navigator: { wakeLock: { request } } }));
+    expect(request).not.toHaveBeenCalled();
+    services.focusView.enter();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith('screen');
+    await Promise.resolve();
+    await Promise.resolve();
+    services.focusView.leave();
+    expect(sentinel.release).toHaveBeenCalledTimes(1);
+  });
+
   it('silences the alarm when the timer controller is disposed', () => {
     const services = createBrowserServices(makeWin());
     document.title = 'Chronograph';
