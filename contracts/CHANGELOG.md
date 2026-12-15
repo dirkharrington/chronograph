@@ -1,5 +1,19 @@
 # Contract changelog
 
+## 1.19.0 (2026-12-15)
+Backlog B26, "Keep the screen awake while focus view is on" (design 3.15, 2.3, 8 T20, 8.1; Q54-Q56). Minor and
+additive. No persisted shape changes: both schemas change their version only. No setting, no key, no v2, no migration.
+`FocusViewStore`, `AppServices`, `ShortcutContext`, `ShortcutAction`, `TimerEvent` and `TimerActions` are unchanged, so
+no existing caller or fake needs an edit.
+- `src/platform/wakeLock.ts`: `WakeLockPort` (`available`, `isHeld`, `acquire`, `release`), `createWakeLockPort`
+  (feature-detected `navigator.wakeLock`, `'screen'` only; never throws, rejects or logs; one request at a time).
+- `src/focus/keepAwake.ts`: `startKeepAwake` (acquire when focus view turns on, inside the same notification and so
+  before the fullscreen request; release when it turns off; re-acquire on wake while on and visible).
+- `createBrowserServices` doc: starts keep-awake once with `createWakeLockPort(win.navigator)` and its `visibility`.
+- If the user answers Q54 "only while a timer runs or rings", `startKeepAwake` gains a `timer` dependency and the
+  rule; the port is unchanged. If the user drops B26, this version is withdrawn before B26a lands and 1.18.0 stays
+  current.
+
 ## 1.18.0 (2026-12-15)
 Backlog B9, "Focus view" (design 2, 2.1, 2.2, 2.3, 3.14, 7, 8 T19, 8.1; Q49-Q53). Minor and additive. No persisted
 shape changes: both schemas change their version only. Focus view lives in memory per tab and is never stored (a

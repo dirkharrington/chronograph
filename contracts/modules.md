@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.18.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.19.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -1162,6 +1162,61 @@ export function useFocusView(): {
 };
 
 // ---------------------------------------------------------------------------
+// src/platform/wakeLock.ts (1.19.0, B26, design 3.15)
+// ---------------------------------------------------------------------------
+/**
+ * The Screen Wake Lock API of one navigator, injected so keep-awake is testable. Holds at most one 'screen' sentinel.
+ * Never throws, never rejects, never logs, never reads the user agent.
+ */
+export interface WakeLockPort {
+  /** typeof nav.wakeLock?.request === 'function'. False in jsdom, Firefox < 126 and Safari < 16.4. */
+  available(): boolean;
+  /** The port keeps a sentinel and its `released` is false (the browser sets it true when the tab is hidden). */
+  isHeld(): boolean;
+  /**
+   * Marks the lock wanted. Held: resolves true and calls nothing. A request pending: returns that same promise and calls
+   * nothing. Not available(): resolves false and calls nothing. Otherwise calls nav.wakeLock.request('screen')
+   * SYNCHRONOUSLY inside this call (WebKit needs the caller's transient activation for the first lock; design 3.15.2)
+   * and, when it fulfils: still wanted -> keeps the sentinel, resolves true; release() was called since and no acquire()
+   * after it -> calls sentinel.release() at once (errors swallowed), keeps nothing, resolves false. Rejects or throws ->
+   * resolves false.
+   */
+  acquire(): Promise<boolean>;
+  /**
+   * Marks the lock unwanted and drops any kept sentinel. When that sentinel's `released` is false, calls its release()
+   * once (a rejection or throw is swallowed) and resolves when that settles. Otherwise calls nothing and resolves at once
+   * (a pending request is released when it fulfils, see acquire).
+   */
+  release(): Promise<void>;
+}
+export function createWakeLockPort(nav: {
+  readonly wakeLock?: {
+    request(type: 'screen'): Promise<{ readonly released: boolean; release(): Promise<void> }>;
+  };
+}): WakeLockPort;
+
+// ---------------------------------------------------------------------------
+// src/focus/keepAwake.ts (1.19.0, B26, design 3.15)
+// ---------------------------------------------------------------------------
+/**
+ * Holds a screen wake lock exactly while focus view is on and the tab is visible, whatever the timer does (Q54).
+ * - Subscribes to focusView once and remembers the last `on`. `on` false -> true: wakeLock.acquire(), synchronously inside
+ *   the notification, so before FocusViewStore.enter() calls fullscreen.request() (1.18.0 order: notify, then request),
+ *   while the click or keydown activation is unconsumed. `on` true -> false (any way out, including a fullscreen exit):
+ *   wakeLock.release(). A notification with the same `on` (fullscreen granted) calls nothing.
+ * - visibility.onWake: wakeLock.acquire() when focusView.getSnapshot().on, visibility.isVisible() and
+ *   !wakeLock.isHeld(); otherwise nothing.
+ * - Focus view already on at start: acquire() at once.
+ * - Ignores acquire()'s result. Never announces, logs, throws or touches storage; no setting (Q55).
+ * Returns stop(): unsubscribes from both and calls wakeLock.release().
+ */
+export function startKeepAwake(deps: {
+  focusView: FocusViewStore;
+  wakeLock: WakeLockPort;
+  visibility: VisibilitySource;
+}): () => void;
+
+// ---------------------------------------------------------------------------
 // src/theme/theme.ts + useTheme.ts
 // ---------------------------------------------------------------------------
 export type ResolvedTheme = 'light' | 'dark';
@@ -1309,7 +1364,12 @@ export interface AppServices {
   readonly focusView: FocusViewStore;
   readonly announce: (message: string) => void; // writes to the polite live region
 }
-/** 1.14.0: options.sessionPolicy (default AUDIO_SESSION_POLICY) exists so tests can run the root under both policies. */
+/**
+ * 1.14.0: options.sessionPolicy (default AUDIO_SESSION_POLICY) exists so tests can run the root under both policies.
+ * 1.19.0 (B26, design 3.15): right after creating focusView it calls, once,
+ * startKeepAwake({ focusView, wakeLock: createWakeLockPort(win.navigator), visibility }) and discards the stop function
+ * (the browser releases the lock when the page unloads). AppServices and the fake services are unchanged.
+ */
 export function createBrowserServices(
   win: Window,
   options?: { readonly sessionPolicy?: AudioSessionPolicy },
