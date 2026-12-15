@@ -52,7 +52,7 @@ export function KeyboardShortcuts() {
           <Kbds keys={['Alt', 'Shift', 'F']} />
         </dt>
         <dd className={styles['shortcutAction']}>
-          Focus view: show only the timer. The same keys leave it.
+          Focus view: show only the timer and keep the screen on. The same keys leave it.
         </dd>
       </dl>
       <p className={styles['note']}>

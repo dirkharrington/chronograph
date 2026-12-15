@@ -11,7 +11,9 @@ import {
 import { synthRecipes } from '../audio/synthRecipes';
 import type { OfflineAudioContextLike } from '../audio/synth';
 import { createFocusViewStore } from '../focus/focusViewStore';
+import { startKeepAwake } from '../focus/keepAwake';
 import { createFullscreenPort } from '../platform/fullscreen';
+import { createWakeLockPort } from '../platform/wakeLock';
 import { detectDevice } from '../platform/device';
 import type { Clock, Scheduler, StorageEventSource, VisibilitySource } from '../platform/types';
 import { createPresetsStore } from '../presets/presetsStore';
@@ -185,6 +187,9 @@ export function createBrowserServices(
       alarm.silence();
     },
   };
+  const focusView = createFocusViewStore({ fullscreen: createFullscreenPort(win.document), clock });
+  // Runs for the page's life: the browser releases the lock on unload (design 3.15.2).
+  startKeepAwake({ focusView, wakeLock: createWakeLockPort(win.navigator), visibility });
   return {
     clock,
     scheduler,
@@ -198,7 +203,7 @@ export function createBrowserServices(
     audio,
     notifier,
     device: detectDevice(win.navigator),
-    focusView: createFocusViewStore({ fullscreen: createFullscreenPort(win.document), clock }),
+    focusView,
     // The live region belongs to AppServicesProvider, which supplies its own `announce` to the tree.
     announce: () => undefined,
   };
