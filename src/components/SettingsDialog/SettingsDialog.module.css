@@ -453,8 +453,8 @@
     border-radius: var(--radius-l) var(--radius-l) 0 0;
   }
 
-  .soundRow {
-    flex-wrap: wrap;
+  .soundRow .choice {
+    min-width: 0;
   }
 }
 

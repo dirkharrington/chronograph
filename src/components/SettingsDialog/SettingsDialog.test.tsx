@@ -114,6 +114,22 @@ describe('SettingsDialog', () => {
     expect(preview).toHaveBeenCalledWith('wood-block', 70);
   });
 
+  it('puts each bell before its radio choice in DOM and tab order', async () => {
+    setup();
+    const group = screen.getByRole('group', { name: 'Alarm sound' });
+    const rows = within(group).getAllByRole('listitem');
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      const bell = within(row).getByRole('button', { name: /^Preview / });
+      const radio = within(row).getByRole('radio');
+      expect(bell.compareDocumentPosition(radio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    const first = rows[0]!;
+    await userEvent.click(within(first).getByRole('radio'));
+    await userEvent.tab({ shift: true });
+    expect(within(first).getByRole('button', { name: /^Preview / })).toHaveFocus();
+  });
+
   it('changes the volume, shows it, and applies it to the audio service', () => {
     const { h, setVolume } = setup();
     const range = screen.getByRole('slider', { name: 'Volume' });

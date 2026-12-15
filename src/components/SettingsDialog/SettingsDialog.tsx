@@ -139,17 +139,6 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
             <ul className={styles['list']}>
               {manifest.sounds.map((sound) => (
                 <li key={sound.id} className={styles['soundRow']}>
-                  <label className={styles['choice']}>
-                    <input
-                      type="radio"
-                      name="sound"
-                      className={styles['radio']}
-                      value={sound.id}
-                      checked={settings.soundId === sound.id}
-                      onChange={() => update({ soundId: sound.id })}
-                    />
-                    <span className={styles['choiceText']}>{sound.title}</span>
-                  </label>
                   <button
                     type="button"
                     className={styles['previewButton']}
@@ -172,6 +161,17 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
                     </svg>
                     <span className={styles['srOnly']}>Preview {sound.title}</span>
                   </button>
+                  <label className={styles['choice']}>
+                    <input
+                      type="radio"
+                      name="sound"
+                      className={styles['radio']}
+                      value={sound.id}
+                      checked={settings.soundId === sound.id}
+                      onChange={() => update({ soundId: sound.id })}
+                    />
+                    <span className={styles['choiceText']}>{sound.title}</span>
+                  </label>
                 </li>
               ))}
             </ul>
