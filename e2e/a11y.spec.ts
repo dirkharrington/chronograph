@@ -186,6 +186,24 @@ test.describe('axe in each state', () => {
     });
   }
 
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`recents with the Clear button, and the open Clear dialog (${theme})`, async ({
+      page,
+    }) => {
+      await openApp(page);
+      await startTimer(page, 'tea 4m');
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('radio', { name: theme, exact: true }).check();
+      await page.keyboard.press('Escape');
+      await showRecents(page);
+      await expect(page.getByRole('button', { name: 'Clear recent timers' })).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.getByRole('button', { name: 'Clear recent timers' }).click();
+      await expect(page.getByRole('alertdialog', { name: 'Clear recent timers?' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('recents empty (preset chips)', async ({ page }) => {
     await openApp(page);
     await expect(page.getByRole('button', { name: '25 min' })).toBeVisible();
