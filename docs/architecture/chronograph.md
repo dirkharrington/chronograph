@@ -4,6 +4,11 @@
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
 - Contract (v1.19.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`, `0005-hosting-github-pages.md`, `0006-adjust-running-timer.md`, `0007-display-preferences-key.md`, `0008-background-rotation-clock.md`, `0009-pinned-timers-key.md`, `0010-audio-session-policy.md`
+- Backlog (2026-12-15): B29 "Test offline mode in WebKit in CI" designed in 10.1 (the WebKit project runs over HTTPS
+  on localhost with a per-run, name-constrained CA trusted on the CI runner, so the shipped CSP, `upgrade-insecure-requests`
+  included, is tested unchanged; the `localhostUpgrade` shim and the three WebKit skips go; CI only, never on a
+  developer machine; T21; tasks B29a (devsecops), B29b-B29c (ux-frontend) in section 11; Q57-Q61). No contract,
+  storage or CSP change and no ADR (a CI harness, reverted by reverting its files)
 - Backlog (2026-12-15): B26 "Keep the screen awake while focus view is on" designed in contract 1.19.0 (a screen wake
   lock held exactly while focus view is on and the tab is visible, re-acquired on wake, silent where unsupported or
   refused; no setting; 2.3, 3.15, T20, 8.1; tasks B26a-B26e in section 11; Q54-Q56). No storage change, no CSP change
@@ -1958,6 +1963,7 @@ bundled media and dependencies.
 | T18 | Sound check misleads: it claims a fault that isn't there, misses one it says it checks, or its text reaches the DOM unsafely | - (integrity of the UI; 5.3.3 for rendering) | Each detectable item comes from a local signal the app already uses (audio status, volume, permission, `navigator.audioSession`). Undetectable conditions are one hint that says it can't check and points to a preview, never a claim. User-agent sniffing only picks hint text; a wrong guess adds or drops a hint, never blocks a feature. B8's `altDigitsTaken` follows the same rule: a wrong guess adds or drops the plain Alt+digit alias, never the Alt+Shift+digit binding or the card buttons. Texts are fixed strings rendered as React text with no user input (T1). Live re-evaluation removes a line once fixed. No network, no storage (T11) | frontend (B24a-B24c) |
 | T19 | Focus view (B9, 1.18.0) misused or misbehaving: Esc meant to leave fullscreen stops a running timer; the view hides the alarm or a warning; the keyboard is trapped in it; fullscreen used to imitate browser or OS UI | - (availability, goal 2; integrity of the UI; WCAG 2.1.2; no ASVS L1 requirement) | Esc in focus view only ever leaves, read at keydown from the store, with a 1 s grace after a fullscreen exit and no action on key repeat (3.14.3; B9a, B9b and B9f tests cover each event order). The time's-up alert is a top-layer modal over the view and the fullscreen document, and the sound check notice stays visible. Three ways out (Esc, Alt+Shift+F, a 44 px button) plus every browser exit. Fullscreen only from the user's own click or keydown (transient activation), only on Chronograph's own document, never Keyboard Lock, so the browser's exit hint and Esc always work. No storage, no new permission prompt, no CSP change | frontend (B9a-B9g) |
 | T20 | Screen kept awake (B26, 1.19.0): an unattended machine in focus view doesn't dim, sleep or auto-lock, so it stays unlocked showing the timer's name; a phone's battery drains; a lock outlives focus view (a missed release, or a pending request that fulfils after leaving) | - (availability and privacy of the device; no ASVS L1 requirement; 8.2.2 noted for the visible name) | Held only while focus view is on and the tab visible; the browser releases it on hide, minimise and unload; every way out of focus view releases it (B26b items 1 and 4, B26d item 1), and a request that fulfils after leaving is released at once (B26a item 5). Requested only from the user's own entry gesture or a wake while still on, never at boot (focus view never persists). No setting, no storage, no prompt; failures silent. The Alt+Shift+F shortcut text says the screen stays on (Q56, B26c). Manual check that the lock really holds and really ends (B26e) | frontend (B26a-B26e) |
+| T21 | CI-only trust anchor (B29, 10.1): the per-run e2e CA, trusted in the runner's system store, could vouch for another host during the job, or its keys could reach an artifact, the log or the repository | - (integrity of the build pipeline; no ASVS L1 requirement) | CA restricted by `nameConstraints` to `DNS:localhost` and `IP:127.0.0.1`, `pathlen:0`, valid 1 day; its private key deleted as soon as the leaf is signed; all key and certificate files under `$RUNNER_TEMP/e2e-tls/` (outside the workspace, never in an upload path, never printed); ephemeral GitHub-hosted runner; job keeps `contents: read`, no secrets, `pull_request` and `workflow_dispatch` only; gitleaks still scans the tree. Only the non-blocking cross-browser job trusts it; ci.yml and pages.yml never do | devsecops (B29a) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
 **Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
@@ -2112,6 +2118,82 @@ headless user agent has `Linux` in it.
 Coverage: 100% statements, branches, functions and lines over `src/**/*.{ts,tsx}`. Exclusions, each with a reason in the
 Vitest config: `src/**/*.d.ts` (type-only), `src/platform/types.ts` (type-only), `src/test/**` (test helpers). Generated
 `dev-dist/` and `dist/` sit outside `src` anyway.
+
+### 10.1 WebKit offline over HTTPS (B29; no contract, storage or CSP change)
+
+**Problem.** WebKit skips three offline tests: `e2e/offline.spec.ts`, the "works offline" test in
+`e2e/background-rotation.spec.ts`, and all of `e2e/toast-placement.spec.ts`. The shipped CSP has
+`upgrade-insecure-requests` (8). Chromium and Firefox treat `http://localhost` as potentially trustworthy and exempt it;
+WebKit doesn't, so every subresource of the `vite preview` server is requested as `https://localhost:4173`. The
+`localhostUpgrade` fixture answers those from the http server (adding `access-control-allow-origin: *`), but Playwright
+can't route service-worker script fetches, so `sw.js` fails its TLS handshake and the worker never installs. Safari's
+engine has never been shown to install the SW, precache and reload offline.
+
+**Goals.** WebKit runs the unchanged offline specs against the shipped build with the shipped CSP, in CI only (the
+user's rule: Firefox and WebKit are never installed on a developer machine), with no new runtime network call.
+**Non-goals.** No CSP change; no change to the required checks (Q58); no live-site browser check (Q59); no phone-sized
+WebKit project (Q61); real Safari and iOS stay covered by the manual checklists (3.13.4, 3.14.6, 3.15.4).
+
+**Options.**
+
+| Option | Tests the shipped CSP? | CI cost and flakiness | Who edits what | Network |
+|---|---|---|---|---|
+| **(a) HTTPS preview on localhost, per-run CA trusted in the runner's system store** (chosen) | **Yes.** The same `npm run build` output with the CSP meta verbatim; over https `upgrade-insecure-requests` is a no-op, as on the live site. It also deletes the `localhostUpgrade` shim, so every WebKit spec, not just these three, sees unmodified responses. Differs from production only in the host (`vite preview`, not Pages headers and CDN, which D7b checks) | About +40 s on the non-blocking job: a second `playwright test` invocation (and build), the CA, a 5 s trust probe, three un-skipped tests. SW timing as on Chromium and Firefox, with the 2 CI retries. **Risk:** whether Playwright's Linux WebKit reads the system trust store is unverified (Playwright issue #28967 covers only Chromium and Firefox, which don't); B29a's probe settles it before any spec relies on it | devsecops: workflow, CA script, probe (B29a). ux-frontend: `config/`, `vite.config.ts` preview options, `playwright.config.ts`, `e2e/` (B29b, B29c) | No app change. CI contacts no new host (openssl and the browsers are already there) |
+| (a′) As (a), but `ignoreHTTPSErrors: true` on the WebKit project instead of a trusted CA | Same CSP fidelity; the certificate chain isn't validated, which for a localhost server loses nothing that matters | No sudo or trust step. Unknown whether WebKit registers a SW from an origin with a certificate error (Chromium refuses); only the e2e run would show it | As (a) | As (a) |
+| (b) Post-deploy WebKit offline check of the live https site in `pages.yml` | **Yes, and the host too**: live bytes, Pages, CDN | About +2 min per push to main (checkout, `npm ci`, WebKit with system deps). Flaky in the 10 minutes after a deploy (6.2: an edge can serve the old `index.html`). Runs after the deploy, so it reports and never gates a PR. Needs a new job with `contents: read`, since `verify` deliberately has no checkout and `permissions: {}` | devsecops: `pages.yml`. ux-frontend: a live-URL mode in `playwright.config.ts` (no webServer) | No app change; CI requests the live site (CI only) |
+| (c) Test-only build without `upgrade-insecure-requests` | **No**: it tests a policy no user gets, so a CSP-related SW failure can't show; it adds a policy switch to the shipping build config (D2's exact-string check would stop it shipping) | Cheapest: one variable | ux-frontend: `vite.config.ts`; devsecops: workflow variable | None |
+| Rejected: `127.0.0.1` or another hostname over http | WebKit upgrades any `http:` subresource under this directive, so nothing changes | - | - | - |
+| Rejected: a macOS runner | Same upgrade on http localhost; about 10× the runner minutes | - | - | - |
+
+**Decision (Q57): (a).** It is the only option that tests the shipped CSP on every PR before merge, it removes a shim
+that rewrote responses, and it can't touch the shipped bytes. (a′) is the fallback if B29a's probe shows WebKit ignores
+the system store (Q60). (b) stays a possible later monitor (Q59). No ADR: three CI files and a config branch, reverted
+by reverting them.
+
+**Design.**
+- **One pair of variables, two readers (ux-frontend, B29b).** `config/e2eTls.ts` exports `resolveE2eTls(env)`, next to
+  `resolveBase`: `CHRONOGRAPH_E2E_TLS_CERT` and `CHRONOGRAPH_E2E_TLS_KEY` both unset or empty give `null`; both absolute
+  paths give `{ certFile, keyFile }`; anything else throws, naming the variables and not their values (fail closed).
+  `vite.config.ts` sets `preview.https` from those files only when it isn't `null`; preview options never reach
+  `vite build`, so `dist/` is byte-identical either way (B29b checks). `playwright.config.ts`: with TLS, `baseURL` and
+  `webServer.url` are `https://localhost:4173${base}` and `desktop-webkit` is the only project; without TLS, http as
+  today and the projects `desktop`, `desktop-firefox` and `phone`. So WebKit can't run over http, and Chromium and
+  Firefox never meet the e2e CA: asking for the wrong project fails with "project not found". One server per
+  invocation, because Playwright starts an array of webServers in parallel and two builds would race on `dist/`.
+  ci.yml sets no TLS variable and doesn't change.
+- **CA (devsecops, `.github/scripts/e2e-tls.sh`, B29a; T21).** Per run, in `$RUNNER_TEMP/e2e-tls/`, openssl only: a CA
+  with `basicConstraints=critical,CA:TRUE,pathlen:0`, `keyUsage=critical,keyCertSign`,
+  `nameConstraints=critical,permitted;DNS:localhost,permitted;IP:127.0.0.1/255.255.255.255`, valid 1 day; a leaf for
+  `DNS:localhost` and `IP:127.0.0.1` with `extendedKeyUsage=serverAuth`, valid 1 day, signed by it; key files mode 600;
+  the CA key deleted once the leaf is signed; the CA certificate copied to `/usr/local/share/ca-certificates/` and
+  `sudo update-ca-certificates` run. Also a self-signed `untrusted` localhost leaf for the probe's negative control.
+- **Probe (devsecops, `.github/scripts/webkit-tls-probe.mjs`, B29a).** Two Node `https` servers listening on `localhost`, one with
+  the trusted leaf and one with the untrusted leaf; Playwright's `webkit` from `node_modules` opens each by
+  `https://localhost:<port>/`. Trusted: the page loads, `isSecureContext` is true and `'serviceWorker' in navigator`
+  (the preconditions for the SW). Untrusted: navigation fails (proof the probe can fail). One fixed `ok`/`FAIL` line
+  each; exit 1 on any failure. It runs before the WebKit e2e every time, so a Playwright upgrade that changes trust
+  fails there by name instead of as a service-worker timeout.
+- **Workflow (devsecops, B29a).** `e2e-cross-browser.yml`: the Firefox step as today with `--project=desktop-firefox`;
+  then, each with `if: ${{ !cancelled() }}` so a Firefox failure doesn't hide WebKit, "Make the e2e CA", "Probe WebKit
+  trust" and "E2E WebKit over https" (`--project=desktop-webkit`, `env` `CHRONOGRAPH_E2E_TLS_CERT`,
+  `CHRONOGRAPH_E2E_TLS_KEY` and `NODE_EXTRA_CA_CERTS`, so the webServer readiness check validates the chain too). Each
+  invocation writes its own report and results folders, and the upload lists both. The job stays non-blocking,
+  `pull_request` and `workflow_dispatch` only, `contents: read`, no new action (Q58).
+- **Specs (ux-frontend, B29c).** `localhostUpgrade` is deleted from `e2e/fixtures.ts` and the WebKit skips from the three
+  files; no assertion changes. A WebKit-only failure afterwards is either a defect in Safari's engine (reported as a new
+  backlog item, the test stays) or a harness limit (for example `response.fromServiceWorker()`, which
+  `background-rotation.spec.ts` asserts): back to the architect. Never a new skip or a WebKit-only weaker assertion.
+
+```mermaid
+flowchart LR
+  ff["Firefox step: http://localhost:4173, no TLS variables"]
+  ca["e2e-tls.sh: CA (1 day, localhost only), leaf, system trust store, CA key deleted"]
+  probe["webkit-tls-probe.mjs: trusted loads in a secure context; untrusted refused"]
+  wk["WebKit step: TLS variables, project desktop-webkit only"]
+  prev[("vite preview over TLS: dist/ from npm run build, CSP meta unchanged")]
+  ff -.->|"if: !cancelled()"| ca
+  ca --> probe --> wk --> prev
+```
 
 ---
 
@@ -2573,6 +2655,28 @@ the merge; the reviewer should check T20: that B26a item (5), B26b items (1), (4
 way out with their positive controls, that B26b item (2) pins acquire before the fullscreen request, and that the B26e
 record is on the PR.
 
+#### B29: WebKit offline in CI over HTTPS (backlog B29; design 10.1, T21; contract unchanged at 1.19.0; Q57-Q61)
+
+Owners: **B29a is devsecops** (it owns `.github`); **B29b and B29c are ux-frontend** (`config/`, `vite.config.ts`,
+`playwright.config.ts`, `e2e/`). B29a and B29b can run together (∥): they share no file. B29c needs B29b, on the same
+branch. Merge B29a first: on its own it is harmless (its check (3)), and B29c's CI evidence must come from an
+e2e-cross-browser run on a head that already contains B29a (`pull_request` runs the workflow file of the PR's merge
+ref). WebKit and Firefox run in CI only, never on a developer machine: no row asks a builder to install or run them
+locally (`playwright test --list` launches no browser). Each row keeps `npm run lint && npm run typecheck &&
+npm run test:ci` green at 100% coverage; negative checks each name their positive control. If Q60's fallback is taken,
+B29a drops the trust-store step and the probe's trusted case uses `ignoreHTTPSErrors`, and B29b adds
+`ignoreHTTPSErrors: true` to the WebKit project only. If Q57 is answered (b) or (c), these rows are replaced. PLAN.md
+is not touched.
+
+| ID | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|
+| B29a ∥ | **devsecops. e2e TLS harness in the cross-browser job**: `e2e-tls.sh`, `webkit-tls-probe.mjs`, and the Firefox and WebKit steps split in `e2e-cross-browser.yml` (10.1) | `shellcheck .github/scripts/e2e-tls.sh` clean; `node --check .github/scripts/webkit-tls-probe.mjs`; `zizmor --offline .github/workflows` clean (team-gates.yml). On the PR's e2e-cross-browser run: **(1)** the probe step prints its `ok` line for the trusted server (loaded, `isSecureContext` true, `serviceWorker` in `navigator`) and its `ok` line for the untrusted server refused (the positive control that the probe can fail). **(2)** The CA step's log shows `openssl verify -CAfile` of the leaf as OK, the CA's `nameConstraints` (localhost and 127.0.0.1 only) and `pathlen:0`, a `notAfter` at most 1 day ahead, and that the CA key file no longer exists. **(3)** The WebKit step runs `--project=desktop-webkit` with the two TLS variables and `NODE_EXTRA_CA_CERTS`; before B29b lands the config ignores them, so it runs over http with today's skips and passes (harmless alone). **(4)** mikefarah `yq` on the workflow: the CA, probe and WebKit steps each have `if: ${{ !cancelled() }}`; `permissions` is `contents: read` at workflow and job level; `continue-on-error: true` stays; `on` is exactly `pull_request` and `workflow_dispatch`; the set of `uses:` values is unchanged from main; no `${{ }}` inside any `run:`. **(5)** The upload step's paths name only report and results folders (no `e2e-tls`), both invocations' folders are listed, and `git ls-files \| grep -iE '\.(pem\|key\|crt)$'` prints nothing. **(6)** ci.yml still runs `--project=desktop --project=phone` and no workflow other than e2e-cross-browser.yml mentions `CHRONOGRAPH_E2E_TLS` (`grep -rn CHRONOGRAPH_E2E_TLS .github` lists only that file and the two scripts). If (1)'s trusted line fails, stop: Q60, back to the architect | `.github/workflows/e2e-cross-browser.yml`, `.github/scripts/e2e-tls.sh`, `.github/scripts/webkit-tls-probe.mjs` | design committed |
+| B29b ∥ | **ux-frontend. HTTPS preview and a TLS-only WebKit project**: `resolveE2eTls`, `preview.https` in `vite.config.ts`, scheme and projects in `playwright.config.ts` (10.1) | `npx vitest run tests/config`: **(1)** both variables unset gives `null`, both empty gives `null`, both absolute gives `{ certFile, keyFile }`; only one set (each way), and a relative path, each throw with both variable names in the message and neither value. **(2)** Byte-identical build: with a throwaway self-signed localhost certificate and key made by openssl in a temporary folder outside the repository, `npm run build` with and without the two variables gives the same sha256 for every file under `dist/` (sorted `shasum -a 256` lists diff empty); positive control: a build with `CHRONOGRAPH_BASE=/other/` differs. **(3)** With the variables, `npm run preview -- --strictPort` answers `curl --cacert <throwaway cert> https://localhost:4173/chronograph/` with 200 and a CSP meta that still ends in `upgrade-insecure-requests`, and plain `curl http://localhost:4173/chronograph/` fails (positive control that TLS is on); without them http answers 200 as today. **(4)** `npx playwright test --list --project=desktop-webkit` with the variables lists specs under `desktop-webkit` only; without them it exits non-zero with project not found; with them `--project=desktop-firefox` also exits non-zero (`--list` launches no browser). **(5)** Without the variables `npx playwright test --project=desktop --project=phone` passes unchanged. **(6)** `git status` shows no `.pem`, `.key` or `.crt` file | `config/e2eTls.ts`, `tests/config/e2eTls.test.ts`, `vite.config.ts`, `playwright.config.ts` | design committed |
+| B29c | **ux-frontend. WebKit runs the offline specs**: `localhostUpgrade` deleted from `e2e/fixtures.ts`; the WebKit skips deleted from `offline.spec.ts`, `background-rotation.spec.ts` ("works offline") and `toast-placement.spec.ts` (10.1) | **(1)** `grep -rnE "localhostUpgrade\|upgrade-insecure-requests to http://localhost\|never installs under WebKit\|browserName === 'webkit'" e2e` prints nothing (positive control: the same grep on main lists the fixture and the three skips). **(2)** Locally, Chromium only and no TLS variables: `npx playwright test --project=desktop --project=phone` passes, the three files included. **(3)** CI, on the PR's e2e-cross-browser run from a head that contains B29a: the probe lines are `ok`; the WebKit step's list output shows `[desktop-webkit]` `offline.spec.ts`, the `background-rotation.spec.ts` "works offline" test and every desktop test of `toast-placement.spec.ts` as passed, not skipped; the CSP guard reporter flags no unguarded test; the job's conclusion is success (`gh run view --json jobs`). **(4)** No assertion changed: `git diff main -- e2e/offline.spec.ts e2e/background-rotation.spec.ts e2e/toast-placement.spec.ts` removes only the skip blocks and any parameter they alone used. **(5) Screenshots are never taken inside a spec:** the B29c edits add no `screenshot` or `toHaveScreenshot` call; `grep -n screenshot e2e/*.ts` lists only the two existing `photo-contrast.spec.ts` lines (its in-memory pixel read for contrast, which saves no file), the positive control that the grep works. Any screenshots for the PR are taken outside the specs. A WebKit-only failure: an app defect is reported as a new backlog item and the test stays; a harness limit goes back to the architect; never a new skip or a weaker WebKit-only assertion | `e2e/fixtures.ts`, `e2e/offline.spec.ts`, `e2e/background-rotation.spec.ts`, `e2e/toast-placement.spec.ts` | B29b; B29a on main for check (3) |
+
+The devsecops review of the ux-frontend branch should confirm T21 on the merged workflow (B29a items 2 and 5) and that
+B29c item (3) comes from a run that contains B29a, with the probe's untrusted line present.
+
 ### Backend tasks
 
 None. There's no backend (`.claude/team.json` has `backend: null`).
@@ -2657,3 +2761,8 @@ F20 rules P1-P7, F20b, D7, D7b; follow-up questions Q14 and Q15.
 | Q54 | (2026-12-15, B26) Hold the wake lock whenever focus view is on, or only while focus view is on **and** a timer runs or rings? | **Whenever focus view is on.** Focus view is the user's explicit "show this on that screen", and a paused or just-finished ("Ready") timer is still something they want to read across the room. It is one rule tied to one store, with no link to the timer (as Q24 kept rotation apart from the timer), and every request comes from the entry gesture or a wake, which WebKit needs (3.15.2); a timer started by another tab or a ring ending has no gesture. Cost: focus view left on while idle keeps the screen on until the user leaves it or hides the tab. Alternative: hold it in focus view only while the timer is running or ringing, releasing it when paused or idle; `startKeepAwake` gains a `timer` dependency, the port is unchanged (B26b, B26d items 1 and 3) **Agreed by the user, 2026-12-15.** |
 | Q55 | (2026-12-15, B26) On by default with no switch, or a Settings switch? | **No switch.** Entering focus view is already the opt-in and leaving it the opt-out, so a switch would guard a choice the user just made. No storage key, schema, Settings row or migration (B2 needed a settings v2 for its switch, one reason it was discarded). Alternative: "Keep the screen on in focus view", on by default, in a new display-preferences field; a `chronograph.display` v2 with migration and a contract change **Agreed by the user, 2026-12-15.** |
 | Q56 | (2026-12-15, B26) Say anywhere that focus view keeps the screen on? While it holds, most desktops neither sleep the display nor auto-lock, so an unattended machine stays unlocked (T20) | **Yes, in one place**: the Settings shortcut list's Alt+Shift+F text becomes "Focus view: show only the timer and keep the screen on. The same keys leave it." (B26c). No toast, no status chip and no message when it fails, as the brief asks. Alternative: say nothing (drop B26c); or add it to the Focus view button's `title` too, which changes B9's tested title text **Agreed by the user, 2026-12-15.** |
+| Q57 | (2026-12-15, B29) How should WebKit's offline tests get past `upgrade-insecure-requests` on `http://localhost`? | **(a) Run the WebKit project over HTTPS on localhost, with a per-run CA trusted only on the CI runner** (10.1). It is the only option that tests the shipped CSP on every PR, it deletes the response-rewriting `localhostUpgrade` shim, it can't change the shipped bytes, and it adds no runtime request. Cost: about 40 s on the non-blocking job and three small CI files. Alternatives: (b) a post-deploy WebKit check of the live site (highest fidelity, but after the deploy and flaky in the 10-minute CDN window, Q59); (c) a test-only build without the directive (cheap, but it tests a CSP no user gets) **Agreed by the user, 2026-12-15.** |
+| Q58 | (2026-12-15, B29) Once WebKit passes offline, should its run become a required check? | **Not yet.** Keep e2e-cross-browser non-blocking. After 10 consecutive green WebKit runs on PRs, consider a separate WebKit job as a third required check (a ruleset change only the user can make; separate so Firefox's audio skips and flakes don't block). Alternative: required from the start, which risks blocking merges on an engine-specific flake no one can reproduce locally **Agreed by the user, 2026-12-15.** |
+| Q59 | (2026-12-15, B29) Also add option (b), a WebKit offline check of the live https site after each deploy? | **No, not now.** (a) covers the shipped bytes and CSP before merge; D7b already checks the live host's files, CSP meta and types. (b) runs after the deploy (it can't stop one), is flaky in the 10 minutes after a deploy (6.2), costs about 2 minutes per push to main, and needs a new job with `contents: read` beside the deliberately token-less `verify`. Revisit if a Pages-only SW problem ever appears. Alternative: a `verify-webkit` job in `pages.yml` that runs `offline.spec.ts` against `page_url` **Agreed by the user, 2026-12-15.** |
+| Q60 | (2026-12-15, B29) If B29a's probe shows Playwright's Linux WebKit ignores the system trust store, use `ignoreHTTPSErrors: true` on the WebKit project instead? | **Yes, on that project only, and only if the service worker installs under it.** The page, build and CSP under test are the same; only chain validation against a localhost server is skipped. If WebKit won't register a SW on an origin with a certificate error either, B29 comes back to the architect with (b) as the proposal. Alternative: go straight to (b) **Agreed by the user, 2026-12-15.** |
+| Q61 | (2026-12-15, B29) Add a phone-sized WebKit project (iPhone viewport and touch) to the cross-browser job while the TLS harness is there? | **Not in B29**; a backlog item of its own if wanted. Phone layout is covered by the Chromium `phone` project, iOS behaviour by the real-device checklists (3.13.4), and a second WebKit project roughly doubles the WebKit minutes. Alternative: add `phone-webkit` (`devices['iPhone 13']`) to the TLS project list now; B29b gains one project and B29c's check one more list **Agreed by the user, 2026-12-15.** |
