@@ -10,6 +10,8 @@ import {
 } from '../audio/audioService';
 import { synthRecipes } from '../audio/synthRecipes';
 import type { OfflineAudioContextLike } from '../audio/synth';
+import { createFocusViewStore } from '../focus/focusViewStore';
+import { createFullscreenPort } from '../platform/fullscreen';
 import { detectDevice } from '../platform/device';
 import type { Clock, Scheduler, StorageEventSource, VisibilitySource } from '../platform/types';
 import { createPresetsStore } from '../presets/presetsStore';
@@ -196,6 +198,7 @@ export function createBrowserServices(
     audio,
     notifier,
     device: detectDevice(win.navigator),
+    focusView: createFocusViewStore({ fullscreen: createFullscreenPort(win.document), clock }),
     // The live region belongs to AppServicesProvider, which supplies its own `announce` to the tree.
     announce: () => undefined,
   };

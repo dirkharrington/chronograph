@@ -37,7 +37,7 @@ function focusBar(insert: string | null): void {
 
 /** Document-level keyboard shortcuts (design 2.3); `resolveShortcut` decides, this hook acts. */
 export function useGlobalShortcuts(): void {
-  const { timer, device } = useServices();
+  const { timer, device, focusView } = useServices();
   const altDigits = !device.altDigitsTaken;
   const { restart } = useRecents();
   const { togglePause, stop } = useTimerActions();
@@ -49,15 +49,19 @@ export function useGlobalShortcuts(): void {
         modalOpen: document.querySelector('dialog[open]') !== null,
         status: timer.getSnapshot().state.status,
         altDigits,
+        focusView: focusView.keysInFocusView(),
       });
       if (action === null) return;
       event.preventDefault();
       if (action.type === 'focusBar') focusBar(action.insert);
       else if (action.type === 'togglePause') togglePause();
       else if (action.type === 'stop') stop();
+      else if (action.type === 'toggleFocusView') {
+        if (!focusView.leave()) focusView.enter();
+      } else if (action.type === 'leaveFocusView') focusView.leave();
       else restart(action.index);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [timer, altDigits, restart, togglePause, stop]);
+  }, [timer, focusView, altDigits, restart, togglePause, stop]);
 }

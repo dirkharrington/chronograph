@@ -48,6 +48,7 @@
   --font-size-lg: 1.25rem;
   --font-size-xl: 2rem;
   --font-size-digits: clamp(4.5rem, 16vw, 13rem);
+  --font-size-digits-focus: clamp(4.5rem, min(18vw, 32vh), 22rem);
   --font-weight-regular: 400;
   --font-weight-medium: 600;
   --font-weight-digits: 300;

@@ -153,6 +153,42 @@ test.describe('text on photo backgrounds', () => {
     expect(clearBg).toBe(cardBg);
   });
 
+  test('in focus view the digits read on a photo and the Leave button keeps the Settings button look', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+      },
+    });
+    await expect(page.getByTestId('background-photo')).toBeVisible();
+    await startTimer(page, 'tea 5m');
+    const [settingsText, settingsBg] = await page.evaluate<string[]>(`(() => {
+      const css = getComputedStyle(document.querySelector('header button[aria-haspopup="dialog"]'));
+      return [css.color, css.backgroundColor];
+    })()`);
+    await page.getByRole('button', { name: 'Focus view' }).click();
+    await expect(page.getByRole('button', { name: 'Leave focus view' })).toBeVisible();
+    await page.evaluate('document.fonts.ready');
+    await page.waitForTimeout(300);
+    const [leaveText, leaveBg] = await page.evaluate<string[]>(`(() => {
+      const css = getComputedStyle(document.querySelector('[data-testid="focus-view-leave"]'));
+      return [css.color, css.backgroundColor];
+    })()`);
+    expect(leaveText).toBe(settingsText);
+    expect(leaveBg).toBe(settingsBg);
+    const digits = await worstRatio(page, '[data-testid="countdown-digits"]');
+    expect(digits, 'focus digits >= 3').toBeGreaterThanOrEqual(3);
+  });
+
   test('has no axe violations (other than contrast, measured above) on a photo in the light theme', async ({
     page,
   }) => {

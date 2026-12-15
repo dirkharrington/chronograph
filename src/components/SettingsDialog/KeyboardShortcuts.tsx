@@ -45,7 +45,15 @@ export function KeyboardShortcuts() {
         <dt className={styles['shortcutKeys']}>
           <Kbds keys={['Esc']} />
         </dt>
-        <dd className={styles['shortcutAction']}>Stop the timer.</dd>
+        <dd className={styles['shortcutAction']}>
+          Stop the timer. In focus view, leave focus view instead.
+        </dd>
+        <dt className={styles['shortcutKeys']}>
+          <Kbds keys={['Alt', 'Shift', 'F']} />
+        </dt>
+        <dd className={styles['shortcutAction']}>
+          Focus view: show only the timer. The same keys leave it.
+        </dd>
       </dl>
       <p className={styles['note']}>
         On a Mac, Alt is Option. Use the number keys above the letters, not the number pad. With a

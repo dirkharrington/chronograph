@@ -32,3 +32,12 @@
     padding: var(--space-4) var(--space-3) var(--space-5);
   }
 }
+
+.shell[data-focus-view='on'] {
+  min-height: 100dvh;
+}
+
+.shell[data-focus-view='on'] .main {
+  align-content: center;
+  max-width: none;
+}

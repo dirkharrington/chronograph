@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { StrictMode } from 'react';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TimerState } from '../domain/timerMachine';
+import { createFakeFullscreen } from '../test/fakes/fullscreen';
 import { createHarness, type Harness } from '../test/fakes/services';
 import type { PwaStatus } from '../components/Toasts/Toasts';
 import { App } from './App';
@@ -477,5 +479,145 @@ describe('App accessibility (axe)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByTestId('settings-dialog')).toHaveAttribute('open');
     await check(container);
+  });
+});
+
+describe('focus view', () => {
+  const live = () => screen.getByTestId('live-announcer');
+  const enter = () => screen.getByRole('button', { name: 'Focus view' });
+  const shell = () => screen.getByTestId('app-shell');
+  const section = () => document.querySelector('section[aria-labelledby="timer-label"]');
+
+  function setup() {
+    const fs = createFakeFullscreen(true);
+    const h = createHarness(undefined, { fullscreen: fs });
+    mount(h);
+    act(() => {
+      h.services.timer.start(SPEC);
+    });
+    return { h, fs };
+  }
+
+  it('hides the banner, form and recents in wrappers with hidden, and restores them', () => {
+    setup();
+    expect(shell()).not.toHaveAttribute('data-focus-view');
+    fireEvent.click(enter());
+    expect(shell()).toHaveAttribute('data-focus-view', 'on');
+    expect(screen.queryByRole('banner')).toBeNull();
+    expect(screen.queryByRole('form', { name: 'New timer' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull();
+    for (const el of [
+      document.querySelector('header'),
+      document.querySelector('form[aria-label="New timer"]'),
+      document.querySelector('section[aria-labelledby="recents-heading"], [aria-label="Recent"]'),
+    ]) {
+      expect(el?.closest('[hidden]')).not.toBeNull();
+    }
+    fireEvent.click(screen.getByTestId('focus-view-leave'));
+    expect(shell()).not.toHaveAttribute('data-focus-view');
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'New timer' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Recent' })).toBeInTheDocument();
+  });
+
+  it('keeps typed text across entering and leaving', () => {
+    setup();
+    const bar = () => screen.getByRole('textbox', { name: 'Set a timer' });
+    fireEvent.change(bar(), { target: { value: 'tea 4' } });
+    fireEvent.click(enter());
+    fireEvent.click(screen.getByTestId('focus-view-leave'));
+    expect(bar()).toHaveValue('tea 4');
+  });
+
+  it('renders the Leave button only in focus view, before main', () => {
+    setup();
+    expect(screen.queryByTestId('focus-view-leave')).toBeNull();
+    fireEvent.click(enter());
+    const leave = screen.getByRole('button', { name: 'Leave focus view' });
+    expect(
+      leave.compareDocumentPosition(screen.getByRole('main')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('announces once per change, whatever caused it, and nothing on mount', async () => {
+    const { h, fs } = setup();
+    expect(live().textContent).toBe('');
+    fireEvent.click(enter());
+    await act(() => fs.settle(true));
+    expect(live()).toHaveTextContent('Focus view on');
+    fireEvent.click(screen.getByTestId('focus-view-leave'));
+    expect(live()).toHaveTextContent('Focus view off');
+    act(() => {
+      h.services.announce('x');
+    });
+    fireEvent.click(enter());
+    await act(() => fs.settle(true));
+    expect(live()).toHaveTextContent('Focus view on');
+    act(() => {
+      fs.active = false;
+      fs.emitChange();
+    });
+    expect(live()).toHaveTextContent('Focus view off');
+  });
+
+  it('moves focus to the timer section on entering and to the button on leaving', () => {
+    setup();
+    fireEvent.click(enter());
+    expect(document.activeElement).toBe(section());
+    fireEvent.click(screen.getByTestId('focus-view-leave'));
+    expect(document.activeElement).toBe(document.getElementById('focus-view-enter'));
+  });
+
+  it('keeps focus on the alert when it rings in focus view and a fullscreen exit ends the view', async () => {
+    const { h, fs } = setup();
+    fireEvent.click(enter());
+    await act(() => fs.settle(true));
+    act(() => {
+      h.scheduler.advance(60_000);
+    });
+    const dialog = screen.getByTestId('times-up');
+    expect(dialog).toHaveAttribute('open');
+    const stop = within(dialog).getByRole('button', { name: /stop/i });
+    stop.focus();
+    act(() => {
+      fs.active = false;
+      fs.emitChange();
+    });
+    expect(h.services.focusView.getSnapshot().on).toBe(false);
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("keeps focus view on after Stop on the time's-up alert", () => {
+    const { h } = setup();
+    fireEvent.click(enter());
+    act(() => {
+      h.scheduler.advance(60_000);
+    });
+    fireEvent.click(within(screen.getByTestId('times-up')).getByRole('button', { name: /stop/i }));
+    expect(h.services.focusView.getSnapshot().on).toBe(true);
+    expect(screen.getByTestId('focus-view-leave')).toBeInTheDocument();
+  });
+
+  it('has no axe violations in focus view', async () => {
+    const { h } = setup();
+    fireEvent.click(enter());
+    expect(h.services.focusView.getSnapshot().on).toBe(true);
+    const results = await axe.run(document.body, {
+      rules: { region: { enabled: false }, 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
+
+  it('has focus view CSS: centred main, dvh height, fixed Leave button, token digits', () => {
+    const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
+    const app = read('./App.module.css');
+    expect(app).toMatch(/\[data-focus-view='on'\][^{]*\{[^}]*min-height: 100dvh/);
+    expect(app).toMatch(/\[data-focus-view='on'\] \.main \{[^}]*align-content: center/);
+    const leave = read('../components/FocusView/FocusViewLeave.module.css');
+    expect(leave).toContain('position: fixed');
+    expect(leave).toContain('var(--target-min)');
+    expect(read('../components/CountdownBlock/CountdownBlock.module.css')).toContain(
+      'font-size: var(--font-size-digits-focus)',
+    );
   });
 });

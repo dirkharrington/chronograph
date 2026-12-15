@@ -72,6 +72,14 @@
   transition: opacity var(--duration-base) var(--ease-standard);
 }
 
+.digitsFocus {
+  font-size: var(--font-size-digits-focus);
+}
+
+.focus .track {
+  max-width: none;
+}
+
 .dim,
 .reduced {
   color: var(--color-text-direct-muted);

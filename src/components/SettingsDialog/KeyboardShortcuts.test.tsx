@@ -18,7 +18,7 @@ const pairs = (root: HTMLElement) =>
   ]);
 
 describe('KeyboardShortcuts', () => {
-  it('is a closed details with the summary, listing the six rows', () => {
+  it('is a closed details with the summary, listing the seven rows', () => {
     const root = setup(false);
     expect(root.tagName).toBe('DETAILS');
     expect(root).not.toHaveAttribute('open');
@@ -29,11 +29,12 @@ describe('KeyboardShortcuts', () => {
       ['/ or start typing', 'Go to the new timer box.'],
       ['Enter', 'Start the timer you typed.'],
       ['Space', 'Pause or resume, when no button has focus.'],
-      ['Esc', 'Stop the timer.'],
+      ['Esc', 'Stop the timer. In focus view, leave focus view instead.'],
+      ['Alt+Shift+F', 'Focus view: show only the timer. The same keys leave it.'],
     ]);
   });
 
-  it('drops the Alt+1 row where Alt+digit is taken, and keeps the other five', () => {
+  it('drops the Alt+1 row where Alt+digit is taken, and keeps the other six', () => {
     const root = setup(true);
     expect(pairs(root).map(([keys]) => keys)).toEqual([
       'Alt+Shift+1 to 9, 0',
@@ -41,6 +42,7 @@ describe('KeyboardShortcuts', () => {
       'Enter',
       'Space',
       'Esc',
+      'Alt+Shift+F',
     ]);
   });
 
@@ -53,6 +55,16 @@ describe('KeyboardShortcuts', () => {
       '1',
       '9',
       '0',
+    ]);
+  });
+
+  it('puts each key of the focus view row in its own kbd', () => {
+    const root = setup(false);
+    const last = [...root.querySelectorAll('dt')].at(-1);
+    expect([...(last?.querySelectorAll('kbd') ?? [])].map((k) => k.textContent)).toEqual([
+      'Alt',
+      'Shift',
+      'F',
     ]);
   });
 
