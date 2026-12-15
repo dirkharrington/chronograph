@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { resolveBase } from './config/base.ts';
+import { resolveE2eTls } from './config/e2eTls.ts';
 
 const base = resolveBase(process.env);
+// CI's WebKit run only (design 10.1): preview options never reach `vite build`, so dist/ is the same either way.
+const tls = resolveE2eTls(process.env);
 
 // Design section 8. No 'unsafe-inline', no 'unsafe-eval'. frame-ancestors can't be set from a meta tag and GitHub Pages
 // can't send headers; the F20b frame guard covers framing (design 8.1).
@@ -43,7 +47,12 @@ export default defineConfig({
   base,
   build: { sourcemap: false, assetsInlineLimit: 0 },
   server: { port: 5173 },
-  preview: { port: 4173 },
+  preview: {
+    port: 4173,
+    ...(tls === null
+      ? {}
+      : { https: { cert: readFileSync(tls.certFile), key: readFileSync(tls.keyFile) } }),
+  },
   plugins: [
     cspMeta(),
     VitePWA({
@@ -65,7 +74,12 @@ export default defineConfig({
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icons/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          {
+            src: 'icons/icon-maskable.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
         ],
       },
       workbox: {

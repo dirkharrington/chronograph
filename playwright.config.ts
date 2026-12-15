@@ -1,7 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 import { resolveBase } from './config/base.ts';
+import { resolveE2eTls } from './config/e2eTls.ts';
 
 const base = resolveBase(process.env);
+// With the e2e TLS pair (CI's WebKit run, design 10.1) the server is https and desktop-webkit is the only project, so
+// WebKit can't run over http and Chromium and Firefox never meet the e2e CA. Without it: http, as before.
+const tls = resolveE2eTls(process.env) !== null;
+const origin = `${tls ? 'https' : 'http'}://localhost:4173${base}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -12,7 +17,7 @@ export default defineConfig({
   retries: process.env['CI'] ? 2 : 0,
   reporter: [['list'], ['html', { open: 'never' }], ['./e2e/reporters/csp-guard-reporter.ts']],
   use: {
-    baseURL: `http://localhost:4173${base}`,
+    baseURL: origin,
     trace: 'on-first-retry',
     // Fixed zone and locale so "Ended at HH:MM" and titles are the same on every machine.
     timezoneId: 'UTC',
@@ -20,30 +25,33 @@ export default defineConfig({
   },
   webServer: {
     command: 'npm run build && npm run preview -- --strictPort',
-    url: `http://localhost:4173${base}`,
+    url: origin,
     reuseExistingServer: !process.env['CI'],
   },
-  projects: [
-    {
-      name: 'desktop',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
-    },
-    {
-      name: 'desktop-firefox',
-      use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 } },
-    },
-    {
-      name: 'desktop-webkit',
-      use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } },
-    },
-    {
-      name: 'phone',
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 360, height: 780 },
-        hasTouch: true,
-        isMobile: true,
-      },
-    },
-  ],
+  projects: tls
+    ? [
+        {
+          name: 'desktop-webkit',
+          use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } },
+        },
+      ]
+    : [
+        {
+          name: 'desktop',
+          use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+        },
+        {
+          name: 'desktop-firefox',
+          use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 } },
+        },
+        {
+          name: 'phone',
+          use: {
+            ...devices['Desktop Chrome'],
+            viewport: { width: 360, height: 780 },
+            hasTouch: true,
+            isMobile: true,
+          },
+        },
+      ],
 });
