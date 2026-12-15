@@ -2,8 +2,12 @@
 
 - Status: **Draft for user agreement** (2026-12-10)
 - Inputs: `PLAN.md` (requirements R1-R7, UI Direction C "One line"), `CLAUDE.md` (rules, ASVS 4.0.3 L1)
-- Contract (v1.18.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
+- Contract (v1.19.0): `contracts/storage.schema.json`, `contracts/assets.schema.json`, `contracts/modules.md`
 - Decisions: `docs/adr/0001-stack.md` (needs confirmation), `0002-timer-accuracy.md`, `0003-persistence.md`, `0004-offline-strategy.md`, `0005-hosting-github-pages.md`, `0006-adjust-running-timer.md`, `0007-display-preferences-key.md`, `0008-background-rotation-clock.md`, `0009-pinned-timers-key.md`, `0010-audio-session-policy.md`
+- Backlog (2026-12-15): B26 "Keep the screen awake while focus view is on" designed in contract 1.19.0 (a screen wake
+  lock held exactly while focus view is on and the tab is visible, re-acquired on wake, silent where unsupported or
+  refused; no setting; 2.3, 3.15, T20, 8.1; tasks B26a-B26e in section 11; Q54-Q56). No storage change, no CSP change
+  and no ADR (nothing hard to reverse)
 - Backlog (2026-12-15): B9 "Focus view" designed in contract 1.18.0 (a "Focus view" button in the top bar and
   Alt+Shift+F hide the top bar, command bar and recents and show the timer large; fullscreen is requested where the
   browser allows it and is never required, so iPhone Safari gets the same view without it; Esc, Alt+Shift+F or a
@@ -232,7 +236,7 @@ text:
 | `Enter` | `Start the timer you typed.` | always |
 | `Space` | `Pause or resume, when no button has focus.` | always |
 | `Esc` | `Stop the timer. In focus view, leave focus view instead.` | always (text since B9) |
-| `Alt+Shift+F` | `Focus view: show only the timer. The same keys leave it.` | always (B9) |
+| `Alt+Shift+F` | `Focus view: show only the timer and keep the screen on. The same keys leave it.` | always (B9; text since B26, Q56) |
 
 Then a `p`: "On a Mac, Alt is Option. Use the number keys above the letters, not the number pad. With a screen reader
 in browse mode, switch to focus mode if a key does nothing." Static text, no live region; tokens only (`kbd` gets a
@@ -1216,7 +1220,8 @@ fullscreen is denied or unsupported (iPhone Safari). Esc that leaves fullscreen 
 screen reader users get the same controls and are told what changed.
 
 **Non-goals.** Choosing which screen goes fullscreen (the Window Management API needs a permission prompt; the user
-moves the window first, and the browser fullscreens the screen the window is on). Keeping the screen awake (Q51).
+moves the window first, and the browser fullscreens the screen the window is on). Keeping the screen awake (Q51; since
+B26, 3.15).
 Hiding the pointer or the leave button after a pause (Q53). Remembering focus view across reloads or tabs.
 
 #### 3.14.1 Decisions
@@ -1256,7 +1261,7 @@ Hiding the pointer or the leave button after a pause (Q53). Remembering focus vi
 7. **Phones.** Android Chrome supports element fullscreen. iPhone gets the CSS-only view; installed to the home screen
    (standalone display, 3.10) it already has no browser chrome.
 8. **Not used.** Keyboard Lock (it would take Esc from the user, needs a permission in Chrome 130+, and Firefox has none),
-   the Window Management API (permission prompt), Screen Wake Lock (Q51).
+   the Window Management API (permission prompt). Screen Wake Lock was left out by Q51 and added by B26 (3.15).
 
 #### 3.14.3 Keys and Esc
 
@@ -1376,6 +1381,110 @@ not run).
 | FV6 | Windows 11, Edge and Firefox | Alt+Shift+F, then Esc | Focus view on and off; no browser menu or panel opens |
 | FV7 | Android, Chrome | Tap Focus view; then the system back gesture | Fullscreen; back leaves fullscreen and focus view, timer running |
 | FV8 | macOS, VoiceOver on, Safari | Option+Shift+F; then Esc | VoiceOver reads "Focus view on", then "Focus view off" |
+
+### 3.15 Keep the screen awake in focus view (B26; contract 1.19.0; `src/platform/wakeLock.ts`, `src/focus/keepAwake.ts`)
+
+**Problem.** Focus view (3.14) is for a screen across the room, and that screen dims and sleeps after the OS idle time,
+so the countdown disappears. Q51 kept this out of B9; B26 (accepted 2026-12-15) adds it. It is narrower than B2 (any
+running timer, with a Settings switch), which was discarded on 2026-12-13.
+
+**Goals.** The screen stays on while focus view is on and the tab is visible, wherever the Screen Wake Lock API works,
+including an installed iPhone app. The lock comes back after the tab was hidden. No setting, no storage, no message, no
+permission prompt.
+
+**Non-goals.** Keeping the screen on outside focus view (B2). Keeping the device awake with the screen off (no web API
+does this). A notice when the lock is unsupported or refused. Installed iPhone and iPad apps before iOS 18.4.
+
+#### 3.15.1 Decisions
+
+| Topic | Decision |
+|---|---|
+| When | Held exactly while `focusView.getSnapshot().on` and the tab is visible, in every timer state: idle, running, paused or ringing (Q54) |
+| Setting | None (Q55). Entering focus view is the opt-in, leaving it the opt-out. No key, schema or Settings control |
+| Disclosure | The Settings shortcut list's Alt+Shift+F text says the screen stays on (2.3, Q56, B26c) |
+| Acquire | From the focus view store's change notification, synchronously inside the same click or keydown, **before** `requestFullscreen` (3.15.2) |
+| Release | On every way out of focus view (Leave button, Esc, Alt+Shift+F, a browser fullscreen exit), from the same notification. The browser releases it itself when the tab is hidden, minimised or unloaded |
+| Re-acquire | On `VisibilitySource.onWake` (visible, `pageshow`, `focus`) while focus view is on, the tab is visible and no lock is held |
+| Unsupported or refused | Silent: no message, no log, no retry other than at the next wake. Focus view works the same with or without the lock |
+| Where | `WakeLockPort` (`src/platform/wakeLock.ts`) beside `FullscreenPort`, and `startKeepAwake` (`src/focus/keepAwake.ts`), started once in `createBrowserServices`. `FocusViewStore`, `AppServices`, the fake services and every component stay as they are |
+| CSP, policy | CSP unchanged; Permissions-Policy `screen-wake-lock` has the default allowlist `'self'` (3.15.3) |
+| ADR | None: nothing persists and no dependency is added, so removal is two files and one line |
+
+#### 3.15.2 Behaviour
+
+1. **Feature-detected.** `available()` is `typeof navigator.wakeLock?.request === 'function'`; the user agent is never
+   read. Support: Chrome and Edge 84+, Firefox 126+, Safari 16.4+ on macOS, iOS and iPadOS (every iOS browser is
+   WebKit). Installed Home Screen apps only from iOS 18.4 ([WebKit bug 254545](https://bugs.webkit.org/show_bug.cgi?id=254545),
+   [Safari 18.4 release notes](https://developer.apple.com/documentation/safari-release-notes/safari-18_4-release-notes):
+   "Fixed Wake Lock API for Home Screen Web Apps"); earlier, the request has no effect or rejects, silently either
+   way. The request also needs a secure context (Pages is HTTPS, tests use localhost), a visible document and the policy.
+2. **Same gesture, before fullscreen.** WebKit grants the first lock only with transient user activation
+   ([WebKit bug 255363](https://bugs.webkit.org/show_bug.cgi?id=255363)), and `requestFullscreen` consumes that
+   activation. `FocusViewStore.enter()` already notifies its listeners synchronously before it calls
+   `fullscreen.request()` (contract 1.18.0), so `startKeepAwake`'s listener runs first and `acquire()` calls
+   `navigator.wakeLock.request('screen')` synchronously. A test pins this order (B26b item 2).
+3. **After hiding.** Browsers release a screen lock when the document is hidden, and the sentinel's `released` turns
+   true. On the next wake, if focus view is still on, `acquire()` asks again with no gesture: Chrome and Firefox need
+   none, and WebKit allows it once the document has had a lock granted with activation (sticky since the fix for bug
+   255363, April 2023). A wake while the lock is held asks nothing.
+4. **One request at a time.** While a request is pending, `acquire()` returns the same promise. `release()` during a
+   pending request marks it unwanted; when it fulfils, the port releases the sentinel at once. An `acquire()` before
+   then wants it again and keeps it. So a quick leave and re-enter never leaves a lock held after leaving, or none
+   while on.
+5. **Failures.** No API, a rejection (`NotAllowedError`: battery saver, a policy, a hidden tab) or a synchronous throw
+   resolves false. `release()` swallows errors. Nothing is announced, logged or stored, and focus view never waits for
+   the lock.
+6. **Lifetime.** `createBrowserServices` starts it once and discards the stop function; the browser releases any lock
+   when the page unloads. The stop function exists for tests.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant S as FocusViewStore
+  participant K as startKeepAwake
+  participant W as WakeLockPort
+  participant F as FullscreenPort
+  U->>S: click Focus view / Alt+Shift+F (enter)
+  S->>K: notify (on: true)
+  K->>W: acquire() calls navigator.wakeLock.request('screen') in the same gesture
+  S->>F: request() (consumes the activation)
+  Note over W: tab hidden: browser releases, sentinel.released = true
+  U->>K: tab visible again (VisibilitySource.onWake)
+  K->>W: acquire() when on, visible and not isHeld()
+  U->>S: Esc / Leave / fullscreen exit
+  S->>K: notify (on: false)
+  K->>W: release()
+```
+
+Not chosen: holding the lock only while a timer runs or rings (Q54); a Settings switch (Q55, B2's shape); the looping
+hidden video trick (a dependency, autoplay rules, battery and a `media-src` CSP change).
+
+#### 3.15.3 CSP, permissions and threats
+
+- **CSP unchanged.** The Wake Lock API loads nothing and has no CSP directive.
+- **Permissions Policy.** `screen-wake-lock` is policy-controlled with the default allowlist `'self'`. Pages sends no
+  `Permissions-Policy` (8.1) and the app never runs in a frame (3.12), so the top-level page may use it. Chrome, Firefox
+  and Safari grant a screen lock without a prompt. If a host ever blocks it, the request rejects and focus view runs
+  without the lock.
+- **Threats** (T20 in section 8): while focus view is on and visible, the OS doesn't dim, sleep or (on most desktops)
+  auto-lock the screen, so an unattended machine stays unlocked showing the timer's name, and a phone uses more battery.
+  The user chose the view, the shortcut text says so (Q56), and every way out of focus view, hiding the tab or locking
+  the device by hand releases it.
+
+#### 3.15.4 Real-browser checklist (task B26e)
+
+Automated tests use a fake `navigator.wakeLock`, because whether a lock keeps a display on can't be observed from a
+page. Setup: a timer of at least 5 min running. WL1-WL3 must pass before B26 merges (the user has a Mac and an iPhone);
+record WL4-WL6 where the hardware is available (pass, fail or not run).
+
+| # | Platform | Steps | Pass when |
+|---|---|---|---|
+| WL1 | macOS, Chrome stable; display sleep at its shortest (System Settings > Lock Screen), screen saver off | Click Focus view; touch nothing for 3 min; then click Leave focus view and touch nothing | The display stays on in focus view; after leaving it sleeps on the OS schedule |
+| WL2 | iPhone, installed to the Home Screen, iOS 18.4 or later, Auto-Lock 30 s | Tap Focus view; touch nothing for 2 min; tap Leave focus view; touch nothing | The screen stays on in focus view; after leaving it locks after about 30 s |
+| WL3 | WL2's iPhone | In focus view, go to the Home Screen, reopen the app, touch nothing for 2 min | The screen stays on (re-acquired on wake) |
+| WL4 | iPhone, Safari tab (not installed) | WL2 | as WL2 |
+| WL5 | macOS, Safari and Firefox 126+ | WL1 | as WL1 |
+| WL6 | Android, Chrome | WL2 with the shortest screen timeout | as WL2 |
 
 ---
 
@@ -1848,6 +1957,7 @@ bundled media and dependencies.
 | T17 | Alarm silent on iPhone or iPad again after B25: the session isn't `playback` when the ring starts (a claim after the source starts, a release while the loop plays, a missed claim for a pending loop), or WebKit doesn't apply a category change with no gesture (3.13.1). Also: `playback` claimed while nothing plays, which pauses the user's other audio (the B25 bug) | - (availability, goal 2; no ASVS L1 requirement) | Claim before any create, resume or start it is for; claim and release strictly alternate; a pending loop claims; `unsupported` releases once (contract `AudioSessionPolicy`; B25a order and property tests). Both policies are built, and `while-armed` reproduces PR #36's in-gesture sequence. The shipped policy is chosen by the iPhone checklist (3.13.4, B25c), and the PR records the result. Title flash and notification still run on their own (T14). Never ship a `Permissions-Policy` that disables `microphone`, which turns `setType` into a silent no-op in WebKit (ADR 0010; none can be sent on GitHub Pages, 8.1) | frontend (B25a-B25c); devsecops (review: order tests and B25c evidence on the PR) |
 | T18 | Sound check misleads: it claims a fault that isn't there, misses one it says it checks, or its text reaches the DOM unsafely | - (integrity of the UI; 5.3.3 for rendering) | Each detectable item comes from a local signal the app already uses (audio status, volume, permission, `navigator.audioSession`). Undetectable conditions are one hint that says it can't check and points to a preview, never a claim. User-agent sniffing only picks hint text; a wrong guess adds or drops a hint, never blocks a feature. B8's `altDigitsTaken` follows the same rule: a wrong guess adds or drops the plain Alt+digit alias, never the Alt+Shift+digit binding or the card buttons. Texts are fixed strings rendered as React text with no user input (T1). Live re-evaluation removes a line once fixed. No network, no storage (T11) | frontend (B24a-B24c) |
 | T19 | Focus view (B9, 1.18.0) misused or misbehaving: Esc meant to leave fullscreen stops a running timer; the view hides the alarm or a warning; the keyboard is trapped in it; fullscreen used to imitate browser or OS UI | - (availability, goal 2; integrity of the UI; WCAG 2.1.2; no ASVS L1 requirement) | Esc in focus view only ever leaves, read at keydown from the store, with a 1 s grace after a fullscreen exit and no action on key repeat (3.14.3; B9a, B9b and B9f tests cover each event order). The time's-up alert is a top-layer modal over the view and the fullscreen document, and the sound check notice stays visible. Three ways out (Esc, Alt+Shift+F, a 44 px button) plus every browser exit. Fullscreen only from the user's own click or keydown (transient activation), only on Chronograph's own document, never Keyboard Lock, so the browser's exit hint and Esc always work. No storage, no new permission prompt, no CSP change | frontend (B9a-B9g) |
+| T20 | Screen kept awake (B26, 1.19.0): an unattended machine in focus view doesn't dim, sleep or auto-lock, so it stays unlocked showing the timer's name; a phone's battery drains; a lock outlives focus view (a missed release, or a pending request that fulfils after leaving) | - (availability and privacy of the device; no ASVS L1 requirement; 8.2.2 noted for the visible name) | Held only while focus view is on and the tab visible; the browser releases it on hide, minimise and unload; every way out of focus view releases it (B26b items 1 and 4, B26d item 1), and a request that fulfils after leaving is released at once (B26a item 5). Requested only from the user's own entry gesture or a wake while still on, never at boot (focus view never persists). No setting, no storage, no prompt; failures silent. The Alt+Shift+F shortcut text says the screen stays on (Q56, B26c). Manual check that the lock really holds and really ends (B26e) | frontend (B26a-B26e) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
 **Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
@@ -1888,7 +1998,7 @@ sends.
 | Referrer-Policy | 14.4.6 | No header | `<meta name="referrer" content="no-referrer">`; external links `rel="noopener noreferrer"` | **Met** |
 | Content-Type with charset | 14.4.1 | From the extension; HTML is `text/html; charset=utf-8` | `<meta charset="UTF-8">`; D7b checks each shipped type | **Met** (D7b verifies) |
 | CORS `Access-Control-Allow-Origin` | 14.5.3 | Pages sends `*` on static files (D7b records it) | Public static files, no credentials, no server-side data | **Accepted**: other origins can read only what anyone can download |
-| Permissions-Policy | (not in ASVS 4.0.3) | No header; there is no meta form | The only permission prompt is notifications, requested from an explicit toggle; the frame guard keeps the app out of frames. Since B9 (1.18.0) the app also uses the policy-controlled `fullscreen` feature, whose default allowlist `'self'` covers the top-level page; it prompts nothing, and if a future policy blocks it focus view runs without fullscreen (3.14.5) | **Accepted**, no requirement |
+| Permissions-Policy | (not in ASVS 4.0.3) | No header; there is no meta form | The only permission prompt is notifications, requested from an explicit toggle; the frame guard keeps the app out of frames. Since B9 (1.18.0) the app also uses the policy-controlled `fullscreen` feature, whose default allowlist `'self'` covers the top-level page; it prompts nothing, and if a future policy blocks it focus view runs without fullscreen (3.14.5). Since B26 (1.19.0) it also uses `screen-wake-lock` (default allowlist `'self'`, no prompt in Chrome, Firefox or Safari); if a policy blocks it, focus view runs without the lock (3.15.3) | **Accepted**, no requirement |
 | TLS | 9.1.1 | GitHub-managed certificate on `*.github.io` | "Enforce HTTPS" on (D7b) | **Met** |
 | Origin isolation | - (T16) | `<user>.github.io` is shared by all Pages sites of the account | Storage treated as untrusted (T2) | **Accepted** for the project site; removed by a custom domain (Q15) |
 
@@ -2441,6 +2551,28 @@ No DevSecOps task: no CI, CSP, dependency, asset or storage change, and no new i
 the merge; the reviewer should check T19: that B9d items (7)-(10) and B9f items (2)-(3) show the timer still running
 after each Esc order with their positive controls, and that the B9g record is on the PR.
 
+#### B26: Keep the screen awake in focus view (backlog B26; contract 1.19.0; design 2.3, 3.15, T20, 8.1; Q54-Q56)
+
+One frontend builder (no backend). Each row keeps `npm run lint && npm run typecheck && npm run test:ci` green at 100%
+coverage. Negative checks each name their positive control. B26a and B26c can run together (∥): they share no file.
+B26b needs B26a; B26d needs B26b and B26c; B26e needs B26d. No storage change, so no fixtures; no CSP change; no ADR.
+`FocusViewStore`, `AppServices` and the fake services don't change, so no other caller is edited. If Q54 is answered
+"only while a timer runs or rings", only B26b (a `timer` dependency and rule) and B26d items (1) and (3) change. If Q56
+is answered no, drop B26c. PLAN.md is not touched.
+
+| ID | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|
+| B26a ∥ | **Wake lock port**: `WakeLockPort`, `createWakeLockPort` (contract 1.19.0, 3.15.2) | `npx vitest run src/platform/wakeLock.test.ts`, with plain fake navigator objects (a `request` spy returning a deferred promise; sentinels with a settable `released` and a `release` spy) and `console.error`/`console.warn` spies: **(1)** `available()` is true only when `wakeLock.request` is a function; false with no `wakeLock` (jsdom) and with a `wakeLock` that has no `request`. **(2)** Available: `acquire()` calls `request` once with `'screen'`, and the spy has that call **before** the returned promise is awaited (synchronous, so the activation is used); fulfilment resolves true and `isHeld()` is true; rejection and a synchronous throw each resolve false with `isHeld()` false; the promise never rejects. Not available: `request` is never called and it resolves false (positive control: the available case called it). **(3)** Held: a second `acquire()` resolves true and makes no call; after the test sets the sentinel's `released` to true, `isHeld()` is false and `acquire()` calls `request` again (positive control for the no-call). **(4)** Two `acquire()` calls before the request settles make one `request` call and both resolve the same value. **(5)** `release()` before a pending request fulfils: on fulfilment the sentinel's `release` is called once, `acquire()`'s promise resolves false and `isHeld()` is false; `release()` then `acquire()` before it fulfils: the sentinel is kept, `release` is never called and `isHeld()` is true. **(6)** `release()` while held calls the sentinel's `release` once and `isHeld()` is false; a rejecting or throwing `release` still resolves; with nothing held, or a sentinel the browser already released, it calls nothing (positive control: the held case). **(7)** Across every item the console spies saw nothing | `src/platform/wakeLock.ts`, `src/platform/wakeLock.test.ts` | contract 1.19.0 committed |
+| B26b | **Keep-awake and wiring**: `startKeepAwake`; `createBrowserServices` starts it (contract 1.19.0, 3.15.1, 3.15.2) | `npx vitest run src/focus/keepAwake.test.ts src/app/createBrowserServices.test.ts`, with the real `createFocusViewStore`, the existing fake `FullscreenPort` (available) and fake visibility, a new fake `WakeLockPort` (settable `held`, `acquire`/`release` spies) and a call log shared by both fake ports: **(1)** `enter()` calls `acquire` once; `leave()` calls `release` once; a second `leave()` calls nothing. **(2)** Order: after `enter()` the shared log reads exactly `wake.acquire`, then `fullscreen.request` (positive control that both were logged). **(3)** Resolving the fullscreen request (a notification with `on` unchanged) calls neither spy again. **(4)** After entering and resolving the fullscreen request, a fake `emitChange()` with `active` false (a browser fullscreen exit) turns focus view off and calls `release` once. **(5)** Wake while on, visible and not held calls `acquire` once; while held, while hidden, or while off, it calls nothing (positive control: the first case). **(6)** `stop()` unsubscribes (a later `enter()` and wake call nothing) and calls `release`. **(7)** Focus view already on at start calls `acquire` at once. **(8)** With an `acquire` that resolves false, focus view is still on and nothing is announced (announce spy) or logged. **(9)** `createBrowserServices` on the jsdom window (no `navigator.wakeLock`): `focusView.enter()` and `leave()` work and nothing throws; with a fake `wakeLock` defined on that window's `navigator`, `enter()` calls its `request` once with `'screen'` and `leave()` calls the sentinel's `release` once after the request fulfils (positive control that the jsdom case had nothing to call) | `src/focus/keepAwake.ts`, `src/focus/keepAwake.test.ts`, `src/test/fakes/wakeLock.ts`, `src/app/createBrowserServices.ts`, `src/app/createBrowserServices.test.ts` | B26a |
+| B26c ∥ | **Shortcut text** (2.3, Q56): the Alt+Shift+F `dd` reads exactly "Focus view: show only the timer and keep the screen on. The same keys leave it." | `npx vitest run src/components/SettingsDialog`: the `dt`/`dd` pairs equal the 2.3 table with the new text (with `altDigitsTaken` true and false); `grep -c "keep the screen on" src/components/SettingsDialog/KeyboardShortcuts.tsx` prints 1 and `grep -c "show only the timer. The same keys" src/components/SettingsDialog/KeyboardShortcuts.tsx` prints 0 | `src/components/SettingsDialog/KeyboardShortcuts.tsx`, `src/components/SettingsDialog/KeyboardShortcuts.test.tsx` | design committed |
+| B26d | **E2E, desktop and phone** | `npx playwright test e2e/keep-awake.spec.ts e2e/focus-view.spec.ts`, with `page.clock` and a recording fake installed by `addInitScript` (`Object.defineProperty(Navigator.prototype, 'wakeLock', …)`, logging each `request` type and each sentinel `release`, with a test-settable `released`), and the document's `visibilityState` overridable from the test with a dispatched `visibilitychange`: **(1)** Desktop: start `tea 5m`; no `request` before entering (positive control below); click "Focus view": the log has one `request('screen')`; Leave: one `release`. Again with Alt+Shift+F in and Esc out, and with `document.exitFullscreen()` out: one `request` and one `release` each. **(2)** In focus view a `focus` event on `window` makes no new `request` while held; the test marks the sentinel released, sets `hidden`, dispatches, sets `visible`, dispatches: one new `request('screen')` (positive control for the no-request). **(3)** Pause, Stop and a `5s` ring in focus view release nothing; outside focus view, starting and running a timer requests nothing. **(4)** A fake whose `request` rejects with `NotAllowedError`, and one with no `wakeLock` at all (`'wakeLock' in navigator` false, the stub's positive control): focus view enters and leaves as before, the live region reads only "Focus view on" then "Focus view off", no toast or alert appears, and there is no `pageerror`. **(5)** Real API, no fake: `typeof navigator.wakeLock?.request === 'function'` in Chromium (positive control that the browser has it); entering and leaving focus view work whatever the request does, with no `pageerror`. **(6)** Phone project: item (1)'s button path and item (2) pass. **(7)** `focus-view.spec.ts` passes unedited. The CSP guard sees no violation. **(8) Screenshots are never taken inside a spec:** `e2e/keep-awake.spec.ts` has no `screenshot` or `toHaveScreenshot` call; `grep -n screenshot e2e/*.ts` lists only the two existing `photo-contrast.spec.ts` lines (its in-memory pixel read for contrast, which saves no file), which is the positive control that the grep works. Any screenshots for the PR are taken outside the specs | `e2e/keep-awake.spec.ts` (imports `test` from `./fixtures`) | B26b, B26c |
+| B26e | **Real-browser checklist** (3.15.4): results in the PR description | The user runs WL1-WL6; WL1-WL3 pass, and the PR lists for each row the OS and version, browser and version and the result (pass, fail or not run). If WL1-WL3 fail, B26 doesn't merge and goes back to the architect. The reviewer confirms the record is on the PR | PR description | B26d |
+
+No DevSecOps task: no CI, CSP, dependency, asset or storage change, and no new input. The usual devsecops review gates
+the merge; the reviewer should check T20: that B26a item (5), B26b items (1), (4) and (6) and B26d item (1) release the lock on every
+way out with their positive controls, that B26b item (2) pins acquire before the fullscreen request, and that the B26e
+record is on the PR.
+
 ### Backend tasks
 
 None. There's no backend (`.claude/team.json` has `backend: null`).
@@ -2522,3 +2654,6 @@ F20 rules P1-P7, F20b, D7, D7b; follow-up questions Q14 and Q15.
 | Q51 | (2026-12-15, B9) Keep the screen awake in focus view (Screen Wake Lock API)? | **Not in B9.** It is a new browser capability with its own failure modes (released whenever the tab is hidden, battery cost, support that arrived late in Firefox and Safari), it needs re-acquiring on wake and a setting to turn it off, and a desktop second screen usually follows the OS sleep setting the user already chose. Propose it as a backlog item of its own if second-screen use shows the display sleeping. Alternative: request it while focus view is on and a timer runs, release on leave, no setting **Agreed by the user, 2026-12-15.** |
 | Q52 | (2026-12-15, B9) Accept Alt+Shift+F's overlaps: Orca's browse-mode "list form fields" (Linux), and Option+Shift+F (`Ï`) not typing in the command bar on a Mac? | **Accept**, as Q38 and Q39 did for Alt+Shift+digit. Orca users switch to focus mode or use the button; `Ï` is rare in a timer name and still types in every other field. Alternative: a key with no letter (for example Alt+Shift+Enter), which is harder to remember and isn't free in every browser either **Agreed by the user, 2026-12-15.** |
 | Q53 | (2026-12-15, B9) Fade out the Leave button (and hide the pointer) after a few seconds without input, for a cleaner second screen? | **No, not now.** A control that disappears is harder to find for touch, screen magnifier and switch users, and it needs timers and input listeners with their own tests. The button is one small 44 px icon in a corner. Alternative: fade it to a token opacity after 3 s without pointer or key input and back on any input, never under `prefers-reduced-motion` **Agreed by the user, 2026-12-15.** |
+| Q54 | (2026-12-15, B26) Hold the wake lock whenever focus view is on, or only while focus view is on **and** a timer runs or rings? | **Whenever focus view is on.** Focus view is the user's explicit "show this on that screen", and a paused or just-finished ("Ready") timer is still something they want to read across the room. It is one rule tied to one store, with no link to the timer (as Q24 kept rotation apart from the timer), and every request comes from the entry gesture or a wake, which WebKit needs (3.15.2); a timer started by another tab or a ring ending has no gesture. Cost: focus view left on while idle keeps the screen on until the user leaves it or hides the tab. Alternative: hold it in focus view only while the timer is running or ringing, releasing it when paused or idle; `startKeepAwake` gains a `timer` dependency, the port is unchanged (B26b, B26d items 1 and 3) **Agreed by the user, 2026-12-15.** |
+| Q55 | (2026-12-15, B26) On by default with no switch, or a Settings switch? | **No switch.** Entering focus view is already the opt-in and leaving it the opt-out, so a switch would guard a choice the user just made. No storage key, schema, Settings row or migration (B2 needed a settings v2 for its switch, one reason it was discarded). Alternative: "Keep the screen on in focus view", on by default, in a new display-preferences field; a `chronograph.display` v2 with migration and a contract change **Agreed by the user, 2026-12-15.** |
+| Q56 | (2026-12-15, B26) Say anywhere that focus view keeps the screen on? While it holds, most desktops neither sleep the display nor auto-lock, so an unattended machine stays unlocked (T20) | **Yes, in one place**: the Settings shortcut list's Alt+Shift+F text becomes "Focus view: show only the timer and keep the screen on. The same keys leave it." (B26c). No toast, no status chip and no message when it fails, as the brief asks. Alternative: say nothing (drop B26c); or add it to the Focus view button's `title` too, which changes B9's tested title text **Agreed by the user, 2026-12-15.** |
