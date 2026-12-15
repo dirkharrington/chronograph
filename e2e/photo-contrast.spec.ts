@@ -30,24 +30,29 @@ async function worstRatio(page: Page, selector: string): Promise<number> {
   await page.evaluate(
     `document.querySelector(${JSON.stringify(selector)}).style.removeProperty('color')`,
   );
-  // The app's CSP blocks data: images, so decode in a throwaway about:blank page of the same context.
+  // The app's CSP blocks data: images, so decode in a throwaway about:blank page of the same context;
+  // the luminance maths runs there too so only one number crosses back to Node.
   const scratch = await page.context().newPage();
-  const decoded = await scratch.evaluate<number[]>(`(async () => {
+  const brightest = await scratch.evaluate<number>(`(async () => {
     const img = new Image();
     img.src = 'data:image/png;base64,${png.toString('base64')}';
     await img.decode();
     const canvas = new OffscreenCanvas(img.width, img.height);
     const ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0);
-    return Array.from(ctx.getImageData(0, 0, img.width, img.height).data);
+    const data = ctx.getImageData(0, 0, img.width, img.height).data;
+    const toLinear = (c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    const lums = [];
+    for (let i = 0; i < data.length; i += 4)
+      lums.push(0.2126 * toLinear(data[i]) + 0.7152 * toLinear(data[i + 1]) + 0.0722 * toLinear(data[i + 2]));
+    lums.sort((a, b) => b - a);
+    const top = lums.slice(0, Math.max(1, Math.ceil(lums.length * 0.05)));
+    return top.reduce((a, b) => a + b, 0) / top.length;
   })()`);
   await scratch.close();
-  const lums: number[] = [];
-  for (let i = 0; i < decoded.length; i += 4)
-    lums.push(lum(decoded[i] as number, decoded[i + 1] as number, decoded[i + 2] as number));
-  lums.sort((a, b) => b - a);
-  const top = lums.slice(0, Math.max(1, Math.ceil(lums.length * 0.05)));
-  const brightest = top.reduce((a, b) => a + b, 0) / top.length;
   return 1.05 / (brightest + 0.05);
 }
 
