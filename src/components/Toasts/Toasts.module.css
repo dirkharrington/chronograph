@@ -64,4 +64,13 @@
     inset-inline: var(--space-4);
     align-items: stretch;
   }
+
+  /* The toast text is not interactive and may sit over the Recent handle: let taps through; the buttons still work. */
+  .toast {
+    pointer-events: none;
+  }
+
+  .actions {
+    pointer-events: auto;
+  }
 }
