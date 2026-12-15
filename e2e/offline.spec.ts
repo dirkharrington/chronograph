@@ -4,12 +4,7 @@ test('installs the service worker at the base scope and the app reloads offline'
   page,
   context,
   baseURL,
-  browserName,
 }) => {
-  test.skip(
-    browserName === 'webkit',
-    "WebKit applies the CSP's upgrade-insecure-requests to http://localhost, so the service worker script is fetched over https and cannot be answered by the localhostUpgrade route (Playwright does not route service worker script fetches); the worker never installs in this harness. Offline is covered on Chromium and Firefox, and the live site is https.",
-  );
   await page.goto('./');
   await expect(page.getByRole('heading', { level: 1, name: 'Ready' })).toBeVisible();
   // Precache finished: the toast says so.

@@ -18,33 +18,7 @@ interface CspViolation {
  * cannot hide an event from it. It keeps its own reference to the binding. If the binding is missing the event is
  * parked in `window.__cspMisses` and the teardown fails the test on it (a miss is recorded, never dropped).
  */
-export const test = base.extend<{ csp: CspViolation[]; localhostUpgrade: void }>({
-  /**
-   * WebKit only. The production CSP has `upgrade-insecure-requests`. WebKit applies it to http://localhost too (Chromium
-   * and Firefox exempt it), so every subresource of the vite preview server is requested as https://localhost:4173 and
-   * fails the TLS handshake (CI run 49184324338: "Error performing TLS handshake" on the script, style sheet and
-   * manifest, so the app never rendered). Real Safari over https is not affected. The CSP is NOT changed. This only
-   * answers those upgraded requests from the same plain-http server, with the CORS header the cross-scheme module
-   * script needs, so the page still runs under the full CSP and the guard above still sees any violation.
-   */
-  localhostUpgrade: [
-    async ({ context, browserName, baseURL }, use) => {
-      if (browserName === 'webkit' && baseURL !== undefined) {
-        const origin = new URL(baseURL).origin;
-        const upgraded = origin.replace(/^http:/, 'https:');
-        await context.route(`${upgraded}/**`, async (route) => {
-          const url = route.request().url().replace(upgraded, origin);
-          const response = await route.fetch({ url });
-          await route.fulfill({
-            response,
-            headers: { ...response.headers(), 'access-control-allow-origin': '*' },
-          });
-        });
-      }
-      await use();
-    },
-    { auto: true },
-  ],
+export const test = base.extend<{ csp: CspViolation[] }>({
   csp: [
     async ({ context }, use, testInfo) => {
       const violations: CspViolation[] = [];
