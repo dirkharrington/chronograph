@@ -31,7 +31,7 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B25                        | Done (PR #40, #41; on-sound shipped in PR #43 after the iPhone checklist passed 2026-12-14) |
 | B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal                         |
 | B16                        | Accepted, not started; reopens the "several timers at once" non-goal                        |
-| B26                        | In progress: design agreed (PR #61, Q54-Q56); build waits for the quota reset               |
+| B26                        | Done (design PR #61, build PR #65; real-device checks WL1-WL5 passed 2026-12-15)            |
 | B27                        | Accepted (2026-12-15), not started                                                          |
 | B28                        | Accepted (2026-12-15), not started                                                          |
 | B29                        | Accepted (2026-12-15), not started                                                          |
@@ -254,8 +254,8 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
-- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9. Test fixes: Firefox Clear dialog (PR #56) and focus view (PR #58). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
-- **Next:** B26 (design agreed, build next). Accepted and not started: B27, B28, B29, B6, B13, B16.
+- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26. Test fixes: Firefox Clear dialog (PR #56) and focus view (PR #58). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
+- **Next:** B27, B28, B29 (small follow-ups). Accepted and not started: B6, B13, B16.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
