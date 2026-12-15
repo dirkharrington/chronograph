@@ -1,6 +1,7 @@
 import {
   deleteTimer,
   pinTimer,
+  renameTimer,
   recordStart,
   unpinTimer,
   visibleCards,
@@ -21,6 +22,8 @@ export interface RecentsStore {
   pin(id: string): boolean;
   /** True when it changed something. */
   unpin(id: string): boolean;
+  /** True when it changed something. Writes recents first, then pins, each only if it changed. */
+  rename(id: string, label: string | null): boolean;
 }
 
 export function createRecentsStore(deps: {
@@ -93,6 +96,12 @@ export function createRecentsStore(deps: {
     },
     unpin(id) {
       const next = unpinTimer(lists, id, clock.now());
+      if (next === lists) return false;
+      commit(next, false);
+      return true;
+    },
+    rename(id, label) {
+      const next = renameTimer(lists, id, label);
       if (next === lists) return false;
       commit(next, false);
       return true;

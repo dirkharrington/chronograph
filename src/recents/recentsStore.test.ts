@@ -274,3 +274,90 @@ describe('createRecentsStore with pins (B4)', () => {
     expect(store.getSnapshot()).not.toBe(a);
   });
 });
+
+describe('createRecentsStore rename (B10)', () => {
+  const A = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
+  const B = '0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
+  const P = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e';
+  const recent = (id: string, label: string | null, d: number, at: number) => ({
+    id,
+    label,
+    durationSeconds: d,
+    lastUsedAtMs: at,
+  });
+  const pinsPayload = (items: unknown[]) => JSON.stringify({ version: 1, items });
+  const seeded = () =>
+    setup(
+      payload([recent(A, 'tae', 240, 9), recent(B, 'tea', 240, 8)]),
+      pinsPayload([{ id: P, label: 'eggs', durationSeconds: 300 }]),
+    );
+  const keysWritten = (storage: ReturnType<typeof setup>['storage']) => {
+    const spy = vi.spyOn(storage, 'write');
+    return () => spy.mock.calls.map(([key]) => key.key);
+  };
+  const stored = (backend: FakeBackend, key: string): unknown =>
+    JSON.parse(backend.data.get(key) ?? 'null');
+
+  it('renames a recent in place, writing only recents, and keeps recents valid', () => {
+    const { backend, storage, store } = seeded();
+    const keys = keysWritten(storage);
+    const before = store.getSnapshot();
+    expect(store.rename(B, 'Tea2')).toBe(true);
+    expect(keys()).toEqual(['chronograph.recents']);
+    expect(store.getSnapshot()).not.toBe(before);
+    expect(store.getSnapshot().map((c) => c.label)).toEqual(['eggs', 'tae', 'Tea2']);
+    expect(recentsKey.decode(stored(backend, 'chronograph.recents'))).toEqual([
+      recent(A, 'tae', 240, 9),
+      recent(B, 'Tea2', 240, 8),
+    ]);
+  });
+
+  it('writes recents then pins when a pin rename removes a recent, and pins only otherwise', () => {
+    const merged = setup(
+      payload([recent(A, 'tea', 300, 9)]),
+      pinsPayload([{ id: P, label: 'eggs', durationSeconds: 300 }]),
+    );
+    const keys = keysWritten(merged.storage);
+    expect(merged.store.rename(P, 'tea')).toBe(true);
+    expect(keys()).toEqual(['chronograph.recents', 'chronograph.pins']);
+    expect(merged.store.getSnapshot().map((c) => [c.id, c.label])).toEqual([[P, 'tea']]);
+
+    const plain = seeded();
+    const keys2 = keysWritten(plain.storage);
+    expect(plain.store.rename(P, 'omelette')).toBe(true);
+    expect(keys2()).toEqual(['chronograph.pins']);
+  });
+
+  it('returns false and writes nothing for the same label or an unknown id', () => {
+    const { storage, store } = seeded();
+    const keys = keysWritten(storage);
+    const before = store.getSnapshot();
+    expect(store.rename(A, 'tae')).toBe(false);
+    expect(store.rename('nope', 'x')).toBe(false);
+    expect(keys()).toEqual([]);
+    expect(store.getSnapshot()).toBe(before);
+  });
+
+  it('another store adopts both events without writing, and shows no duplicate in between', () => {
+    const first = setup(
+      payload([recent(A, 'tea', 300, 9)]),
+      pinsPayload([{ id: P, label: 'eggs', durationSeconds: 300 }]),
+    );
+    const second = createRecentsStore({
+      storage: createAppStorage({ getBackend: () => first.backend, events: first.events }),
+      clock: new FakeClock(1),
+      newId: createFakeIds(),
+    });
+    const writeSpy = vi.spyOn(first.backend, 'setItem');
+    first.store.rename(P, 'tea');
+    writeSpy.mockClear();
+    const recentsRaw = first.backend.data.get('chronograph.recents') ?? null;
+    const pinsRaw = first.backend.data.get('chronograph.pins') ?? null;
+    first.events.emit('chronograph.recents', recentsRaw);
+    // after only the first event: the pin keeps its old name and no two cards share a merge key
+    expect(second.getSnapshot().map((c) => c.label)).toEqual(['eggs']);
+    first.events.emit('chronograph.pins', pinsRaw);
+    expect(second.getSnapshot().map((c) => c.label)).toEqual(['tea']);
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+});

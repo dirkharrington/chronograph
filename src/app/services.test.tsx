@@ -264,6 +264,70 @@ describe('useRecents togglePin (B4)', () => {
   });
 });
 
+describe('useRecents rename (B10)', () => {
+  it('returns and announces renamed, merged and unchanged; the running timer keeps its name', () => {
+    const h = createHarness();
+    h.services.recents.add({ label: 'coffee', durationSeconds: 240 });
+    h.services.recents.add({ label: 'tae', durationSeconds: 240 });
+    const { result } = renderHook(() => ({ recents: useRecents(), timer: useTimer() }), {
+      wrapper: h.Wrapper,
+    });
+    const text = () => screen.getByTestId('live-announcer').textContent;
+    const id = (label: string) =>
+      result.current.recents.items.find((i) => i.label === label)?.id ?? '';
+    act(() => result.current.recents.restart(0)); // tae 4m, running
+    const active = h.backend.data.get('chronograph.active');
+    const spy = vi.spyOn(h.services.recents, 'rename');
+    let outcome = '';
+    act(() => {
+      outcome = result.current.recents.rename(id('tae'), 'tea');
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('renamed');
+    expect(text()).toBe('Renamed to tea, 4 min');
+    expect(result.current.recents.items.map((i) => i.label)).toContain('tea');
+    expect(h.backend.data.get('chronograph.active')).toBe(active);
+    expect(result.current.timer.state).toMatchObject({ timer: { label: 'tae' } });
+
+    act(() => {
+      outcome = result.current.recents.rename(id('tea'), null);
+    });
+    expect(outcome).toBe('renamed');
+    expect(text()).toBe('Renamed to 4 min');
+
+    act(() => {
+      outcome = result.current.recents.rename(id('coffee'), null);
+    });
+    expect(outcome).toBe('merged');
+    expect(text()).toBe('Merged with 4 min');
+
+    const before = text();
+    act(() => {
+      outcome = result.current.recents.rename('nope', 'x');
+    });
+    expect(outcome).toBe('unchanged');
+    act(() => {
+      outcome = result.current.recents.rename(result.current.recents.items[0]?.id ?? '', null);
+    });
+    expect(outcome).toBe('unchanged');
+    expect(text()).toBe(before);
+  });
+
+  it("announces merging with a named card by that card's name", () => {
+    const h = createHarness();
+    h.services.recents.add({ label: 'coffee', durationSeconds: 180 });
+    h.services.recents.add({ label: 'cofee', durationSeconds: 180 });
+    const { result } = renderHook(() => useRecents(), { wrapper: h.Wrapper });
+    const typo = result.current.items.find((i) => i.label === 'cofee')?.id ?? '';
+    let outcome = '';
+    act(() => {
+      outcome = result.current.rename(typo, 'Coffee');
+    });
+    expect(outcome).toBe('merged');
+    expect(screen.getByTestId('live-announcer').textContent).toBe('Merged with coffee, 3 min');
+  });
+});
+
 describe('useSettings', () => {
   it('returns and updates settings', () => {
     const h = createHarness();
