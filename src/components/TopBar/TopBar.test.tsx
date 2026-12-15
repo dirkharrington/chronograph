@@ -15,6 +15,28 @@ afterEach(() => {
 });
 
 describe('TopBar', () => {
+  it('has a Focus view button before Settings that turns focus view on', async () => {
+    setOnline(true);
+    const h = createHarness();
+    render(<TopBar onOpenSettings={() => undefined} />, { wrapper: h.Wrapper });
+    const button = screen.getByRole('button', { name: 'Focus view' });
+    expect(button).toHaveAttribute('id', 'focus-view-enter');
+    expect(button).toHaveAttribute('data-testid', 'focus-view-enter');
+    expect(button).toHaveAttribute('title', 'Focus view (Alt+Shift+F)');
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'Alt+Shift+F');
+    const icon = button.querySelector('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon).toHaveAttribute('focusable', 'false');
+    expect(icon?.querySelector('title')).toBeNull();
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    expect(
+      button.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(h.services.focusView.getSnapshot().on).toBe(false);
+    await userEvent.click(button);
+    expect(h.services.focusView.getSnapshot().on).toBe(true);
+  });
+
   it('is a banner with the app name as text and a Settings dialog button', async () => {
     setOnline(true);
     const h = createHarness();

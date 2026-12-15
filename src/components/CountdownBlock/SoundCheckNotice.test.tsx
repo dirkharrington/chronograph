@@ -16,7 +16,12 @@ const BACKGROUND =
   'Keep this page open with the screen on. The alarm may not ring while the phone is locked or the browser is in the background.';
 const APPLE_HINT =
   "Chronograph can't check your volume or Focus settings. Play a sound preview in Settings to hear how loud the alarm will be.";
-const IPHONE: DeviceTraits = { appleTouch: true, mobile: true, audioSession: true, altDigitsTaken: false };
+const IPHONE: DeviceTraits = {
+  appleTouch: true,
+  mobile: true,
+  audioSession: true,
+  altDigitsTaken: false,
+};
 
 let h: Harness;
 
@@ -72,6 +77,17 @@ describe('SoundCheckNotice', () => {
     expect(live()).toHaveTextContent(`Sound check: ${VOLUME_ZERO}`);
     expect(screen.getByRole('group', { name: 'Sound check' })).toBe(notice());
     expect(notice()).not.toHaveAttribute('aria-live');
+  });
+
+  it('still shows in focus view', () => {
+    mount();
+    h.services.settings.update({ volume: 0 });
+    act(() => {
+      h.services.focusView.enter();
+    });
+    start();
+    advance(1000);
+    expect(checks()).toEqual(['volume-zero']);
   });
 
   it('shows nothing when sound is fine (positive control: volume 0 shows)', () => {
@@ -241,7 +257,9 @@ describe('SoundCheckNotice', () => {
   });
 
   it('puts a problem first on an iPhone without audioSession', () => {
-    mount({ device: { appleTouch: true, mobile: true, audioSession: false, altDigitsTaken: false } });
+    mount({
+      device: { appleTouch: true, mobile: true, audioSession: false, altDigitsTaken: false },
+    });
     start();
     advance(1000);
     expect(checks()).toEqual(['ios-silent-switch', 'mobile-background']);

@@ -199,6 +199,53 @@ describe('CountdownBlock', () => {
     expect(document.title).toBe('Flashing');
   });
 
+  describe('in focus view', () => {
+    it('keeps label, digits, progress, Pause and Reset; drops Clear label and adjust', () => {
+      render(ui());
+      act(() => {
+        h.services.timer.start(TEA);
+      });
+      expect(screen.getByRole('button', { name: 'Clear label tea' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '+1 min' })).toBeInTheDocument();
+      act(() => {
+        h.services.focusView.enter();
+      });
+      expect(screen.getByRole('heading', { level: 1, name: 'tea' })).toBeInTheDocument();
+      expect(screen.getByTestId('countdown-digits')).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Clear label tea' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '+1 min' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '\u22121 min' })).toBeNull();
+    });
+
+    it('hides the missed note and keeps it outside focus view', () => {
+      const endedAtMs = h.clock.now() - 4_000_000;
+      h.services.storage.write(activeKey, {
+        status: 'running',
+        timer: TEA,
+        endsAtMs: endedAtMs,
+        segmentMs: 240_000,
+      });
+      const timer = createTimerController({
+        ...h.services,
+        onRingStart: () => undefined,
+        onRingStop: () => undefined,
+      });
+      render(
+        <AppServicesProvider services={{ ...h.services, timer }}>
+          <CountdownBlock />
+        </AppServicesProvider>,
+      );
+      expect(screen.getByTestId('missed-note')).toBeInTheDocument();
+      act(() => {
+        h.services.focusView.enter();
+      });
+      expect(screen.queryByTestId('missed-note')).toBeNull();
+    });
+  });
+
   describe('missed note', () => {
     function missedUi() {
       const endedAtMs = h.clock.now() - 4_000_000;

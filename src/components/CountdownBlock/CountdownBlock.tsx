@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { formatClock, toDisplayLabel } from '../../domain/duration';
 import { ADJUST_STEP_MS, canAdjust, canClearLabel } from '../../domain/timerMachine';
+import { useFocusView } from '../../focus/useFocusView';
 import { useSettings } from '../../settings/useSettings';
 import { useTimer, useTimerActions } from '../../timer/useTimer';
 import styles from './CountdownBlock.module.css';
@@ -18,6 +19,7 @@ export function CountdownBlock() {
   const view = useTimer();
   const actions = useTimerActions();
   const { settings } = useSettings();
+  const focus = useFocusView().on;
   useDocumentTitle(view);
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -30,7 +32,7 @@ export function CountdownBlock() {
   return (
     <section
       ref={sectionRef}
-      className={styles.block}
+      className={`${styles.block} ${focus ? styles.focus : ''}`}
       aria-labelledby="timer-label"
       tabIndex={-1}
       data-status={state.status}
@@ -39,7 +41,7 @@ export function CountdownBlock() {
         <h1 id="timer-label" className={styles.label}>
           {label}
         </h1>
-        {canClearLabel(state) ? (
+        {!focus && canClearLabel(state) ? (
           <button
             type="button"
             className={`${styles.button} ${styles.iconButton}`}
@@ -71,7 +73,7 @@ export function CountdownBlock() {
         </span>
       ) : null}
       <div
-        className={`${styles.digits} ${idle ? styles.dim : ''} ${paused ? styles.reduced : ''}`}
+        className={`${styles.digits} ${focus ? styles.digitsFocus : ''} ${idle ? styles.dim : ''} ${paused ? styles.reduced : ''}`}
         role="timer"
         aria-live="off"
         aria-labelledby="timer-label"
@@ -106,7 +108,7 @@ export function CountdownBlock() {
           </button>
         </div>
       ) : null}
-      {active ? (
+      {active && !focus ? (
         <div role="group" aria-label="Adjust time" className={styles.controls}>
           {ADJUST_BUTTONS.map(({ name, delta }) => {
             const enabled = canAdjust(state, view.remainingMs, delta);
@@ -127,7 +129,7 @@ export function CountdownBlock() {
         </div>
       ) : null}
       <SoundCheckNotice sectionRef={sectionRef} />
-      {idle && view.missed !== null ? (
+      {!focus && idle && view.missed !== null ? (
         <MissedNote
           missed={view.missed}
           onDismiss={() => {

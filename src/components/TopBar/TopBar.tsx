@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { useFocusView } from '../../focus/useFocusView';
 import { StatusChips } from './StatusChips';
 import styles from './TopBar.module.css';
 
@@ -11,14 +12,41 @@ export function TopBar({
   /** So the dialog can return focus here on close. */
   readonly settingsButtonRef?: Ref<HTMLButtonElement>;
 }) {
+  const focusView = useFocusView();
   return (
     <header className={styles['bar']}>
       <span className={styles['name']}>Chronograph</span>
       <StatusChips />
       <button
+        id="focus-view-enter"
+        type="button"
+        className={`${styles['iconButton']} ${styles['focusEnter']}`}
+        title="Focus view (Alt+Shift+F)"
+        aria-keyshortcuts="Alt+Shift+F"
+        data-testid="focus-view-enter"
+        onClick={() => {
+          focusView.enter();
+        }}
+      >
+        <svg
+          className={styles['cog']}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        </svg>
+        <span className={styles['srOnly']}>Focus view</span>
+      </button>
+      <button
         ref={settingsButtonRef}
         type="button"
-        className={styles['settings']}
+        className={styles['iconButton']}
         aria-haspopup="dialog"
         title="Settings"
         onClick={onOpenSettings}

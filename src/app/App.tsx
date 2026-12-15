@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Background } from '../components/Background/Background';
+import { FocusViewLeave } from '../components/FocusView/FocusViewLeave';
 import { CommandBar } from '../components/CommandBar/CommandBar';
 import { CountdownBlock } from '../components/CountdownBlock/CountdownBlock';
 import { RecentsArea } from '../components/Recents/RecentsArea';
@@ -7,6 +8,7 @@ import { SettingsDialog } from '../components/SettingsDialog/SettingsDialog';
 import { TimesUpAlert } from '../components/TimesUpAlert/TimesUpAlert';
 import { Toasts, type PwaStatus } from '../components/Toasts/Toasts';
 import { TopBar } from '../components/TopBar/TopBar';
+import { useFocusView } from '../focus/useFocusView';
 import { useGlobalShortcuts } from '../input/useGlobalShortcuts';
 import { useSettings } from '../settings/useSettings';
 import { findBackground } from '../assets/assets';
@@ -70,6 +72,25 @@ function useAudioRecovery(): void {
 }
 
 /**
+ * Focus view's page effects (design 3.14.1): on every change after mount, announce it once whatever caused it, then move
+ * focus: on -> the timer section (so Space pauses at once); off -> the Focus view button, unless a dialog is open.
+ */
+function useFocusViewEffects(on: boolean): void {
+  const { announce } = useServices();
+  const previous = useRef(on);
+  useEffect(() => {
+    if (previous.current === on) return;
+    previous.current = on;
+    announce(on ? 'Focus view on' : 'Focus view off');
+    if (on) {
+      (document.querySelector('section[aria-labelledby="timer-label"]') as HTMLElement).focus();
+    } else if (document.querySelector('dialog[open]') === null) {
+      (document.getElementById('focus-view-enter') as HTMLElement).focus();
+    }
+  }, [on, announce]);
+}
+
+/**
  * Page assembly (design 2). Must be rendered inside `AppServicesProvider`. TimesUpAlert is mounted for the page's whole
  * life, never behind the ringing state: unmounting it while the alarm sounds would leave no Stop control.
  * `usePwa` is a hook passed in so the PWA registration stays at the composition root (main.tsx); pass a stable function.
@@ -84,6 +105,8 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
   const onPhoto =
     settings.rotation !== null || findBackground(manifest, settings.backgroundId) !== undefined;
   useTheme(settings.theme); // keeps data-theme in step with the setting and the system
+  const focusOn = useFocusView().on;
+  useFocusViewEffects(focusOn);
   useGlobalShortcuts();
   useAudioUnlock();
   useAudioRecovery();
@@ -91,17 +114,29 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
   return (
     <>
       <Background />
-      <div className={styles['shell']} data-bg={onPhoto ? 'photo' : 'plain'}>
-        <TopBar
-          settingsButtonRef={settingsButtonRef}
-          onOpenSettings={() => {
-            setSettingsOpen(true);
-          }}
-        />
+      <div
+        className={styles['shell']}
+        data-testid="app-shell"
+        data-bg={onPhoto ? 'photo' : 'plain'}
+        data-focus-view={focusOn ? 'on' : undefined}
+      >
+        {focusOn ? <FocusViewLeave /> : null}
+        <div hidden={focusOn}>
+          <TopBar
+            settingsButtonRef={settingsButtonRef}
+            onOpenSettings={() => {
+              setSettingsOpen(true);
+            }}
+          />
+        </div>
         <main className={styles['main']}>
           <CountdownBlock />
-          <CommandBar />
-          <RecentsArea />
+          <div hidden={focusOn}>
+            <CommandBar />
+          </div>
+          <div hidden={focusOn}>
+            <RecentsArea />
+          </div>
         </main>
       </div>
       <SettingsDialog
