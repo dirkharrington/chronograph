@@ -24,7 +24,8 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B4, B7                     | Done (design PR #28; builds PR #32, #34)                                                    |
 | B8                         | Done (design PR #45, build PR #46); Linux checklist K1-K10 not run (no Linux machine)       |
 | B10                        | Done (design PR #49, build PR #50)                                                          |
-| B6, B12                    | Accepted, not started                                                                       |
+| B12                        | Done (design PR #52, build PR #53)                                                          |
+| B6                         | Accepted, not started                                                                       |
 | B9                         | Accepted, not started                                                                       |
 | B24                        | Done (design PR #40, build PR #41)                                                          |
 | B25                        | Done (PR #40, #41; on-sound shipped in PR #43 after the iPhone checklist passed 2026-12-14) |
@@ -245,8 +246,8 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
-- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10. Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
-- **Next:** B12 and B9.
+- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12. Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
+- **Next:** B9.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
