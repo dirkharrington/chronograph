@@ -35,6 +35,7 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B27                        | Done (PR #67)                                                                               |
 | B28                        | Done (PR #68)                                                                               |
 | B29                        | In progress: design agreed (PR #69, Q57-Q61); build next                                    |
+| B30                        | Accepted (2026-12-15), not started                                                          |
 | B2, B3, B11, B14, B15, B17 | Discarded (2026-12-13)                                                                      |
 
 ## Baseline
@@ -98,6 +99,7 @@ Key:
 | B27 | Stop the "Ready to work offline" notice covering the timer on phones and in focus view | The countdown is never hidden                            | S      | Low                                                                                                   |                |
 | B28 | Keep a preset's Edit and Remove buttons on one line on phones                          | Tidy, predictable preset rows at 360 px                  | S      | Low                                                                                                   |                |
 | B29 | Test offline mode in Safari's engine (WebKit e2e)                                      | Confidence that offline works on iPhone and Mac Safari   | S      | Medium; the WebKit service worker in CI may be flaky                                                  |                |
+| B30 | Put each sound's preview bell on the left of its name                                  | Bells line up in one column, easy to scan and tap        | S      | Low; layout only, keeps 44 px targets and the "Preview <sound>" name                                  |                |
 
 ## Top six stories
 
