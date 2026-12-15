@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.17.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.18.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -1072,6 +1072,96 @@ export function soundCheck(input: SoundCheckInput): readonly SoundCheckItem[];
 export const SOUND_CHECK_DELAY_MS = 1000;
 
 // ---------------------------------------------------------------------------
+// src/platform/fullscreen.ts (1.18.0, B9, design 3.14)
+// ---------------------------------------------------------------------------
+/**
+ * The unprefixed Fullscreen API of one document, injected so the focus view store is testable. Never throws, never
+ * rejects. No prefixed (webkit) calls: a browser with only those gets the CSS-only focus view.
+ */
+export interface FullscreenPort {
+  /** doc.fullscreenEnabled === true. False or missing on iPhone Safari (element fullscreen unsupported) and where blocked. */
+  available(): boolean;
+  /** doc.fullscreenElement is neither null nor undefined. */
+  isActive(): boolean;
+  /**
+   * When available(): calls doc.documentElement.requestFullscreen({ navigationUI: 'hide' }) SYNCHRONOUSLY inside this
+   * call (it consumes the caller's transient user activation), and resolves true when it fulfils, false when it rejects
+   * or throws. When not available(): calls nothing and resolves false.
+   */
+  request(): Promise<boolean>;
+  /** When isActive(): doc.exitFullscreen(); resolves when it settles (a rejection is swallowed). Otherwise resolves at once. */
+  exit(): Promise<void>;
+  /** Adds a 'fullscreenchange' listener on doc; returns the function that removes it. */
+  onChange(listener: () => void): () => void;
+}
+export function createFullscreenPort(
+  doc: Pick<Document, 'exitFullscreen' | 'addEventListener' | 'removeEventListener'> & {
+    readonly fullscreenEnabled?: boolean;
+    readonly fullscreenElement?: Element | null;
+    readonly documentElement: Pick<HTMLElement, 'requestFullscreen'>;
+  },
+): FullscreenPort;
+
+// ---------------------------------------------------------------------------
+// src/focus/focusViewStore.ts + useFocusView.ts (1.18.0, B9, design 3.14)
+// ---------------------------------------------------------------------------
+/**
+ * After a fullscreen exit ends focus view, Esc still means "leave focus view" (a no-op by then) for this long, so a
+ * browser that delivers the Esc keydown after its fullscreenchange can't have it stop the timer (design 3.14).
+ */
+export const FOCUS_VIEW_ESC_GRACE_MS = 1000;
+
+export interface FocusViewSnapshot {
+  readonly on: boolean;
+  /** True only while on AND the document is fullscreen because this store asked. on && !fullscreen = CSS-only. */
+  readonly fullscreen: boolean;
+}
+
+/**
+ * In memory only, one per tab: never stored, never shared between tabs; a reload starts with on false (design 3.14).
+ * getSnapshot is referentially stable until `on` or `fullscreen` changes. The store "owns" fullscreen only between a
+ * request() that it made resolving true and the next exit or change to not-active; it never exits a fullscreen it
+ * didn't request.
+ */
+export interface FocusViewStore {
+  getSnapshot(): FocusViewSnapshot;
+  subscribe(listener: () => void): () => void;
+  /**
+   * Off: snapshot becomes { on: true, fullscreen: false }, listeners are notified, and then, in the same synchronous call,
+   * fullscreen.request() when available() and !isActive(). Resolve true while still on: fullscreen true, notify. Resolve
+   * true after leave(): exit() at once (owned, then released). Resolve false: stays CSS-only, nothing else. Returns true.
+   * Already on: does nothing, returns false.
+   */
+  enter(): boolean;
+  /**
+   * On: snapshot becomes { on: false, fullscreen: false }, notify, and fullscreen.exit() when the store owns fullscreen.
+   * Returns true. Already off: does nothing (no exit), returns false. Never starts the grace period.
+   */
+  leave(): boolean;
+  /**
+   * True while on, and for FOCUS_VIEW_ESC_GRACE_MS (clock.now(), end exclusive) after a fullscreen change to not-active
+   * ended focus view. useGlobalShortcuts passes it as ShortcutContext.focusView.
+   */
+  keysInFocusView(): boolean;
+}
+/**
+ * Subscribes to fullscreen.onChange once. On a change: if the store owns fullscreen and !isActive(), it releases
+ * ownership and, if on, turns off as leave() does (without calling exit) and starts the grace period. Any other change
+ * is ignored.
+ */
+export function createFocusViewStore(deps: { fullscreen: FullscreenPort; clock: Clock }): FocusViewStore;
+
+/** Snapshot plus actions; re-renders when the snapshot changes. Announcements and focus moves are App's (design 3.14). */
+export function useFocusView(): {
+  readonly on: boolean;
+  readonly fullscreen: boolean;
+  enter(): void;
+  leave(): void;
+  /** leave() when on, else enter(). */
+  toggle(): void;
+};
+
+// ---------------------------------------------------------------------------
 // src/theme/theme.ts + useTheme.ts
 // ---------------------------------------------------------------------------
 export type ResolvedTheme = 'light' | 'dark';
@@ -1138,24 +1228,41 @@ export interface ShortcutContext {
    * Alt+Shift+digit restarts cards whatever this is.
    */
   readonly altDigits: boolean;
+  /**
+   * 1.18.0 (B9). services.focusView.keysInFocusView(), read at keydown time (never a value captured at render): focus
+   * view is on, or a fullscreen exit ended it less than FOCUS_VIEW_ESC_GRACE_MS ago.
+   */
+  readonly focusView: boolean;
 }
 
 export type ShortcutAction =
   | { readonly type: 'focusBar'; readonly insert: string | null } // printable char typed outside the bar, or '/'
   | { readonly type: 'togglePause' }
   | { readonly type: 'stop' }
-  | { readonly type: 'restartRecent'; readonly index: number };   // 0..9 = useRecents().items index; digit 0 -> 9
+  | { readonly type: 'restartRecent'; readonly index: number }    // 0..9 = useRecents().items index; digit 0 -> 9
+  | { readonly type: 'toggleFocusView' }                          // 1.18.0 (B9): Alt+Shift+F
+  | { readonly type: 'leaveFocusView' };                          // 1.18.0 (B9): Esc while ctx.focusView
 
 /**
  * Returns null when the key must keep its default behaviour. Full table in the design doc (2.3).
  * - Returns null whenever isComposing (checked first) or modalOpen: the native <dialog> handles Esc (settings close,
  *   alert Stop).
- * - Returns null for Enter and Esc when target is 'command-bar': CommandBar handles them itself (start; clear + blur).
- * - Esc with target 'text-input', 'interactive' or 'other', no modal, status running|paused -> { type: 'stop' }.
- * - 1.15.0 (B8). restartRecent, for any target and status, exactly when altKey, !ctrlKey, !metaKey, !repeat, code is
- *   'Digit0'..'Digit9' (never a Numpad code; `key` is not read), and either shiftKey or ctx.altDigits.
- *   index = (digit + 9) % 10. Any other key with altKey -> null (so with altDigits false, plain Alt+digit is not
- *   prevented and the browser or desktop keeps it).
+ * - Returns null for Enter and Esc when target is 'command-bar' and !ctx.focusView: CommandBar handles them itself
+ *   (start; clear + blur).
+ * - 1.18.0 (B9). Esc with repeat -> null, always (holding Esc can't leave focus view and then stop the timer).
+ * - 1.18.0 (B9). Esc, !repeat, ctx.focusView -> { type: 'leaveFocusView' } for every target and status. Never 'stop'.
+ * - Esc, !repeat, !ctx.focusView, target 'text-input', 'interactive' or 'other', no modal, status running|paused ->
+ *   { type: 'stop' }.
+ * - 1.15.0 (B8). restartRecent, for any target and status (focus view or not), exactly when altKey, !ctrlKey,
+ *   !metaKey, !repeat, code is 'Digit0'..'Digit9' (never a Numpad code; `key` is not read), and either shiftKey or
+ *   ctx.altDigits. index = (digit + 9) % 10.
+ * - 1.18.0 (B9). toggleFocusView, for any target and status, exactly when altKey, shiftKey, !ctrlKey, !metaKey, !repeat
+ *   and code is 'KeyF' (`key` is not read: Option+Shift+F gives 'Ï' on a US Mac). Plain Alt+KeyF -> null (Chrome's app
+ *   menu on Windows and Linux keeps it).
+ * - Any other key with altKey -> null (so with altDigits false, plain Alt+digit is not prevented and the browser or
+ *   desktop keeps it).
+ * - 1.18.0 (B9). With ctx.focusView, '/' and printable characters -> null (the command bar is hidden; the key is not
+ *   prevented). Space is unchanged.
  * - Returns null on key repeat for Space and the Alt rows.
  */
 export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutAction | null;
@@ -1198,6 +1305,8 @@ export interface AppServices {
   readonly audio: AudioService;
   readonly notifier: Notifier;
   readonly device: DeviceTraits;       // 1.14.0 (B24): detectDevice(window.navigator) in createBrowserServices
+  /** 1.18.0 (B9): createFocusViewStore({ fullscreen: createFullscreenPort(win.document), clock }) in createBrowserServices. */
+  readonly focusView: FocusViewStore;
   readonly announce: (message: string) => void; // writes to the polite live region
 }
 /** 1.14.0: options.sessionPolicy (default AUDIO_SESSION_POLICY) exists so tests can run the root under both policies. */
@@ -1244,6 +1353,11 @@ export class ErrorBoundary extends React.Component<{
  * stable function: main.tsx passes an inert hook (offlineReady and needRefresh false, update resolves, dismiss no-op)
  * until F20 passes usePwaStatus. App owns the audio unlock listeners (design 3.6) and mounts TimesUpAlert for the
  * page's lifetime.
+ * 1.18.0 (B9, design 3.14). App owns focus view's page effects: while useFocusView().on it hides TopBar, CommandBar and
+ * RecentsArea with the `hidden` attribute (kept mounted), sets data-focus-view="on" on the shell and renders the
+ * "Leave focus view" button. On every change of `on` after mount it announces exactly "Focus view on" or "Focus view
+ * off" once, whatever caused it (button, key or fullscreen exit), and moves focus: on -> the CountdownBlock section;
+ * off -> #focus-view-enter, unless a dialog is open.
  */
 export function App(props: { readonly usePwa: () => PwaStatus }): React.JSX.Element;
 
@@ -1290,4 +1404,7 @@ Playwright selects by role and accessible name first. Where that's ambiguous, th
 | `sound-check-notice` | the dismissible sound check notice inside CountdownBlock (1.14.0, B24); each `li` carries `data-check` = its `SoundCheckId` (inert, never read by app code) |
 | `settings-sound-check` | the "Sound check" block in Settings > Alarm sound (1.14.0, B24); each `li` carries `data-check` |
 | `keyboard-shortcuts` | the "Keyboard shortcuts" `details` in Settings (1.15.0, B8; rows and text in design 2.3) |
+| `focus-view-enter` | the "Focus view" button in TopBar (1.18.0, B9); also `id="focus-view-enter"`, where focus returns on leaving |
+| `focus-view-leave` | the "Leave focus view" button, rendered only in focus view (1.18.0, B9) |
+| `app-shell` | the shell `div` around TopBar and `main` (1.18.0, B9); carries `data-focus-view="on"` in focus view (absent otherwise). Read by CSS and e2e only; app code never reads it |
 | `background-photo` | the photo element of the current (incoming) Background layer; since 1.12.0 (B18) it carries `data-background-id` = the manifest id it shows, so e2e can follow rotation without parsing hashed URLs. The attribute is inert; never read by app code |

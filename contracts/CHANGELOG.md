@@ -1,5 +1,26 @@
 # Contract changelog
 
+## 1.18.0 (2026-12-15)
+Backlog B9, "Focus view" (design 2, 2.1, 2.2, 2.3, 3.14, 7, 8 T19, 8.1; Q49-Q53). Minor and additive. No persisted
+shape changes: both schemas change their version only. Focus view lives in memory per tab and is never stored (a
+reload starts in the normal view), so no key, no v2, no migration. `TimerEvent` and `TimerActions` are unchanged.
+Callers that build a `ShortcutContext` or an `AppServices` (useGlobalShortcuts, the fake services, tests) add one field,
+as in 1.15.0 and 1.13.0.
+- `src/platform/fullscreen.ts`: `FullscreenPort`, `createFullscreenPort` (unprefixed Fullscreen API only; never
+  throws or rejects).
+- `src/focus/focusViewStore.ts`: `FocusViewSnapshot`, `FocusViewStore` (`enter`, `leave`, `keysInFocusView`),
+  `createFocusViewStore`, `FOCUS_VIEW_ESC_GRACE_MS`. `src/focus/useFocusView.ts`: `useFocusView`.
+- `AppServices.focusView`.
+- `ShortcutContext.focusView`; `ShortcutAction` gains `toggleFocusView` (Alt+Shift+F) and `leaveFocusView` (Esc in
+  focus view). `resolveShortcut`: Esc never stops in focus view; Esc with `repeat` is now always null (it used to stop
+  on a repeat too; the first press still stops, so only holding Esc changes); `/` and printable keys are null in focus
+  view.
+- `App` doc: focus view's hidden regions, announcements ("Focus view on", "Focus view off") and focus moves.
+- DOM hooks: `focus-view-enter`, `focus-view-leave`, `app-shell` (with `data-focus-view`).
+- If the user answers Q50 "stay in focus view when fullscreen ends", the grace period and `keysInFocusView` stay, and
+  only the store's change handler drops the "turn off" step. If the user drops B9, this version is withdrawn before
+  B9a lands and 1.17.0 stays current.
+
 ## 1.17.0 (2026-12-15)
 Backlog B12, "Clear all recents" (design 2, 2.1, 2.2, 2.3, 3.4, 3.4c, 4, 5, T2, T11; Q44-Q48). Minor and additive. No
 persisted shape changes: both schemas change their version only. Clearing removes `chronograph.recents` through
