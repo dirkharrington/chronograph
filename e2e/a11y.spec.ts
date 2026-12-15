@@ -49,6 +49,19 @@ test.describe('axe in each state', () => {
     await expectNoAxeViolations(page);
   });
 
+  for (const theme of ['Light', 'Dark'] as const) {
+    test(`focus view running (${theme})`, async ({ page }) => {
+      await openApp(page);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('radio', { name: theme, exact: true }).check();
+      await page.keyboard.press('Escape');
+      await startTimer(page, 'tea 4m');
+      await page.getByRole('button', { name: 'Focus view' }).click();
+      await expect(page.getByRole('button', { name: 'Leave focus view' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('ringing', async ({ page }) => {
     await openApp(page);
     await startTimer(page, 'tea 1m');

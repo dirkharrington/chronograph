@@ -78,6 +78,7 @@ test.describe('Alt+Shift+digit on Windows', () => {
       'Enter',
       'Space',
       'Esc',
+      'Alt+Shift+F',
     ]);
   });
 });
@@ -127,6 +128,7 @@ test.describe('Alt+Shift+digit on Linux Firefox', () => {
       'Enter',
       'Space',
       'Esc',
+      'Alt+Shift+F',
     ]);
   });
 });
