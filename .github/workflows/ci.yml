@@ -2,7 +2,7 @@
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
 #
 # Jobs, on separate runners and started together: static (audits, lint, typecheck, build and the gates below),
-# unit (unit tests with the coverage gate) and e2e (Playwright shards: desktop in 4, phone in 2). The required check
+# unit (unit tests with the coverage gate) and e2e (Playwright shards: desktop in 6, phone in 3). The required check
 # "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all three, always runs, and fails unless every
 # needed job (and every matrix leg) succeeded, so a failed, skipped or cancelled job fails it. Every job that runs
 # dependency code installs with --ignore-scripts and checks registry signatures first (T4, ASVS 10.3.2).
@@ -160,7 +160,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # One leg per Playwright shard of a Chromium project (desktop in 4, phone in 2), each on its own runner, started
+  # One leg per Playwright shard of a Chromium project (desktop in 6, phone in 3), each on its own runner, started
   # with static and unit. Each leg checks registry signatures before any dependency code runs, builds the site
   # itself and serves that dist/ to Playwright. fullyParallel splits a project's tests, not files, across its shards;
   # together the shards run every test of the project once, and each shard's CSP guard reporter checks its own tests.
@@ -173,12 +173,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { project: desktop, shard: '1/4', artifact: playwright-report-desktop-1of4 }
-          - { project: desktop, shard: '2/4', artifact: playwright-report-desktop-2of4 }
-          - { project: desktop, shard: '3/4', artifact: playwright-report-desktop-3of4 }
-          - { project: desktop, shard: '4/4', artifact: playwright-report-desktop-4of4 }
-          - { project: phone, shard: '1/2', artifact: playwright-report-phone-1of2 }
-          - { project: phone, shard: '2/2', artifact: playwright-report-phone-2of2 }
+          - { project: desktop, shard: '1/6', artifact: playwright-report-desktop-1of6 }
+          - { project: desktop, shard: '2/6', artifact: playwright-report-desktop-2of6 }
+          - { project: desktop, shard: '3/6', artifact: playwright-report-desktop-3of6 }
+          - { project: desktop, shard: '4/6', artifact: playwright-report-desktop-4of6 }
+          - { project: desktop, shard: '5/6', artifact: playwright-report-desktop-5of6 }
+          - { project: desktop, shard: '6/6', artifact: playwright-report-desktop-6of6 }
+          - { project: phone, shard: '1/3', artifact: playwright-report-phone-1of3 }
+          - { project: phone, shard: '2/3', artifact: playwright-report-phone-2of3 }
+          - { project: phone, shard: '3/3', artifact: playwright-report-phone-3of3 }
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
