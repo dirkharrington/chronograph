@@ -256,8 +256,8 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
-- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28, B29, B30. Test fixes: Firefox Clear dialog (PR #56) and focus view (PR #58). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
-- **Next:** accepted and not started: B6, B13, B16. Open follow-ups: fix the B29a probe comment (devsecops, Low), and de-flake the local a11y "focus view running" timeout.
+- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28, B29, B30. Test fixes: Firefox Clear dialog (PR #56), focus view (PR #58) and the a11y focus view settle (PR #78). CI: WebKit trust probe output made command-safe (PR #77). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
+- **Next:** accepted and not started: B6, B13, B16.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
