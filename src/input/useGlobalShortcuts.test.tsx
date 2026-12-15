@@ -2,6 +2,7 @@ import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
+import { createFakeFullscreen } from '../test/fakes/fullscreen';
 import { createHarness, type Harness } from '../test/fakes/services';
 import { useTimer, useTimerActions } from '../timer/useTimer';
 import { useGlobalShortcuts } from './useGlobalShortcuts';
@@ -238,5 +239,101 @@ describe('useGlobalShortcuts', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(h.services.timer.getSnapshot().state.status).toBe('running');
+  });
+});
+
+describe('focus view keys (B9)', () => {
+  function setupFocus() {
+    const fs = createFakeFullscreen(true);
+    const h = createHarness(undefined, { fullscreen: fs });
+    render(<Page />, { wrapper: h.Wrapper });
+    act(() => h.services.timer.start({ label: 'tea', durationSeconds: 240 }));
+    const seen: boolean[] = [];
+    const spy = (e: KeyboardEvent) => seen.push(e.defaultPrevented);
+    window.addEventListener('keydown', spy);
+    const press = (init: KeyboardEventInit) =>
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
+        );
+      });
+    const esc = (repeat = false) => press({ key: 'Escape', code: 'Escape', repeat });
+    const altShiftF = () => press({ key: 'F', code: 'KeyF', altKey: true, shiftKey: true });
+    const run = () => h.services.timer.getSnapshot().state.status;
+    return { h, fs, seen, esc, altShiftF, press, run, spy };
+  }
+
+  it('Alt+Shift+F enters and leaves, prevented, requesting fullscreen once', () => {
+    const { h, fs, seen, altShiftF, spy } = setupFocus();
+    altShiftF();
+    expect(h.services.focusView.getSnapshot().on).toBe(true);
+    expect(fs.requests).toBe(1);
+    altShiftF();
+    expect(h.services.focusView.getSnapshot().on).toBe(false);
+    expect(seen).toEqual([true, true]);
+    window.removeEventListener('keydown', spy);
+  });
+
+  it('Esc in focus view only leaves; a second Esc stops', () => {
+    const { h, seen, esc, altShiftF, run, spy } = setupFocus();
+    altShiftF();
+    seen.length = 0;
+    esc();
+    expect(h.services.focusView.getSnapshot().on).toBe(false);
+    expect(run()).toBe('running');
+    expect(seen).toEqual([true]);
+    esc();
+    expect(run()).toBe('idle');
+    window.removeEventListener('keydown', spy);
+  });
+
+  it('browser exit first: Esc inside the grace leaves the timer running, after it stops', async () => {
+    const { h, fs, esc, altShiftF, run, spy } = setupFocus();
+    altShiftF();
+    await act(() => fs.settle(true));
+    fs.active = false;
+    act(() => fs.emitChange());
+    h.clock.advance(500);
+    esc();
+    expect(run()).toBe('running');
+    h.clock.advance(500);
+    esc();
+    expect(run()).toBe('idle');
+    window.removeEventListener('keydown', spy);
+  });
+
+  it('Esc first, then the browser exit: off, exit called once, timer running', async () => {
+    const { h, fs, esc, altShiftF, run, spy } = setupFocus();
+    altShiftF();
+    await act(() => fs.settle(true));
+    esc();
+    expect(fs.exits).toBe(1);
+    fs.active = false;
+    act(() => fs.emitChange());
+    expect(h.services.focusView.getSnapshot().on).toBe(false);
+    expect(fs.exits).toBe(1);
+    expect(run()).toBe('running');
+    window.removeEventListener('keydown', spy);
+  });
+
+  it('a held Esc leaves once and never stops', () => {
+    const { h, esc, altShiftF, run, spy } = setupFocus();
+    altShiftF();
+    esc();
+    for (let i = 0; i < 5; i++) esc(true);
+    expect(h.services.focusView.getSnapshot().on).toBe(false);
+    expect(run()).toBe('running');
+    window.removeEventListener('keydown', spy);
+  });
+
+  it('typing does nothing in focus view and is not prevented', () => {
+    const { seen, altShiftF, press, spy } = setupFocus();
+    altShiftF();
+    seen.length = 0;
+    press({ key: 'a', code: 'KeyA' });
+    expect(bar()).toHaveValue('');
+    expect(seen).toEqual([false]);
+    window.removeEventListener('keydown', spy);
+    seen.length = 0;
   });
 });

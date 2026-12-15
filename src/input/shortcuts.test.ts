@@ -22,6 +22,7 @@ const ctx = (extra: Partial<ShortcutContext> = {}): ShortcutContext => ({
   modalOpen: false,
   status: 'idle',
   altDigits: true,
+  focusView: false,
   ...extra,
 });
 
@@ -219,6 +220,66 @@ describe('Alt+Shift+digit (B8)', () => {
       type: 'focusBar',
       insert: '!',
     });
+  });
+});
+
+describe('focus view (B9)', () => {
+  const targets = ['command-bar', 'text-input', 'interactive', 'other'] as const;
+  const statuses = ['idle', 'running', 'paused', 'ringing'] as const;
+  const altF = (k: string, extra: Partial<KeyLike> = {}) =>
+    key(k, { code: 'KeyF', altKey: true, shiftKey: true, ...extra });
+
+  it('Alt+Shift+KeyF toggles for every target, status, key value and focusView', () => {
+    for (const k of ['F', 'f', 'Ï'])
+      for (const target of targets)
+        for (const status of statuses)
+          for (const focusView of [true, false])
+            expect(resolveShortcut(altF(k), ctx({ target, status, focusView }))).toEqual({
+              type: 'toggleFocusView',
+            });
+  });
+  it('Alt+Shift+KeyF is null on repeat, composing, modal, Ctrl and Meta', () => {
+    expect(resolveShortcut(altF('F', { repeat: true }), ctx())).toBeNull();
+    expect(resolveShortcut(altF('F', { isComposing: true }), ctx())).toBeNull();
+    expect(resolveShortcut(altF('F'), ctx({ modalOpen: true }))).toBeNull();
+    expect(resolveShortcut(altF('F', { ctrlKey: true }), ctx())).toBeNull();
+    expect(resolveShortcut(altF('F', { metaKey: true }), ctx())).toBeNull();
+  });
+  it('plain Alt+KeyF is null; Shift+KeyF types into the bar', () => {
+    expect(resolveShortcut(altF('f', { shiftKey: false }), ctx())).toBeNull();
+    expect(resolveShortcut(key('F', { code: 'KeyF', shiftKey: true }), ctx())).toEqual({
+      type: 'focusBar',
+      insert: 'F',
+    });
+  });
+  it('Esc in focus view leaves for every target and status, and never stops', () => {
+    for (const target of targets)
+      for (const status of statuses)
+        expect(resolveShortcut(key('Escape'), ctx({ target, status, focusView: true }))).toEqual({
+          type: 'leaveFocusView',
+        });
+    for (const target of ['text-input', 'interactive', 'other'] as const)
+      expect(resolveShortcut(key('Escape'), ctx({ target, status: 'running' }))).toEqual({
+        type: 'stop',
+      });
+  });
+  it('Esc with repeat is null in and out of focus view', () => {
+    const e = key('Escape', { repeat: true });
+    expect(resolveShortcut(e, ctx({ status: 'running', focusView: true }))).toBeNull();
+    expect(resolveShortcut(e, ctx({ status: 'running' }))).toBeNull();
+    expect(resolveShortcut(key('Escape'), ctx({ status: 'running' }))).toEqual({ type: 'stop' });
+  });
+  it('printable keys and slash do nothing in focus view; Space and Alt+Shift+digit still work', () => {
+    const inView = ctx({ focusView: true });
+    for (const k of ['a', '5', '/']) expect(resolveShortcut(key(k), inView)).toBeNull();
+    expect(resolveShortcut(key('a'), ctx())).toEqual({ type: 'focusBar', insert: 'a' });
+    expect(resolveShortcut(key('/'), ctx())).toEqual({ type: 'focusBar', insert: null });
+    expect(resolveShortcut(key(' '), { ...inView, status: 'running' })).toEqual({
+      type: 'togglePause',
+    });
+    expect(
+      resolveShortcut(key('!', { code: 'Digit1', altKey: true, shiftKey: true }), inView),
+    ).toEqual({ type: 'restartRecent', index: 0 });
   });
 });
 

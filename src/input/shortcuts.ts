@@ -19,13 +19,17 @@ export interface ShortcutContext {
   readonly status: TimerStatus;
   /** Whether plain Alt+digit restarts cards (false where the browser or desktop uses it). */
   readonly altDigits: boolean;
+  /** services.focusView.keysInFocusView(), read at keydown: focus view is on, or ended by a fullscreen exit < 1 s ago. */
+  readonly focusView: boolean;
 }
 
 export type ShortcutAction =
   | { readonly type: 'focusBar'; readonly insert: string | null }
   | { readonly type: 'togglePause' }
   | { readonly type: 'stop' }
-  | { readonly type: 'restartRecent'; readonly index: number };
+  | { readonly type: 'restartRecent'; readonly index: number }
+  | { readonly type: 'toggleFocusView' }
+  | { readonly type: 'leaveFocusView' };
 
 const DIGIT_CODE = /^Digit([0-9])$/;
 
@@ -34,6 +38,8 @@ export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutA
 
   // Alt+Shift+digit always, Alt+digit when ctx.altDigits: anywhere, including the bar. Ignored on key repeat.
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (event.code === 'KeyF')
+      return event.shiftKey && !event.repeat ? { type: 'toggleFocusView' } : null;
     const digit = DIGIT_CODE.exec(event.code)?.[1];
     if (digit === undefined || event.repeat || !(event.shiftKey || ctx.altDigits)) return null;
     return { type: 'restartRecent', index: (Number(digit) + 9) % 10 };
@@ -43,6 +49,9 @@ export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutA
   const active = ctx.status === 'running' || ctx.status === 'paused';
 
   if (event.key === 'Escape') {
+    // Holding Esc must not leave focus view and then stop the timer.
+    if (event.repeat) return null;
+    if (ctx.focusView) return { type: 'leaveFocusView' };
     // In the bar, Esc clears and blurs: handled by the bar itself.
     return ctx.target !== 'command-bar' && active ? { type: 'stop' } : null;
   }
@@ -51,6 +60,7 @@ export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutA
     return ctx.target === 'other' && active && !event.repeat ? { type: 'togglePause' } : null;
   }
 
+  if (ctx.focusView) return null; // the bar is hidden: typing would go nowhere visible
   const outsideTextField = ctx.target === 'other' || ctx.target === 'interactive';
   if (!outsideTextField) return null;
   if (event.key === '/') return { type: 'focusBar', insert: null };
