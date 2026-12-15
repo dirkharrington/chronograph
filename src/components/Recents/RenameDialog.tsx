@@ -35,7 +35,6 @@ export function RenameDialog({
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(() => (card as RecentCard).label ?? '');
   const [invalid, setInvalid] = useState(false);
-  const next = useRef<RenameFocus>({ kind: 'id', id });
 
   useEffect(() => {
     const dialog = dialogRef.current as HTMLDialogElement; // always mounted
@@ -79,7 +78,8 @@ export function RenameDialog({
       return;
     }
     const outcome = recents.rename(id, result.label);
-    next.current =
+    // Unmounting closes the dialog in the same render that drops a merged card, so it is not mistaken for a deletion.
+    onDone(
       outcome === 'unchanged'
         ? { kind: 'id', id }
         : {
@@ -88,8 +88,8 @@ export function RenameDialog({
               label: result.label,
               durationSeconds: (card as RecentCard).durationSeconds,
             }),
-          };
-    dialogRef.current?.close();
+          },
+    );
   }
 
   return (
@@ -97,7 +97,7 @@ export function RenameDialog({
       ref={dialogRef}
       className={styles.dialog}
       aria-labelledby="rename-title"
-      onClose={() => onDone(next.current)}
+      onClose={() => onDone({ kind: 'id', id })}
     >
       <form className={styles.renameForm} onSubmit={onSubmit}>
         <h2 id="rename-title" className={styles.renameTitle}>
