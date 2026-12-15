@@ -211,6 +211,12 @@ describe('createBrowserServices', () => {
     expect(createBrowserServices(makeWin()).announce('x')).toBeUndefined();
   });
 
+  it('gives a focus view store whose enter() works without fullscreen (jsdom)', () => {
+    const services = createBrowserServices(makeWin());
+    expect(services.focusView.enter()).toBe(true);
+    expect(services.focusView.getSnapshot()).toEqual({ on: true, fullscreen: false });
+  });
+
   it('silences the alarm when the timer controller is disposed', () => {
     const services = createBrowserServices(makeWin());
     document.title = 'Chronograph';

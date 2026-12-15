@@ -3,6 +3,7 @@ import { createAlarm, type Alarm } from '../../alerts/alarm';
 import type { Notifier } from '../../alerts/notifier';
 import { manifest } from '../../assets/assets';
 import type { AudioService, AudioStatus } from '../../audio/audioService';
+import { createFocusViewStore } from '../../focus/focusViewStore';
 import type { DeviceTraits } from '../../platform/device';
 import { AppServicesProvider, type AppServices } from '../../app/services';
 import { createPresetsStore } from '../../presets/presetsStore';
@@ -12,6 +13,7 @@ import { createAppStorage } from '../../storage/appStorage';
 import type { TimerState } from '../../domain/timerMachine';
 import { activeKey } from '../../storage/keys';
 import { createTimerController } from '../../timer/timerController';
+import { createFakeFullscreen, type FakeFullscreen } from './fullscreen';
 import { FakeClock } from './fakeClock';
 import { createFakeIds } from './fakeIds';
 import { FakeBackend, FakeStorageEvents } from './fakeStorage';
@@ -26,6 +28,7 @@ export interface Harness {
   readonly backend: FakeBackend;
   readonly events: FakeStorageEvents;
   readonly alarm: Alarm;
+  readonly fullscreen: FakeFullscreen;
   readonly audioCalls: string[];
   /** Sets the fake audio status and tells subscribers (starts 'ready'). */
   readonly setAudioStatus: (status: AudioStatus) => void;
@@ -35,7 +38,7 @@ export interface Harness {
 /** Real stores and controller over fake clock, scheduler and storage; recording audio and notifier. */
 export function createHarness(
   stored?: TimerState,
-  options: { readonly device?: DeviceTraits } = {},
+  options: { readonly device?: DeviceTraits; readonly fullscreen?: FakeFullscreen } = {},
 ): Harness {
   const clock = new FakeClock(1_000_000);
   const scheduler = new ManualScheduler(clock);
@@ -93,6 +96,7 @@ export function createHarness(
     onRingStart: (t) => alarm.ring(t),
     onRingStop: () => alarm.silence(),
   });
+  const fullscreen = options.fullscreen ?? createFakeFullscreen();
   const services: AppServices = {
     clock,
     scheduler,
@@ -111,6 +115,7 @@ export function createHarness(
       audioSession: false,
       altDigitsTaken: false,
     },
+    focusView: createFocusViewStore({ fullscreen, clock }),
     announce: () => undefined,
   };
   const setAudioStatus = (status: AudioStatus): void => {
@@ -128,6 +133,7 @@ export function createHarness(
     backend,
     events,
     alarm,
+    fullscreen,
     audioCalls,
     setAudioStatus,
     Wrapper,
