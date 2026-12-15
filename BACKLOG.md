@@ -256,8 +256,7 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
-- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28, B29, B30. Test fixes: Firefox Clear dialog (PR #56), focus view (PR #58) and the a11y focus view settle (PR #78). CI: WebKit trust probe output made command-safe (PR #77). Speed: faster test:ci and 4 e2e workers on CI (PR #80; CI run 272 s to 205 s). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
-- **In progress:** CI speed part 2, parallel verify and e2e jobs (PR #81), toward a 33% faster CI run (target 182 s or less).
+- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28, B29, B30. Test fixes: Firefox Clear dialog (PR #56), focus view (PR #58) and the a11y focus view settle (PR #78). CI: WebKit trust probe output made command-safe (PR #77). Speed: faster test:ci and 4 e2e workers on CI (PR #80), then parallel verify and e2e jobs (PR #81); CI run 272 s to 135 s and local test:ci 19.3 s to 9.6 s, both about 50% faster. Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
 - **Next:** accepted and not started: B6, B13, B16.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
