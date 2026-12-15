@@ -33,6 +33,10 @@
   gap: var(--space-3);
 }
 
+.headingRow .heading {
+  flex: 1;
+}
+
 .sheetAction {
   display: flex;
   justify-content: flex-end;
