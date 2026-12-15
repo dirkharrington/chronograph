@@ -26,11 +26,12 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B10                        | Done (design PR #49, build PR #50)                                                          |
 | B12                        | Done (design PR #52, build PR #53)                                                          |
 | B6                         | Accepted, not started                                                                       |
-| B9                         | Accepted, not started                                                                       |
+| B9                         | Done (design PR #55, build PR #57; real-browser checks FV1-FV4 passed 2026-12-15)           |
 | B24                        | Done (design PR #40, build PR #41)                                                          |
 | B25                        | Done (PR #40, #41; on-sound shipped in PR #43 after the iPhone checklist passed 2026-12-14) |
 | B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal                         |
 | B16                        | Accepted, not started; reopens the "several timers at once" non-goal                        |
+| B26                        | Proposed (2026-12-15); split from B9 by Q51                                                 |
 | B2, B3, B11, B14, B15, B17 | Discarded (2026-12-13)                                                                      |
 
 ## Baseline
@@ -90,6 +91,7 @@ Key:
 | B23 | Keep the Settings close button visible while scrolling        | Close Settings from anywhere in the dialog               | S      | Low; sticky header must not cover focused controls                                                    | none           |
 | B24 | Warn when something could stop the alarm sound                | Know before the timer ends that it may be silent         | S      | Medium; the iOS silent switch and system volume cannot be read, so warnings must be hints, not claims | C              |
 | B25 | Claim iOS media playback only while a sound plays             | Chronograph stops pausing your music or podcast on a tap | S      | Medium; the session must switch before the alarm starts, which may need a gesture iOS has not given   | none           |
+| B26 | Keep the screen awake while focus view is on                  | The countdown on a second screen doesn't sleep           | S      | Low; Wake Lock is missing in some browsers. Narrower than B2, which was discarded on 2026-12-13       |                |
 
 ## Top six stories
 
@@ -246,8 +248,8 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 ## Release groupings
 
 - **Done:** B1, B19, B21, B22, B23.
-- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12. Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
-- **Next:** B9.
+- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9. Test fixes: Firefox Clear dialog (PR #56) and focus view (PR #58). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
+- **Next:** none chosen. Accepted and not started: B6, B13, B16. Proposed: B26.
 - **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
