@@ -50,22 +50,6 @@ jobs:
       - name: Install dependencies (lockfile only, no install scripts)
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # The browser install is network- and apt-bound and needs nothing built, so it runs in the background
-      # while the audits, lint, unit tests and build run; "Wait for Playwright Chromium install" below joins it
-      # before e2e and fails the job on a non-zero exit. --only-shell installs just chromium-headless-shell: no
-      # e2e project sets a channel or runs headed, so Playwright 1.65 launches that shell, never full Chromium.
-      # The exit code is written to a temp file and renamed, so the wait step never reads a partial write.
-      - name: Install Playwright Chromium headless shell (background; awaited before e2e)
-        shell: bash
-        run: |
-          set -euo pipefail
-          nohup bash -c 'npx --no-install playwright install --with-deps --only-shell chromium \
-            >"$RUNNER_TEMP/playwright-install.log" 2>&1; echo "$?" >"$RUNNER_TEMP/playwright-install.exit.tmp"; \
-            mv "$RUNNER_TEMP/playwright-install.exit.tmp" "$RUNNER_TEMP/playwright-install.exit"' \
-            >/dev/null 2>&1 &
-          echo "$!" >"$RUNNER_TEMP/playwright-install.pid"
-          echo "Playwright install started in the background (pid $!)."
-
       # D3 (T4, ASVS 14.2.1): the three audits read the lock file and the installed tree and query
       # registry.npmjs.org, which the hosted runner reaches as npm ci does. A registry error fails the
       # blocking steps (fail closed).
@@ -82,6 +66,24 @@ jobs:
 
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
+
+      # The browser install is network- and apt-bound and needs nothing built, so it runs in the background
+      # while lint, unit tests and build run. It starts only after the audits and the signature check, so no
+      # dependency code (nor its sudo apt install) runs before them (ASVS 10.3.2). "Wait for Playwright Chromium
+      # install" below joins it before e2e and fails the job on a non-zero exit. --only-shell installs just
+      # chromium-headless-shell: no e2e project sets a channel or runs headed, so Playwright 1.65 launches that
+      # shell, never full Chromium. The exit code is written to a temp file and renamed, so the wait step never
+      # reads a partial write.
+      - name: Install Playwright Chromium headless shell (background; awaited before e2e)
+        shell: bash
+        run: |
+          set -euo pipefail
+          nohup bash -c 'npx --no-install playwright install --with-deps --only-shell chromium \
+            >"$RUNNER_TEMP/playwright-install.log" 2>&1; echo "$?" >"$RUNNER_TEMP/playwright-install.exit.tmp"; \
+            mv "$RUNNER_TEMP/playwright-install.exit.tmp" "$RUNNER_TEMP/playwright-install.exit"' \
+            >/dev/null 2>&1 &
+          echo "$!" >"$RUNNER_TEMP/playwright-install.pid"
+          echo "Playwright install started in the background (pid $!)."
 
       - name: Lint
         run: npm run lint
@@ -155,7 +157,7 @@ jobs:
           echo "::group::Playwright install log"
           echo "::stop-commands::${token}"
           cat "$log" 2>/dev/null || echo "(no log at $log)"
-          echo "::${token}::"
+          printf '\n::%s::\n' "$token"
           echo "::endgroup::"
           if [ ! -f "$exit_file" ]; then
             if kill -0 "$pid" 2>/dev/null; then
