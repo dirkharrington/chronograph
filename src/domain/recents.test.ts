@@ -3,6 +3,7 @@ import { pinsKey, recentsKey } from '../storage/keys';
 import { createFakeIds } from '../test/fakes/fakeIds';
 import {
   addRecent,
+  clearRecents,
   deleteTimer,
   MAX_RECENTS,
   pinTimer,
@@ -429,5 +430,53 @@ describe('renameTimer', () => {
       }
       for (const item of [...r.pinned, ...r.recents]) expect(ids).toContain(item.id);
     }
+  });
+});
+
+describe('clearRecents', () => {
+  const pin = (id: string, label: string, seconds: number): SavedTimer => ({
+    id,
+    label,
+    durationSeconds: seconds,
+  });
+  const freeze = (lists: RecentsLists): RecentsLists => {
+    Object.freeze(lists.pinned);
+    Object.freeze(lists.recents);
+    return Object.freeze(lists);
+  };
+
+  it('empties the recents and keeps the pins by reference', () => {
+    const lists = freeze({
+      pinned: [pin('p1', 'rice', 900), pin('p2', 'tea', 240)],
+      recents: [entry('r1', 'a', 60, 3), entry('r2', 'b', 120, 2), entry('r3', null, 180, 1)],
+    });
+    const next = clearRecents(lists);
+    expect(next).not.toBe(lists);
+    expect(next.pinned).toBe(lists.pinned);
+    expect(next.recents).toEqual([]);
+    expect(visibleCards(next).map((c) => c.id)).toEqual(['p1', 'p2']);
+  });
+
+  it('returns the same object when there is nothing to clear', () => {
+    const withPins = freeze({ pinned: [pin('p1', 'rice', 900)], recents: [] });
+    const none = freeze({ pinned: [], recents: [] });
+    expect(clearRecents(withPins)).toBe(withPins);
+    expect(clearRecents(none)).toBe(none);
+  });
+
+  it('clears recents hidden behind a full set of pins', () => {
+    const pinned = Array.from({ length: MAX_RECENTS }, (_, i) => pin(`p${i}`, `pin${i}`, 60 + i));
+    const lists = freeze({
+      pinned,
+      recents: [
+        entry('r1', 'a', 5, 4),
+        entry('r2', 'b', 6, 3),
+        entry('r3', 'c', 7, 2),
+        entry('r4', 'd', 8, 1),
+      ],
+    });
+    const next = clearRecents(lists);
+    expect(next.recents).toEqual([]);
+    expect(visibleCards(next)).toEqual(visibleCards(lists));
   });
 });

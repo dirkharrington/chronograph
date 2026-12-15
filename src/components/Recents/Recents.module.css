@@ -26,6 +26,23 @@
   outline-offset: var(--focus-width);
 }
 
+.headingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.headingRow .heading {
+  flex: 1;
+}
+
+.sheetAction {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: var(--space-3);
+}
+
 .hint {
   margin: 0;
   color: var(--color-text-direct-muted);
@@ -255,7 +272,8 @@
 }
 
 .field:focus-visible,
-.button:focus-visible {
+.button:focus-visible,
+.clearButton:focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-width);
 }
@@ -296,6 +314,29 @@
 
 .button:hover {
   border-color: var(--color-accent);
+}
+
+.clearButton {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.clearButton:hover {
+  border-color: var(--color-accent);
+}
+
+.button.dangerButton {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: var(--color-on-danger);
 }
 
 @media (max-width: 639.98px) {

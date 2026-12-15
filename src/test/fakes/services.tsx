@@ -45,7 +45,7 @@ export function createHarness(
   const storage = createAppStorage({ getBackend: () => backend, events });
   if (stored !== undefined) storage.write(activeKey, stored);
   const settings = createSettingsStore({ storage, manifest });
-  const recents = createRecentsStore({ storage, clock, newId: createFakeIds() });
+  const recents = createRecentsStore({ storage, clock, newId: createFakeIds(), visibility });
   let presetSeq = 0;
   const presets = createPresetsStore({
     storage,
@@ -105,7 +105,12 @@ export function createHarness(
     timer,
     audio,
     notifier,
-    device: options.device ?? { appleTouch: false, mobile: false, audioSession: false, altDigitsTaken: false },
+    device: options.device ?? {
+      appleTouch: false,
+      mobile: false,
+      audioSession: false,
+      altDigitsTaken: false,
+    },
     announce: () => undefined,
   };
   const setAudioStatus = (status: AudioStatus): void => {

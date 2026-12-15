@@ -11,12 +11,15 @@ export function RecentsSheet({
   open,
   onToggle,
   headingRef,
+  action,
   children,
 }: {
   count: number;
   open: boolean;
   onToggle: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  /** The Clear button, first in the panel (so it is hidden with it while the sheet is closed); null when absent. */
+  action: ReactNode;
   children: ReactNode;
 }) {
   const panelId = useId();
@@ -35,6 +38,7 @@ export function RecentsSheet({
         </button>
       </h2>
       <div id={panelId} className={styles.sheet} hidden={!open}>
+        {action === null ? null : <div className={styles.sheetAction}>{action}</div>}
         {children}
       </div>
     </>

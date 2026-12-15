@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, NOW, openApp, startTimer, test } from './fixtures';
+import { expect, NOW, openApp, showRecents, startTimer, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 interface Photo {
@@ -123,6 +123,35 @@ test.describe('text on photo backgrounds', () => {
       });
     }
   }
+
+  test("the Clear button keeps the cards' opaque surface and text colour on a photo", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openApp(page, {
+      seed: {
+        'chronograph.settings': {
+          version: 1,
+          soundId: 'chime',
+          volume: 70,
+          backgroundId: 'mavora-lake',
+          theme: 'light',
+          notificationsEnabled: false,
+        },
+      },
+    });
+    await startTimer(page, 'tea 4m');
+    await showRecents(page);
+    await expect(page.getByTestId('background-photo')).toBeVisible();
+    const [clearText, clearBg, cardText, cardBg] = await page.evaluate<string[]>(`(() => {
+      const css = (el) => getComputedStyle(el);
+      const clear = document.getElementById('clear-recents');
+      const card = document.querySelector('[data-testid="recent-card"]');
+      return [css(clear).color, css(clear).backgroundColor, css(card.querySelector('button')).color, css(card).backgroundColor];
+    })()`);
+    expect(clearText).toBe(cardText);
+    expect(clearBg).toBe(cardBg);
+  });
 
   test('has no axe violations (other than contrast, measured above) on a photo in the light theme', async ({
     page,

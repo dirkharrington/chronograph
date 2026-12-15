@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLayout } from '../../theme/breakpoints';
 import { useRecents } from '../../recents/useRecents';
+import { CLEAR_BUTTON_ID, ClearRecents, ClearRecentsDialog } from './ClearRecents';
 import { PresetChips } from './PresetChips';
 import { RecentsGrid } from './RecentsGrid';
 import { RecentsSheet } from './RecentsSheet';
@@ -8,7 +9,7 @@ import styles from './Recents.module.css';
 
 /** PresetChips always first, then: empty -> heading `Recent` + hint; phone -> RecentsSheet around the grid; otherwise heading + grid. */
 export function RecentsArea() {
-  const { items } = useRecents();
+  const { items, canClear } = useRecents();
   const phone = useLayout() === 'phone';
   const [open, setOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -18,6 +19,36 @@ export function RecentsArea() {
   const focusHeading = () => {
     headingFocusFrom.current = items.length;
   };
+  const [confirming, setConfirming] = useState(false);
+  // Focus goes to the heading (after a clear, or when another tab emptied the list under an open dialog) or back to
+  // the Clear button (Cancel, Esc). Both wait for the render that unmounts the dialog.
+  const focusHeadingNow = useRef(false);
+  const focusClearButton = useRef(false);
+  const [staleCount, setStaleCount] = useState(0);
+  const staleDialog = confirming && !canClear;
+  if (staleDialog) {
+    setConfirming(false);
+    setStaleCount((n) => n + 1);
+  }
+  useEffect(() => {
+    if (staleCount > 0) headingRef.current?.focus();
+  }, [staleCount]);
+  useEffect(() => {
+    if (focusHeadingNow.current) {
+      focusHeadingNow.current = false;
+      headingRef.current?.focus();
+    }
+    if (focusClearButton.current) {
+      focusClearButton.current = false;
+      document.getElementById(CLEAR_BUTTON_ID)?.focus();
+    }
+  });
+  const onDialogDone = (cleared: boolean) => {
+    if (cleared) focusHeadingNow.current = true;
+    else focusClearButton.current = true;
+    setConfirming(false);
+  };
+  const clearButton = canClear ? <ClearRecents onOpen={() => setConfirming(true)} /> : null;
   useEffect(() => {
     const from = headingFocusFrom.current;
     headingFocusFrom.current = null;
@@ -44,6 +75,7 @@ export function RecentsArea() {
         open={open}
         onToggle={() => setOpen((o) => !o)}
         headingRef={headingRef}
+        action={clearButton}
       >
         {grid}
       </RecentsSheet>
@@ -51,9 +83,12 @@ export function RecentsArea() {
   } else {
     body = (
       <>
-        <h2 id="recents-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
-          Recent
-        </h2>
+        <div className={styles.headingRow}>
+          <h2 id="recents-heading" ref={headingRef} tabIndex={-1} className={styles.heading}>
+            Recent
+          </h2>
+          {clearButton}
+        </div>
         {grid}
       </>
     );
@@ -62,6 +97,7 @@ export function RecentsArea() {
     <section aria-labelledby="recents-heading" className={styles.area}>
       <PresetChips onStarted={focusTimer} />
       {body}
+      {confirming && canClear ? <ClearRecentsDialog onDone={onDialogDone} /> : null}
     </section>
   );
 }
