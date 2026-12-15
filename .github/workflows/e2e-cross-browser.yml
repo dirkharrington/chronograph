@@ -8,6 +8,16 @@
 # - pull_request only: pages.yml (D7) calls ci.yml and team-gates.yml on main, not this, so the deploy path never
 #   waits on these browsers. workflow_dispatch allows a manual run on any branch.
 #
+# B29 (docs/architecture/chronograph.md 10.1, T21): WebKit runs over https on localhost, because the shipped CSP's
+# upgrade-insecure-requests applies to http://localhost in WebKit and the service worker never installs over http.
+# Firefox runs first, over http, before the e2e CA exists. Then .github/scripts/e2e-tls.sh makes a per-run CA (1
+# day, name-constrained to localhost and 127.0.0.1, its key deleted once the leaf is signed) in $RUNNER_TEMP/e2e-tls/,
+# outside the workspace and every upload path, and trusts it in this ephemeral runner's system store;
+# webkit-tls-probe.mjs checks that WebKit trusts it and refuses an untrusted certificate; then WebKit runs with the two
+# CHRONOGRAPH_E2E_TLS_ variables. Only this job sets them: ci.yml and pages.yml never trust the CA. Each step after
+# Firefox has if: !cancelled(), so a Firefox failure doesn't hide WebKit. Each invocation writes its own report and
+# results folders.
+#
 # These browsers run only in CI, never on a developer machine. The browser builds come from the Playwright version in
 # package-lock.json (npx --no-install uses node_modules only), with their system dependencies.
 #
@@ -55,17 +65,49 @@ jobs:
       - name: Install Playwright Firefox and WebKit with system dependencies
         run: npx --no-install playwright install --with-deps firefox webkit
 
-      # Builds once: the webServer in playwright.config.ts runs npm run build, then vite preview, for both projects.
-      - name: E2E (desktop, Firefox and WebKit)
-        run: npx --no-install playwright test --project=desktop-firefox --project=desktop-webkit
+      # Over http, with no TLS variable. The webServer in playwright.config.ts runs npm run build, then vite preview.
+      - name: E2E Firefox (desktop)
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/firefox
+        run: npx --no-install playwright test --project=desktop-firefox --output=test-results/firefox
+
+      # Keys and certificates stay in $RUNNER_TEMP/e2e-tls/; the log shows certificate fields only (T21).
+      - name: Make the e2e CA
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: |
+          shellcheck .github/scripts/e2e-tls.sh
+          bash .github/scripts/e2e-tls.sh
+
+      - name: Probe WebKit trust
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        env:
+          CHRONOGRAPH_E2E_TLS_CERT: ${{ runner.temp }}/e2e-tls/localhost.crt
+          CHRONOGRAPH_E2E_TLS_KEY: ${{ runner.temp }}/e2e-tls/localhost.key
+        run: node .github/scripts/webkit-tls-probe.mjs
+
+      # A second build: one webServer per invocation, so two builds never race on dist/. NODE_EXTRA_CA_CERTS lets the
+      # webServer readiness check validate the chain too.
+      - name: E2E WebKit over https
+        if: ${{ !cancelled() }}
+        env:
+          CHRONOGRAPH_E2E_TLS_CERT: ${{ runner.temp }}/e2e-tls/localhost.crt
+          CHRONOGRAPH_E2E_TLS_KEY: ${{ runner.temp }}/e2e-tls/localhost.key
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/e2e-tls/ca.crt
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit
+        run: npx --no-install playwright test --project=desktop-webkit --output=test-results/webkit
 
       - name: Upload Playwright report
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report-cross-browser
+          # Report and results folders only; never $RUNNER_TEMP/e2e-tls (T21).
           path: |
-            playwright-report/
-            test-results/
+            playwright-report/firefox/
+            playwright-report/webkit/
+            test-results/firefox/
+            test-results/webkit/
           if-no-files-found: ignore
           retention-days: 14
