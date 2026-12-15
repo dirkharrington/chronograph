@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Trojan Source guard (ASVS V10.2): no tracked text file may contain a bidirectional control character.
 // Local mirror of the bidi step in .github/workflows/team-gates.yml (byte-level pattern, every tracked
 // file). This repo has no remote, so CI never runs here; this test is what builders see.
