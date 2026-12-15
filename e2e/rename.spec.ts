@@ -181,9 +181,5 @@ test.describe('rename a recent timer', () => {
     }
     await expect(field(page)).toHaveValue(label);
     expect(await overflow()).toBeLessThanOrEqual(0);
-    const shot = test.info().project.name === 'phone' ? 'phone' : 'desktop';
-    await page.screenshot({
-      path: `/private/tmp/claude-502/s/605663917683/scratchpad/b10-rename-${shot}.png`,
-    });
   });
 });
