@@ -1,4 +1,5 @@
 import type { IdFactory } from '../platform/types';
+import { MAX_LABEL_LENGTH, normaliseLabel } from './duration';
 import type { TimerSpec } from './timerMachine';
 
 export const MAX_RECENTS = 10;
@@ -152,4 +153,60 @@ export function deleteTimer(lists: RecentsLists, id: string): RecentsLists {
   }
   const recents = removeRecent(lists.recents, id);
   return recents === lists.recents ? lists : { pinned: lists.pinned, recents };
+}
+
+// --- Rename (B10, contract 1.16.0) ---
+
+/** Keeps the first item of each id and recentKey, in order; the same array when nothing is dropped. */
+function dedupe<T extends SavedTimer>(items: readonly T[]): readonly T[] {
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  const kept = items.filter((item) => {
+    const key = recentKey(item);
+    if (ids.has(item.id) || keys.has(key)) return false;
+    ids.add(item.id);
+    keys.add(key);
+    return true;
+  });
+  return kept.length === items.length ? items : kept;
+}
+
+function storable(label: string | null): boolean {
+  return (
+    label === null ||
+    (normaliseLabel(label) === label && Array.from(label).length <= MAX_LABEL_LENGTH)
+  );
+}
+
+/** Gives card `id` the name `label` (null = no name); a collision merges. The same object when nothing changes. */
+export function renameTimer(lists: RecentsLists, id: string, label: string | null): RecentsLists {
+  if (!storable(label)) return lists;
+  const { pinned, recents } = lists;
+
+  const pin = pinned.find((p) => p.id === id);
+  if (pin !== undefined) {
+    if (pin.label === label) return lists;
+    const oldKey = recentKey(pin);
+    const newKey = recentKey({ label, durationSeconds: pin.durationSeconds });
+    const renamed = pinned.map((p) => (p.id === id ? { ...p, label } : p));
+    const kept = recents.filter((r) => {
+      const key = recentKey(r);
+      return r.id !== id && key !== oldKey && key !== newKey;
+    });
+    return {
+      pinned: dedupe(renamed),
+      recents: kept.length === recents.length ? recents : kept,
+    };
+  }
+
+  const item = recents.find((r) => r.id === id);
+  if (item === undefined || matchesPin(pinned, item) || item.label === label) return lists;
+  const newKey = recentKey({ label, durationSeconds: item.durationSeconds });
+  if (pinned.some((p) => recentKey(p) === newKey)) {
+    return { pinned, recents: recents.filter((r) => r.id !== id) };
+  }
+  return {
+    pinned,
+    recents: dedupe(recents.map((r) => (r.id === id ? { ...r, label } : r))),
+  };
 }
