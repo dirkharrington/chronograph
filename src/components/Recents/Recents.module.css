@@ -19,6 +19,7 @@
 }
 
 .restart:focus-visible,
+.rename:focus-visible,
 .pin:focus-visible,
 .delete:focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
@@ -83,8 +84,8 @@
 }
 
 .card {
-  position: relative;
   display: flex;
+  flex-direction: column;
   border: var(--border-thin) solid var(--color-border);
   border-radius: var(--radius-m);
   background: var(--color-surface);
@@ -96,7 +97,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-height: var(--target-min);
-  padding: var(--space-3) calc(2 * var(--target-min)) var(--space-3) var(--space-3);
+  padding: var(--space-3);
   border: 0;
   border-radius: var(--radius-m);
   background: transparent;
@@ -122,12 +123,11 @@
 }
 
 .actions {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
   display: flex;
+  justify-content: flex-end;
 }
 
+.rename,
 .pin,
 .delete {
   width: var(--target-min);
@@ -141,6 +141,7 @@
   cursor: pointer;
 }
 
+.rename,
 .pin {
   display: flex;
   align-items: center;
@@ -153,28 +154,13 @@
   height: var(--font-size-lg);
 }
 
+.rename:hover,
 .pin:hover {
   color: var(--color-text);
 }
 
 .delete:hover {
   color: var(--color-danger);
-}
-
-/* Phone: Pin and Delete sit in a row under Restart, so a 2-column card has no horizontal scroll. */
-@media (max-width: 639.98px) {
-  .card {
-    flex-direction: column;
-  }
-
-  .restart {
-    padding-inline-end: var(--space-3);
-  }
-
-  .actions {
-    position: static;
-    justify-content: flex-end;
-  }
 }
 
 .handle {
@@ -217,4 +203,106 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Rename dialog: a centred panel; a bottom sheet on a phone (as SettingsDialog). */
+.dialog {
+  z-index: var(--z-dialog);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--panel-width);
+  margin: auto;
+  padding: 0;
+  border: var(--border-thin) solid var(--color-divider);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+
+.dialog::backdrop {
+  background: var(--scrim-on-light-photo);
+}
+
+.renameForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.renameTitle {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+}
+
+.fieldLabel {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.field:focus-visible,
+.button:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.renameNote {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.invalid {
+  color: var(--color-danger);
+}
+
+.renameButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.button {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--color-accent);
+}
+
+@media (max-width: 639.98px) {
+  .dialog {
+    max-width: none;
+    margin: auto 0 0;
+    border-bottom: 0;
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
+  }
 }
