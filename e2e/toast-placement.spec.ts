@@ -1,11 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, isPhone, startTimer, test } from './fixtures';
 
-test.skip(
-  ({ browserName }) => browserName === 'webkit',
-  'The service worker never installs under WebKit in this harness (see offline.spec.ts), so the toast never appears.',
-);
-
 interface Box {
   readonly x: number;
   readonly y: number;
