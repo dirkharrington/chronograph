@@ -146,10 +146,16 @@ export async function startTimer(page: Page, text: string): Promise<void> {
   await input.press('Enter');
 }
 
-/** Axe schedules its own timers inside the page, so the fake clock must be running (it hangs while paused). */
-export async function expectNoAxeViolations(page: Page): Promise<void> {
+/**
+ * Axe schedules its own timers inside the page, so the fake clock must be running (it hangs while paused).
+ * `disabledRules` is for a browser defect only, with the reason at the call site; it is never a way to hide a finding.
+ */
+export async function expectNoAxeViolations(
+  page: Page,
+  disabledRules: readonly string[] = [],
+): Promise<void> {
   await page.clock.resume();
-  const results = await new AxeBuilder({ page }).analyze();
+  const results = await new AxeBuilder({ page }).disableRules([...disabledRules]).analyze();
   expect(results.violations).toEqual([]);
 }
 

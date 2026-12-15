@@ -189,6 +189,7 @@ test.describe('axe in each state', () => {
   for (const theme of ['Light', 'Dark'] as const) {
     test(`recents with the Clear button, and the open Clear dialog (${theme})`, async ({
       page,
+      browserName,
     }) => {
       await openApp(page);
       await startTimer(page, 'tea 4m');
@@ -200,7 +201,11 @@ test.describe('axe in each state', () => {
       await expectNoAxeViolations(page);
       await page.getByRole('button', { name: 'Clear recent timers' }).click();
       await expect(page.getByRole('alertdialog', { name: 'Clear recent timers?' })).toBeVisible();
-      await expectNoAxeViolations(page);
+      // Playwright's Firefox crashes the page ("Page crashed") when axe's aria-dialog-name rule names this
+      // alertdialog from its <h2> (narrowed down in CI, December 2026; the Rename dialog and the ringing alert do not
+      // trigger it). That is a browser crash, not a finding, so Firefox skips that one rule here. Chromium and WebKit
+      // still run every rule, aria-dialog-name included, on the open dialog.
+      await expectNoAxeViolations(page, browserName === 'firefox' ? ['aria-dialog-name'] : []);
     });
   }
 
