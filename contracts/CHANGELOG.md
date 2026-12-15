@@ -1,5 +1,24 @@
 # Contract changelog
 
+## 1.17.0 (2026-12-15)
+Backlog B12, "Clear all recents" (design 2, 2.1, 2.2, 2.3, 3.4, 3.4c, 4, 5, T2, T11; Q44-Q48). Minor and additive. No
+persisted shape changes: both schemas change their version only. Clearing removes `chronograph.recents` through
+`AppStorage.remove` (lazy gate kept), which every version already reads as `[]`; `chronograph.pins` and every other key
+are untouched. No new key, no v2, no migration. Older app versions in other tabs adopt the removal event and show no
+recents (from 1.13.0 they still show the pins). `TimerEvent` and `TimerActions` are unchanged: clearing never touches
+the running timer (Q48).
+- `src/domain/recents.ts`: `clearRecents` (pins kept, Q44).
+- `RecentsStore.clear` (removes the recents key, never writes) and `RecentsStore.canClear`.
+- `createRecentsStore` deps gain an optional `visibility?: VisibilitySource`: on wake the store re-reads both keys and
+  adopts what changed, never writing (Q47). Existing callers compile unchanged; `createBrowserServices` and the fake
+  services pass theirs.
+- `useRecents()` gains `canClear` and `clear()`, with the announcement "Recent timers cleared".
+- `ShortcutContext.modalOpen`: comment only. The confirmation is a native modal `<dialog>`, so the existing
+  `dialog[open]` check already turns every shortcut off while it is open.
+- If the user answers Q44 "pins too", `clearRecents` also empties `pinned` and `clear` also removes `chronograph.pins`
+  (recents first) before B12a lands. If Q47 is answered no, `visibility` is removed from `createRecentsStore`. If the
+  user drops B12, this version is withdrawn before B12a lands and 1.16.0 stays current.
+
 ## 1.16.0 (2026-12-14)
 Backlog B10, "Rename a recent timer" (design 2, 2.1, 3.4, 3.4b, 5, T2, T3, T11; Q40-Q43). Minor and additive. No
 persisted shape changes: both schemas change their version only. A rename rewrites `label` on an existing item of
