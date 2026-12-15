@@ -210,3 +210,10 @@ export function renameTimer(lists: RecentsLists, id: string, label: string | nul
     recents: dedupe(recents.map((r) => (r.id === id ? { ...r, label } : r))),
   };
 }
+
+// --- Clear (B12, contract 1.17.0) ---
+
+/** Empties the unpinned recents (pins stay, Q44). The same object when there is nothing to clear. */
+export function clearRecents(lists: RecentsLists): RecentsLists {
+  return lists.recents.length === 0 ? lists : { pinned: lists.pinned, recents: [] };
+}
