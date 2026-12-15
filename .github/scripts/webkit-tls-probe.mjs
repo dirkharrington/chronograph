@@ -27,20 +27,24 @@ const TIMEOUT_MS = 5_000;
 const MARKER = 'chronograph-webkit-tls-probe';
 const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>probe</title><p id="m">${MARKER}</p>`;
 
-// Every line the probe writes goes through here and starts with the fixed text `webkit-tls-probe: `, so no output
-// line can be read as a GitHub workflow command: the runner trims leading whitespace and then looks for `::` at the
-// start, and these lines always start with `webkit-tls-probe:`. (Indenting alone would not help, because of that
-// trim.) Callers pass fixed text that starts with `ok` or `FAIL`, or the sanitised text from detail().
+// Every line the probe writes goes through here and starts with the fixed text `webkit-tls-probe: `. Two things keep
+// an output line from being read as a GitHub workflow command:
+//   `::name::` commands  the runner trims leading whitespace and then looks for `::` at the start of the line; every
+//                        line here starts with `webkit-tls-probe:`, so that never matches (indenting alone would not
+//                        help, because of the trim)
+//   `##[name]` commands  the runner's older syntax is matched anywhere in a line, so a prefix does not stop it; the
+//                        fixed text passed here contains no `#`, and detail() replaces every `#` with `?`
+// Callers pass fixed text that starts with `ok` or `FAIL`, or the sanitised text from detail().
 function line(text) {
   process.stdout.write(`webkit-tls-probe: ${text}\n`);
 }
 
-// The first line of an error message, with every character outside printable ASCII (control characters, newlines,
-// non-ASCII) replaced by `?` and the result capped at 200 characters, printed through line() as
-// `webkit-tls-probe: detail: ...`. The fixed prefix, not the message, is what keeps the line from being a command.
+// The first line of an error message, with `#` and every character outside printable ASCII (control characters,
+// newlines, non-ASCII) replaced by `?` and the result capped at 200 characters, printed through line() as
+// `webkit-tls-probe: detail: ...`.
 function detail(error) {
   const first = String(error instanceof Error ? error.message : error).split('\n')[0] ?? '';
-  const clean = first.replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
+  const clean = first.replace(/[^\x20-\x22\x24-\x7e]/g, '?').slice(0, 200);
   line(`detail: ${clean}`);
 }
 
@@ -180,7 +184,14 @@ try {
   detail(error);
   exitCode = 1;
 } finally {
-  if (browser !== undefined) await browser.close();
+  // A failure here is reported through line() and detail() too, so nothing unprefixed reaches stderr.
+  try {
+    if (browser !== undefined) await browser.close();
+  } catch (error) {
+    line('FAIL the browser did not close');
+    detail(error);
+    exitCode = 1;
+  }
   for (const server of servers) {
     server.closeAllConnections();
     server.close();
