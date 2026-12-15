@@ -136,7 +136,12 @@ export function createBrowserServices(
     events: createStorageEvents(win),
   });
   const settings = createSettingsStore({ storage, manifest });
-  const recents = createRecentsStore({ storage, clock, newId: () => win.crypto.randomUUID() });
+  const recents = createRecentsStore({
+    storage,
+    clock,
+    newId: () => win.crypto.randomUUID(),
+    visibility,
+  });
   const presets = createPresetsStore({ storage, newId: () => win.crypto.randomUUID() });
   const audio = createAudioService({
     ...createAudioPorts(win),

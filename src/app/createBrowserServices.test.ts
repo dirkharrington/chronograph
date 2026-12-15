@@ -120,6 +120,29 @@ describe('createBrowserServices', () => {
     expect(never).not.toHaveBeenCalled();
   });
 
+  it('re-reads the recents when the window wakes (B12b)', () => {
+    const win = makeWin();
+    const services = createBrowserServices(win);
+    expect(services.recents.getSnapshot()).toEqual([]);
+    win.localStorage.setItem(
+      'chronograph.recents',
+      JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f',
+            label: 'tea',
+            durationSeconds: 240,
+            lastUsedAtMs: 5,
+          },
+        ],
+      }),
+    );
+    expect(services.recents.getSnapshot()).toEqual([]);
+    window.dispatchEvent(new Event('focus'));
+    expect(services.recents.getSnapshot()).toHaveLength(1);
+  });
+
   it('reports visibility and wakes on visibilitychange, pageshow and focus', () => {
     const services = createBrowserServices(makeWin());
     const state = vi.spyOn(document, 'visibilityState', 'get');

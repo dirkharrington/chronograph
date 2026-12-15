@@ -5,6 +5,7 @@ import { recentsKey } from '../storage/keys';
 import { FakeClock } from '../test/fakes/fakeClock';
 import { createFakeIds } from '../test/fakes/fakeIds';
 import { FakeBackend, FakeStorageEvents } from '../test/fakes/fakeStorage';
+import { FakeVisibility } from '../test/fakes/fakeVisibility';
 import { createRecentsStore } from './recentsStore';
 
 const ID = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
@@ -16,8 +17,9 @@ function setup(initial?: string, pins?: string) {
   const events = new FakeStorageEvents();
   const storage = createAppStorage({ getBackend: () => backend, events });
   const clock = new FakeClock(1000);
-  const store = createRecentsStore({ storage, clock, newId: createFakeIds() });
-  return { backend, events, storage, clock, store };
+  const visibility = new FakeVisibility();
+  const store = createRecentsStore({ storage, clock, newId: createFakeIds(), visibility });
+  return { backend, events, storage, clock, store, visibility };
 }
 
 const payload = (items: unknown[]) => JSON.stringify({ version: 1, items });
@@ -359,5 +361,89 @@ describe('createRecentsStore rename (B10)', () => {
     first.events.emit('chronograph.pins', pinsRaw);
     expect(second.getSnapshot().map((c) => c.label)).toEqual(['tea']);
     expect(writeSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('createRecentsStore wake re-read (B12b)', () => {
+  const ID2 = '7a1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
+  const recent = (id: string, label: string, lastUsedAtMs = 5) => ({
+    id,
+    label,
+    durationSeconds: 240,
+    lastUsedAtMs,
+  });
+  const pin = (id: string, label: string) => ({ id, label, durationSeconds: 60 });
+
+  it('adopts a list changed without a storage event, notifies once and never writes', () => {
+    const { backend, store, storage, visibility } = setup(payload([recent(ID, 'tea')]));
+    const write = vi.spyOn(storage, 'write');
+    const remove = vi.spyOn(storage, 'remove');
+    const listener = vi.fn();
+    store.subscribe(listener);
+    backend.data.set('chronograph.recents', payload([recent(ID2, 'coffee')]));
+    expect(store.getSnapshot()[0]?.label).toBe('tea');
+    visibility.wake();
+    expect(store.getSnapshot().map((c) => c.label)).toEqual(['coffee']);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(write).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('adopts new pins only and keeps the recents list reference', () => {
+    const { backend, store, visibility } = setup(payload([recent(ID, 'tea')]));
+    backend.data.set('chronograph.pins', payload([pin(ID2, 'rice')]));
+    visibility.wake();
+    expect(store.getSnapshot().map((c) => c.label)).toEqual(['rice', 'tea']);
+  });
+
+  it('keeps the snapshot and notifies nobody when nothing changed', () => {
+    const { store, visibility } = setup(payload([recent(ID, 'tea')]), payload([pin(ID2, 'rice')]));
+    const before = store.getSnapshot();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    visibility.wake();
+    expect(store.getSnapshot()).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['label', { ...recent(ID, 'coffee') }],
+    ['time', { ...recent(ID, 'tea', 9) }],
+    ['id', { ...recent(ID2, 'tea') }],
+    ['duration', { ...recent(ID, 'tea'), durationSeconds: 300 }],
+  ])('adopts a recents item that differs in %s', (_name, changed) => {
+    const { backend, store, visibility } = setup(payload([recent(ID, 'tea')]));
+    const before = store.getSnapshot();
+    backend.data.set('chronograph.recents', payload([changed]));
+    visibility.wake();
+    expect(store.getSnapshot()).not.toBe(before);
+  });
+
+  it('shows the pins only after the recents key was removed', () => {
+    const { backend, store, visibility } = setup(
+      payload([recent(ID, 'tea')]),
+      payload([pin(ID2, 'rice')]),
+    );
+    backend.data.delete('chronograph.recents');
+    visibility.wake();
+    expect(store.getSnapshot().map((c) => c.label)).toEqual(['rice']);
+  });
+
+  it('adopts [] for invalid or newer-version values and writes nothing', () => {
+    const { backend, store, storage, visibility } = setup(payload([recent(ID, 'tea')]));
+    const write = vi.spyOn(storage, 'write');
+    backend.data.set('chronograph.recents', '{nope');
+    visibility.wake();
+    expect(store.getSnapshot()).toEqual([]);
+    backend.data.set('chronograph.recents', JSON.stringify({ version: 2, items: [] }));
+    visibility.wake();
+    expect(store.getSnapshot()).toEqual([]);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('works without a visibility source', () => {
+    const { storage, clock } = setup();
+    const store = createRecentsStore({ storage, clock, newId: createFakeIds() });
+    expect(store.getSnapshot()).toEqual([]);
   });
 });
