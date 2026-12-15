@@ -1,4 +1,5 @@
 import {
+  clearRecents,
   deleteTimer,
   pinTimer,
   renameTimer,
@@ -26,6 +27,10 @@ export interface RecentsStore {
   unpin(id: string): boolean;
   /** True when it changed something. Writes recents first, then pins, each only if it changed. */
   rename(id: string, label: string | null): boolean;
+  /** True when there is any unpinned recent to clear, shown or hidden. */
+  canClear(): boolean;
+  /** Removes `chronograph.recents` (pins stay). True when it changed something; never writes. */
+  clear(): boolean;
 }
 
 /** `current` when both lists hold the same items in the same order, else `fresh`. */
@@ -140,6 +145,14 @@ export function createRecentsStore(deps: {
       const next = renameTimer(lists, id, label);
       if (next === lists) return false;
       commit(next, false);
+      return true;
+    },
+    canClear: () => lists.recents.length > 0,
+    clear() {
+      const next = clearRecents(lists);
+      if (next === lists) return false;
+      storage.remove(recentsKey);
+      adopt(next);
       return true;
     },
   };

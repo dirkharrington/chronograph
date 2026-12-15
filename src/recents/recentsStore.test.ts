@@ -447,3 +447,89 @@ describe('createRecentsStore wake re-read (B12b)', () => {
     expect(store.getSnapshot()).toEqual([]);
   });
 });
+
+describe('createRecentsStore clear (B12c)', () => {
+  const ID2 = '7a1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
+  const rec = (id: string, label: string, n = 5) => ({
+    id,
+    label,
+    durationSeconds: 240 + n,
+    lastUsedAtMs: n,
+  });
+  const pinned = (id: string, label: string, n = 1) => ({ id, label, durationSeconds: 60 + n });
+  const pinsRaw = payload([pinned(ID2, 'rice')]);
+
+  it('removes the recents key, keeps the pins byte-identical and never writes', () => {
+    const { backend, store, storage } = setup(
+      payload([rec(ID, 'tea'), rec(ID.replace('6', '5'), 'x', 4)]),
+      pinsRaw,
+    );
+    const write = vi.spyOn(storage, 'write');
+    const remove = vi.spyOn(storage, 'remove');
+    const listener = vi.fn();
+    store.subscribe(listener);
+    expect(store.canClear()).toBe(true);
+    expect(store.clear()).toBe(true);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith(recentsKey);
+    expect(write).not.toHaveBeenCalled();
+    expect(backend.data.has('chronograph.recents')).toBe(false);
+    expect(backend.data.get('chronograph.pins')).toBe(pinsRaw);
+    expect(store.getSnapshot().map((c) => c.label)).toEqual(['rice']);
+    expect(store.canClear()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second clear returns false and calls nothing', () => {
+    const { store, storage } = setup(payload([rec(ID, 'tea')]));
+    const remove = vi.spyOn(storage, 'remove');
+    expect(store.clear()).toBe(true);
+    remove.mockClear();
+    expect(store.clear()).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('can clear recents hidden behind 10 pins, and a fresh store reads []', () => {
+    const pins = Array.from({ length: 10 }, (_, i) =>
+      pinned(`00000000-0000-4000-8000-00000000000${i}`, `p${i}`, i),
+    );
+    const { backend, store, storage, clock } = setup(
+      payload([rec(ID, 'tea'), rec(ID2, 'x', 4)]),
+      payload(pins),
+    );
+    expect(store.getSnapshot()).toHaveLength(10);
+    expect(store.canClear()).toBe(true);
+    expect(store.clear()).toBe(true);
+    const fresh = createRecentsStore({ storage, clock, newId: createFakeIds() });
+    expect(fresh.canClear()).toBe(false);
+    expect(fresh.getSnapshot()).toHaveLength(10);
+    expect(backend.data.has('chronograph.recents')).toBe(false);
+  });
+
+  it('leaves chronograph.active untouched', () => {
+    const { backend, store } = setup(payload([rec(ID, 'tea')]));
+    backend.data.set('chronograph.active', 'raw-active');
+    store.clear();
+    expect(backend.data.get('chronograph.active')).toBe('raw-active');
+  });
+
+  it('another store on the same backend adopts the removal and writes nothing', () => {
+    const { backend, events, storage, clock, store } = setup(payload([rec(ID, 'tea')]), pinsRaw);
+    const other = createRecentsStore({ storage, clock, newId: createFakeIds() });
+    const write = vi.spyOn(storage, 'write');
+    store.clear();
+    events.emit('chronograph.recents', null);
+    expect(other.getSnapshot().map((c) => c.label)).toEqual(['rice']);
+    expect(other.canClear()).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(backend.data.has('chronograph.recents')).toBe(false);
+  });
+
+  it('offers nothing when a newer version owns the key', () => {
+    const raw = JSON.stringify({ version: 2, items: [] });
+    const { backend, store } = setup(raw);
+    expect(store.canClear()).toBe(false);
+    expect(store.clear()).toBe(false);
+    expect(backend.data.get('chronograph.recents')).toBe(raw);
+  });
+});

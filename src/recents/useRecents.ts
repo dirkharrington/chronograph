@@ -22,6 +22,10 @@ export function useRecents(): {
   togglePin(id: string): void;
   /** Renames the card; announces "Renamed to tea, 4 min" or "Merged with coffee, 4 min"; nothing when unchanged. */
   rename(id: string, label: string | null): RenameResult;
+  /** True while any unpinned recent is stored, shown or hidden. */
+  readonly canClear: boolean;
+  /** Clears the unpinned recents; announces "Recent timers cleared" and returns true only when something went. */
+  clear(): boolean;
 } {
   const { recents, announce } = useServices();
   const items = useSyncExternalStore(recents.subscribe, recents.getSnapshot);
@@ -61,5 +65,11 @@ export function useRecents(): {
     },
     [items, recents, announce],
   );
-  return { items, remove: (id) => recents.remove(id), restart, togglePin, rename };
+  const canClear = useSyncExternalStore(recents.subscribe, recents.canClear);
+  const clear = useCallback((): boolean => {
+    if (!recents.clear()) return false;
+    announce('Recent timers cleared');
+    return true;
+  }, [recents, announce]);
+  return { items, canClear, clear, remove: (id) => recents.remove(id), restart, togglePin, rename };
 }

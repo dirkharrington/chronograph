@@ -358,4 +358,40 @@ describe('AppServicesProvider', () => {
     );
     expect(new Set(seen).size).toBe(1);
   });
+
+  it('clear announces once, returns false with nothing to clear, and canClear follows other stores', () => {
+    const h = createHarness();
+    h.services.recents.add({ label: 'tea', durationSeconds: 240 });
+    const { result } = renderHook(() => ({ recents: useRecents(), services: useServices() }), {
+      wrapper: h.Wrapper,
+    });
+    const text = () => screen.getByTestId('live-announcer').textContent;
+    expect(result.current.recents.canClear).toBe(true);
+    expect(text()).toBe('');
+    let cleared = false;
+    act(() => {
+      cleared = result.current.recents.clear();
+    });
+    expect(cleared).toBe(true);
+    expect(result.current.recents.canClear).toBe(false);
+    expect(text()).toBe('Recent timers cleared');
+    act(() => result.current.services.announce('other'));
+    act(() => {
+      cleared = result.current.recents.clear();
+    });
+    expect(cleared).toBe(false);
+    expect(text()).toBe('other');
+  });
+
+  it('canClear re-renders after another store on the same backend clears', () => {
+    const h = createHarness();
+    h.services.recents.add({ label: 'tea', durationSeconds: 240 });
+    const { result } = renderHook(() => useRecents(), { wrapper: h.Wrapper });
+    expect(result.current.canClear).toBe(true);
+    act(() => {
+      h.backend.removeItem('chronograph.recents');
+      h.events.emit('chronograph.recents', null);
+    });
+    expect(result.current.canClear).toBe(false);
+  });
 });
