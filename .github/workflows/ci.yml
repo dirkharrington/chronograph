@@ -1,5 +1,10 @@
 # D1 (docs/architecture/chronograph.md section 11): lint, typecheck, 100% coverage gate, build and
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
+#
+# Jobs, on separate runners and started together: verify (audits, lint, typecheck, unit tests, build and the
+# gates below) and e2e (one leg per Playwright project). The required check "Lint, typecheck, unit tests, build,
+# e2e" is the last job: it needs both, always runs, and fails unless every needed job (and every matrix leg)
+# succeeded, so a failed, skipped or cancelled job fails it.
 # D7: tests for the deploy's base guard (check-base.sh), the live-site check (check-pages.sh) and the permission
 # shape of pages.yml.
 # D3: npm audit (production High/Critical blocking, full tree report only) and npm audit signatures.
@@ -29,7 +34,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Lint, typecheck, unit tests, build, e2e
+    name: Audits, lint, typecheck, unit tests, build and gates
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -66,24 +71,6 @@ jobs:
 
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
-
-      # The browser install is network- and apt-bound and needs nothing built, so it runs in the background
-      # while lint, unit tests and build run. It starts only after the audits and the signature check, so no
-      # dependency code (nor its sudo apt install) runs before them (ASVS 10.3.2). "Wait for Playwright Chromium
-      # install" below joins it before e2e and fails the job on a non-zero exit. --only-shell installs just
-      # chromium-headless-shell: no e2e project sets a channel or runs headed, so Playwright 1.65 launches that
-      # shell, never full Chromium. The exit code is written to a temp file and renamed, so the wait step never
-      # reads a partial write.
-      - name: Install Playwright Chromium headless shell (background; awaited before e2e)
-        shell: bash
-        run: |
-          set -euo pipefail
-          nohup bash -c 'npx --no-install playwright install --with-deps --only-shell chromium \
-            >"$RUNNER_TEMP/playwright-install.log" 2>&1; echo "$?" >"$RUNNER_TEMP/playwright-install.exit.tmp"; \
-            mv "$RUNNER_TEMP/playwright-install.exit.tmp" "$RUNNER_TEMP/playwright-install.exit"' \
-            >/dev/null 2>&1 &
-          echo "$!" >"$RUNNER_TEMP/playwright-install.pid"
-          echo "Playwright install started in the background (pid $!)."
 
       - name: Lint
         run: npm run lint
@@ -137,8 +124,70 @@ jobs:
             exit 1
           fi
 
-      # Joins the background install started after npm ci. Fails if it exited non-zero, died without writing
-      # an exit code, or is still running after 10 minutes. Its log is printed with workflow commands stopped.
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # One leg per Chromium project, on its own runner, started with verify. Each leg checks registry signatures
+  # before any dependency code runs, builds the site itself and serves that dist/ to Playwright.
+  e2e:
+    name: E2E (${{ matrix.project }}, Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Both legs run to the end, so each failure shows up in its own report.
+      fail-fast: false
+      matrix:
+        project: [desktop, phone]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No dependency cache (cache poisoning), as in verify.
+          package-manager-cache: false
+
+      - name: Install dependencies (lockfile only, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # T4, ASVS 10.3.2: before Playwright, the build or anything else from node_modules runs in this job.
+      - name: Registry signatures and attestations of installed packages
+        run: npm audit signatures
+
+      # The browser install is network- and apt-bound and needs nothing built, so it runs in the background
+      # while the site builds. It starts only after the signature check, so no dependency code (nor its sudo apt
+      # install) runs before it (ASVS 10.3.2). "Wait for Playwright Chromium install" below joins it before the
+      # tests and fails the job on a non-zero exit. --only-shell installs just
+      # chromium-headless-shell: no e2e project sets a channel or runs headed, so Playwright 1.65 launches that
+      # shell, never full Chromium. The exit code is written to a temp file and renamed, so the wait step never
+      # reads a partial write.
+      - name: Install Playwright Chromium headless shell (background; awaited before e2e)
+        shell: bash
+        run: |
+          set -euo pipefail
+          nohup bash -c 'npx --no-install playwright install --with-deps --only-shell chromium \
+            >"$RUNNER_TEMP/playwright-install.log" 2>&1; echo "$?" >"$RUNNER_TEMP/playwright-install.exit.tmp"; \
+            mv "$RUNNER_TEMP/playwright-install.exit.tmp" "$RUNNER_TEMP/playwright-install.exit"' \
+            >/dev/null 2>&1 &
+          echo "$!" >"$RUNNER_TEMP/playwright-install.pid"
+          echo "Playwright install started in the background (pid $!)."
+
+      - name: Build
+        run: npm run build
+
+      # Joins the background install started after the signature check. Fails if it exited non-zero, died
+      # without writing an exit code, or is still running after 10 minutes. Its log is printed with workflow
+      # commands stopped.
       - name: Wait for Playwright Chromium install
         shell: bash
         timeout-minutes: 11
@@ -174,29 +223,43 @@ jobs:
           fi
           echo "Playwright Chromium install succeeded."
 
-      # CHRONOGRAPH_E2E_PREBUILT: playwright.config.ts's webServer serves the dist/ from the Build step (already
-      # checked by the build-output gate) instead of building again. Set on this step only.
-      - name: E2E (desktop and phone, Chromium)
+      # CHRONOGRAPH_E2E_PREBUILT: playwright.config.ts's webServer serves the dist/ built above instead of building
+      # again (and fails if dist/index.html is missing). The matrix project reaches the shell through env only.
+      - name: E2E (one Chromium project)
         env:
           CHRONOGRAPH_E2E_PREBUILT: '1'
-        run: npx --no-install playwright test --project=desktop --project=phone
-
-      - name: Upload coverage report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage
-          path: coverage/
-          if-no-files-found: ignore
-          retention-days: 14
+          PW_PROJECT: ${{ matrix.project }}
+        run: npx --no-install playwright test --project="$PW_PROJECT"
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.project }}
           path: |
             playwright-report/
             test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The required check (branch protection matches this name). No checkout and no dependency code: it reads only
+  # the results of the jobs it needs. always() makes it run when one of them failed, was skipped or was cancelled,
+  # and then it fails. needs.e2e.result is success only when every matrix leg succeeded.
+  required:
+    name: Lint, typecheck, unit tests, build, e2e
+    needs: [verify, e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          if ! jq -e 'length == 2 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            echo "::error::A required job (verify or an e2e leg) did not succeed; see its log."
+            exit 1
+          fi
