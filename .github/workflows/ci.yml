@@ -2,8 +2,9 @@
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
 #
 # Jobs, on separate runners and started together: static (audits, lint, typecheck, build and the gates below),
-# unit (unit tests with the coverage gate) and e2e (Playwright shards: desktop in 6, phone in 3). The required check
-# "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all three, always runs, and fails unless every
+# unit-app (app unit tests under src/ with the 100% coverage gate), unit-tools (tooling tests under tests/) and e2e
+# (Playwright shards: desktop in 6, phone in 3). The required check
+# "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all four, always runs, and fails unless every
 # needed job (and every matrix leg) succeeded, so a failed, skipped or cancelled job fails it. Every job that runs
 # dependency code installs with --ignore-scripts and checks registry signatures first (T4, ASVS 10.3.2).
 # D7: tests for the deploy's base guard (check-base.sh), the live-site check (check-pages.sh) and the permission
@@ -123,9 +124,11 @@ jobs:
             exit 1
           fi
 
-  # The unit tests on their own runner, started with static: the longest single step.
-  unit:
-    name: Unit tests with 100% coverage gate
+  # The unit tests run in two jobs on their own runners, started with static. Together they run what npm run test:ci
+  # runs with CI set (vitest run --coverage src/, then vitest run tests/), in parallel instead of in sequence.
+  # unit-app: the app tests under src/ with coverage; the 100% thresholds come from vitest.config.ts.
+  unit-app:
+    name: Unit tests (app, 100% coverage gate)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -148,8 +151,8 @@ jobs:
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
 
-      - name: Unit tests with 100% coverage gate
-        run: npm run test:ci
+      - name: Unit tests (app, src/) with 100% coverage gate
+        run: npx --no-install vitest run --coverage src/
 
       - name: Upload coverage report
         if: ${{ !cancelled() }}
@@ -160,14 +163,62 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # unit-tools: the tooling tests under tests/ (assets, config, contract, lint, theme), no coverage, as in test:ci.
+  unit-tools:
+    name: Unit tests (tooling)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No dependency cache (cache poisoning), as in static.
+          package-manager-cache: false
+
+      - name: Install dependencies (lockfile only, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # T4, ASVS 10.3.2: before Vitest or anything else from node_modules runs in this job. The audits run in static.
+      - name: Registry signatures and attestations of installed packages
+        run: npm audit signatures
+
+      - name: Unit tests (tooling, tests/)
+        run: npx --no-install vitest run tests/
+
   # One leg per Playwright shard of a Chromium project (desktop in 6, phone in 3), each on its own runner, started
-  # with static and unit. Each leg checks registry signatures before any dependency code runs, builds the site
+  # with static and the unit jobs. Each leg checks registry signatures before any dependency code runs, builds the site
   # itself and serves that dist/ to Playwright. fullyParallel splits a project's tests, not files, across its shards;
   # together the shards run every test of the project once, and each shard's CSP guard reporter checks its own tests.
+  #
+  # The legs run in Microsoft's Playwright image, which ships Node, the browsers under /ms-playwright
+  # (PLAYWRIGHT_BROWSERS_PATH is set in the image) and their system libraries, so no leg installs a browser or runs apt.
+  # Pinned by digest. Tag v1.65.2-noble (the bare v1.65.2 tag points at the same index); multi-arch OCI index
+  # sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 (linux/amd64 manifest
+  # sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c), resolved 2026-12-15 with
+  # `docker manifest inspect mcr.microsoft.com/playwright:v1.65.2-noble` and a HEAD of
+  # https://mcr.microsoft.com/v2/playwright/manifests/v1.65.2-noble (Docker-Content-Digest; sha256 of the index body
+  # matches). The image config records PLAYWRIGHT_VERSION=1.65.2 and NODE_VERSION=26. The version must equal the
+  # lockfile's @playwright/test and playwright: "Playwright version and browsers match the image" fails otherwise, so
+  # a Playwright bump must re-resolve the tag and digest here and update PW_IMAGE_VERSION with them.
+  # The job runs as root, which the image expects; Chromium then gets --no-sandbox from Playwright (chromiumSandbox is
+  # off by default). No container options: Playwright passes --disable-dev-shm-usage to Chromium, so Docker's small
+  # /dev/shm doesn't matter and --ipc=host (sharing the VM's IPC namespace) isn't needed. No step after checkout uses
+  # git, so safe.directory (which actions/checkout sets for the workspace) never comes into play.
   e2e:
     name: E2E (${{ matrix.project }} ${{ matrix.shard }}, Chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+    env:
+      # The Playwright version baked into the image above; keep it equal to the image tag.
+      PW_IMAGE_VERSION: '1.65.2'
     strategy:
       # Every leg runs to the end, so each failure shows up in its own report.
       fail-fast: false
@@ -188,12 +239,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node from .nvmrc
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          # No dependency cache (cache poisoning), as in static.
-          package-manager-cache: false
+      # Instead of setup-node: the image's Node must match .nvmrc (the same major when .nvmrc names only a major, as
+      # now; the exact version when it names one). Fails closed if node is missing or .nvmrc is empty.
+      - name: Image Node matches .nvmrc
+        shell: bash
+        run: |
+          set -euo pipefail
+          want="$(tr -d '[:space:]' < .nvmrc)"
+          want="${want#v}"
+          have="$(node --version)"
+          have="${have#v}"
+          echo "Node in image: ${have}; .nvmrc: ${want}"
+          if [ -z "$want" ] || { [ "$have" != "$want" ] && [ "${have#"${want}".}" = "$have" ]; }; then
+            echo "::error::Node ${have} in the Playwright image does not match .nvmrc (${want}). Re-pin the image or update .nvmrc."
+            exit 1
+          fi
 
       - name: Install dependencies (lockfile only, no install scripts)
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -202,64 +262,36 @@ jobs:
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
 
-      # The browser install is network- and apt-bound and needs nothing built, so it runs in the background
-      # while the site builds. It starts only after the signature check, so no dependency code (nor its sudo apt
-      # install) runs before it (ASVS 10.3.2). "Wait for Playwright Chromium install" below joins it before the
-      # tests and fails the job on a non-zero exit. --only-shell installs just
-      # chromium-headless-shell: no e2e project sets a channel or runs headed, so Playwright 1.65 launches that
-      # shell, never full Chromium. The exit code is written to a temp file and renamed, so the wait step never
-      # reads a partial write.
-      - name: Install Playwright Chromium headless shell (background; awaited before e2e)
+      # Fail closed when the lockfile's Playwright and the image differ: the installed playwright must report the
+      # image's version, and the chromium-headless-shell revision it expects (playwright-core's browsers.json) must be
+      # fully installed under PLAYWRIGHT_BROWSERS_PATH (/ms-playwright). --only-shell was the old install: no e2e
+      # project sets a channel or runs headed, so Playwright launches that shell, never full Chromium.
+      - name: Playwright version and browsers match the image
         shell: bash
         run: |
           set -euo pipefail
-          nohup bash -c 'npx --no-install playwright install --with-deps --only-shell chromium \
-            >"$RUNNER_TEMP/playwright-install.log" 2>&1; echo "$?" >"$RUNNER_TEMP/playwright-install.exit.tmp"; \
-            mv "$RUNNER_TEMP/playwright-install.exit.tmp" "$RUNNER_TEMP/playwright-install.exit"' \
-            >/dev/null 2>&1 &
-          echo "$!" >"$RUNNER_TEMP/playwright-install.pid"
-          echo "Playwright install started in the background (pid $!)."
+          browsers="${PLAYWRIGHT_BROWSERS_PATH:-}"
+          if [ "$browsers" != "/ms-playwright" ]; then
+            echo "::error::PLAYWRIGHT_BROWSERS_PATH is '${browsers}', expected /ms-playwright from the Playwright image."
+            exit 1
+          fi
+          installed="$(npx --no-install playwright --version)"
+          echo "Installed: ${installed}; image: ${PW_IMAGE_VERSION}"
+          if [ "$installed" != "Version ${PW_IMAGE_VERSION}" ]; then
+            echo "::error::Playwright from the lockfile (${installed}) differs from the image (${PW_IMAGE_VERSION}). Re-pin the container image (tag and digest) and PW_IMAGE_VERSION to the lockfile's version."
+            exit 1
+          fi
+          rev="$(node -e 'const b = require("./node_modules/playwright-core/browsers.json").browsers.find((x) => x.name === "chromium-headless-shell"); if (!b || !/^[0-9]+$/.test(b.revision)) process.exit(1); process.stdout.write(b.revision);')"
+          dir="${browsers}/chromium_headless_shell-${rev}"
+          echo "Expected chromium-headless-shell revision ${rev} in ${dir}"
+          if [ ! -f "${dir}/INSTALLATION_COMPLETE" ] || [ ! -x "${dir}/chrome-headless-shell-linux64/chrome-headless-shell" ]; then
+            echo "::error::${dir} is missing or incomplete in the Playwright image; the image does not match the lockfile's Playwright."
+            ls -la "$browsers" || true
+            exit 1
+          fi
 
       - name: Build
         run: npm run build
-
-      # Joins the background install started after the signature check. Fails if it exited non-zero, died
-      # without writing an exit code, or is still running after 10 minutes. Its log is printed with workflow
-      # commands stopped.
-      - name: Wait for Playwright Chromium install
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/playwright-install.log"
-          exit_file="$RUNNER_TEMP/playwright-install.exit"
-          pid="$(cat "$RUNNER_TEMP/playwright-install.pid")"
-          waited=0
-          while [ ! -f "$exit_file" ] && kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 600 ]; do
-            sleep 1
-            waited=$((waited + 1))
-          done
-          echo "Waited ${waited} s for the background install."
-          token="$(openssl rand -hex 16)"
-          echo "::group::Playwright install log"
-          echo "::stop-commands::${token}"
-          cat "$log" 2>/dev/null || echo "(no log at $log)"
-          printf '\n::%s::\n' "$token"
-          echo "::endgroup::"
-          if [ ! -f "$exit_file" ]; then
-            if kill -0 "$pid" 2>/dev/null; then
-              echo "::error::Playwright Chromium install (background, pid $pid) still running after 600 s; see the log above."
-            else
-              echo "::error::Playwright Chromium install (background, pid $pid) exited without recording an exit code; see the log above."
-            fi
-            exit 1
-          fi
-          code="$(cat "$exit_file")"
-          if [ "$code" != "0" ]; then
-            echo "::error::Playwright Chromium install failed with exit code ${code}; see the log above."
-            exit 1
-          fi
-          echo "Playwright Chromium install succeeded."
 
       # CHRONOGRAPH_E2E_PREBUILT: playwright.config.ts's webServer serves the dist/ built above instead of building
       # again (and fails if dist/index.html is missing). The matrix project and shard reach the shell through env only.
@@ -284,10 +316,10 @@ jobs:
   # The required check (branch protection matches this name). No checkout and no dependency code: it reads only
   # the results of the jobs it needs. always() makes it run when one of them failed, was skipped or was cancelled,
   # and then it fails. needs.e2e.result is success only when every matrix leg succeeded; the matrix is one need, so
-  # three needs in all.
+  # four needs in all.
   required:
     name: Lint, typecheck, unit tests, build, e2e
-    needs: [static, unit, e2e]
+    needs: [static, unit-app, unit-tools, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -299,7 +331,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          if ! jq -e 'length == 3 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
-            echo "::error::A required job (static, unit or an e2e leg) did not succeed; see its log."
+          if ! jq -e 'length == 4 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            echo "::error::A required job (static, unit-app, unit-tools or an e2e leg) did not succeed; see its log."
             exit 1
           fi

@@ -55,6 +55,9 @@ export default defineConfig({
             hasTouch: true,
             isMobile: true,
           },
+          // Desktop-only files are never listed for phone, so --shard counts only tests that run. Their runtime
+          // skips stay as the guard (they also keep desktop-firefox out).
+          testIgnore: ['**/photo-contrast.spec.ts'],
         },
       ],
 });

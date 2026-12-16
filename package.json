@@ -13,7 +13,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest",
-    "test:ci": "d=$(mktemp -d) && { vitest run --coverage src/ >\"$d/src.log\" 2>&1 & p=$!; vitest run tests/ >\"$d/tests.log\" 2>&1; b=$?; wait $p; a=$?; cat \"$d/src.log\" \"$d/tests.log\"; rm -rf \"$d\"; [ $a -eq 0 ] && [ $b -eq 0 ]; }",
+    "test:ci": "if [ -n \"$CI\" ]; then vitest run --coverage src/ && vitest run tests/; else d=$(mktemp -d) && { vitest run --coverage src/ >\"$d/src.log\" 2>&1 & p=$!; vitest run tests/ >\"$d/tests.log\" 2>&1; b=$?; wait $p; a=$?; cat \"$d/src.log\" \"$d/tests.log\"; rm -rf \"$d\"; [ $a -eq 0 ] && [ $b -eq 0 ]; }; fi",
     "e2e": "playwright test",
     "format": "prettier --write ."
   },
