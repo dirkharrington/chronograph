@@ -17,6 +17,8 @@
 # action and npm updates weekly, keeping the SHA pins and rewriting the tag comment. Its PRs run this
 # workflow through pull_request with a read-only token and no Actions secrets. A pin bumped by hand
 # must still be re-resolved from its tag.
+# The e2e job's container image is such a hand-bumped pin: Dependabot can't bump it, and it must track
+# @playwright/test (see the comment above that job).
 name: ci
 
 # On main this runs only as part of pages.yml (D7), which deploys after it passes; pull requests run it

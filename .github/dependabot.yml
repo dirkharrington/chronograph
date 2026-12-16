@@ -22,6 +22,11 @@
 #   (and whether the lint canary still passes).
 # - Actions stay pinned by full commit SHA: Dependabot rewrites the SHA and the trailing `# vX.Y.Z` comment. It does
 #   not see the trivy image digest or the pipx versions in team-gates.yml; bump those by hand (see that header).
+#   Nor can it bump a job's `container.image`: ci.yml's e2e job runs in
+#   mcr.microsoft.com/playwright:vX.Y.Z-noble@sha256:..., whose version must equal the lockfile's @playwright/test
+#   and playwright. When Dependabot bumps @playwright/test, re-pin that image's tag and digest (and PW_IMAGE_VERSION)
+#   to the same version by hand, resolving the digest as the comment above the e2e job describes (docker manifest
+#   inspect); until they match, the e2e job's "Playwright version and browsers match the image" step fails closed.
 # - Labels: the defaults (`dependencies` plus the ecosystem label), which Dependabot creates if missing. A custom
 #   label that doesn't exist in the repository is dropped silently, so none is set here.
 version: 2
