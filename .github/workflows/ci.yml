@@ -221,7 +221,7 @@ jobs:
       # sha256 over the sorted per-file sha256sum lines of chrome-headless-shell-linux64 for PW_VERSION's revision (see
       # "Headless shell integrity"). Bootstrap: the first run fails on this value and prints the real hash on every
       # leg; pin it only if every leg printed the same value.
-      PW_SHELL_TREE_SHA256: 'unpinned-bootstrap'
+      PW_SHELL_TREE_SHA256: '66b32db18fb207a7c11d6dda4b5897ad5533cc0632d5a51006b7b0e01ec5ee00'
     strategy:
       # Every leg runs to the end, so each failure shows up in its own report.
       fail-fast: false
