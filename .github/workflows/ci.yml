@@ -224,17 +224,27 @@ jobs:
     strategy:
       # Every leg runs to the end, so each failure shows up in its own report.
       fail-fast: false
+      # weights: PWTEST_SHARD_WEIGHTS for the test step, one string per project, equal on all of its legs. Playwright
+      # splits a project's tests by count in file order, and a11y.spec.ts (first, ~2x slower per test) and the slow
+      # tests in desktop shard 4 made one leg take about twice as long as the rest. Playwright 1.65.2's runner reads
+      # the variable (cli/testActions.js resolveShardWeightsOption, runner filterForShard): shard sizes are
+      # proportional to the weights over non-skipped tests, and a weight count other than the shard total throws, so a
+      # mismatch fails the leg. It is undocumented: if a later Playwright ignores it, shards fall back to equal counts
+      # and every test still runs; only balance is lost. Derived from local per-test durations (CI=1, Chromium, 4
+      # workers) cut into contiguous ranges that minimise the slowest shard; re-derive when specs are added or the slow
+      # tests change. Checked: for each project the union of `--shard=i/k --list` with these weights over all shards
+      # equals the unsharded `--list`, with no duplicates (desktop 165 of 165, phone 142 of 142).
       matrix:
         include:
-          - { project: desktop, shard: '1/6', artifact: playwright-report-desktop-1of6 }
-          - { project: desktop, shard: '2/6', artifact: playwright-report-desktop-2of6 }
-          - { project: desktop, shard: '3/6', artifact: playwright-report-desktop-3of6 }
-          - { project: desktop, shard: '4/6', artifact: playwright-report-desktop-4of6 }
-          - { project: desktop, shard: '5/6', artifact: playwright-report-desktop-5of6 }
-          - { project: desktop, shard: '6/6', artifact: playwright-report-desktop-6of6 }
-          - { project: phone, shard: '1/3', artifact: playwright-report-phone-1of3 }
-          - { project: phone, shard: '2/3', artifact: playwright-report-phone-2of3 }
-          - { project: phone, shard: '3/3', artifact: playwright-report-phone-3of3 }
+          - { project: desktop, shard: '1/6', artifact: playwright-report-desktop-1of6, weights: '19:29:37:12:23:45' }
+          - { project: desktop, shard: '2/6', artifact: playwright-report-desktop-2of6, weights: '19:29:37:12:23:45' }
+          - { project: desktop, shard: '3/6', artifact: playwright-report-desktop-3of6, weights: '19:29:37:12:23:45' }
+          - { project: desktop, shard: '4/6', artifact: playwright-report-desktop-4of6, weights: '19:29:37:12:23:45' }
+          - { project: desktop, shard: '5/6', artifact: playwright-report-desktop-5of6, weights: '19:29:37:12:23:45' }
+          - { project: desktop, shard: '6/6', artifact: playwright-report-desktop-6of6, weights: '19:29:37:12:23:45' }
+          - { project: phone, shard: '1/3', artifact: playwright-report-phone-1of3, weights: '25:59:58' }
+          - { project: phone, shard: '2/3', artifact: playwright-report-phone-2of3, weights: '25:59:58' }
+          - { project: phone, shard: '3/3', artifact: playwright-report-phone-3of3, weights: '25:59:58' }
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -296,12 +306,14 @@ jobs:
         run: npm run build
 
       # CHRONOGRAPH_E2E_PREBUILT: playwright.config.ts's webServer serves the dist/ built above instead of building
-      # again (and fails if dist/index.html is missing). The matrix project and shard reach the shell through env only.
+      # again (and fails if dist/index.html is missing). The matrix project, shard and weights reach the shell through
+      # env only.
       - name: E2E (one shard of one Chromium project)
         env:
           CHRONOGRAPH_E2E_PREBUILT: '1'
           PW_PROJECT: ${{ matrix.project }}
           PW_SHARD: ${{ matrix.shard }}
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.weights }}
         run: npx --no-install playwright test --project="$PW_PROJECT" --shard="$PW_SHARD"
 
       - name: Upload Playwright report
