@@ -21,6 +21,19 @@ const lum = (r: number, g: number, b: number): number =>
 
 /** Contrast of white text against the brightest 5% of the pixels (by luminance) in the screenshot region. */
 async function worstRatio(page: Page, selector: string): Promise<number> {
+  // The fixed photo layers only cover the viewport: a screenshot region reaching past it picks up the light
+  // page background and silently inflates the luminance. Fail loudly instead of letting Playwright scroll.
+  await page.locator(selector).scrollIntoViewIfNeeded();
+  const box = await page.locator(selector).boundingBox();
+  const viewport = page.viewportSize();
+  expect(box && viewport, `${selector} has a box and the page a viewport`).toBeTruthy();
+  expect(
+    box!.y >= 0 &&
+      box!.x >= 0 &&
+      box!.y + box!.height <= viewport!.height &&
+      box!.x + box!.width <= viewport!.width,
+    `${selector} must sit fully inside the viewport (box ${JSON.stringify(box)}, viewport ${JSON.stringify(viewport)})`,
+  ).toBe(true);
   // Text is hidden so only photo + scrim remain; the region is the element's box (Playwright clips to it).
   // CSSOM writes (not a style attribute or injected sheet) so the app's CSP stays satisfied.
   await page.evaluate(
