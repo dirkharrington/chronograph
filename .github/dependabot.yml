@@ -22,10 +22,12 @@
 #   (and whether the lint canary still passes).
 # - Actions stay pinned by full commit SHA: Dependabot rewrites the SHA and the trailing `# vX.Y.Z` comment. It does
 #   not see the trivy image digest or the pipx versions in team-gates.yml; bump those by hand (see that header).
-#   Nor can it bump ci.yml's e2e job env: PW_VERSION must equal the lockfile's @playwright/test and playwright, and
-#   PW_SHELL_TREE_SHA256 is the tree hash of the chromium-headless-shell that version downloads. When Dependabot bumps
-#   @playwright/test, the e2e job's "Headless shell integrity" step fails closed and prints the new version and hash;
-#   re-pin both by hand after checking that every leg printed the same hash (see the comment above the e2e job).
+#   Nor can it bump ci.yml's e2e job env, which pins the browser the e2e legs download themselves: PW_VERSION (the
+#   lockfile's @playwright/test and playwright), and that version's chromium-headless-shell as PW_SHELL_URL,
+#   PW_SHELL_ZIP_SHA256, PW_SHELL_REVISION and PW_SHELL_TREE_SHA256. When Dependabot bumps @playwright/test, the e2e
+#   job's "Headless shell integrity and install" step fails closed. Re-pin all five by hand as the comment above the
+#   e2e job describes: URL, revision and version from playwright-core's browsers.json, the zip sha256 from Google's
+#   Chrome-for-Testing listing (or a verified download), the tree hash only once every leg printed the same value.
 # - Labels: the defaults (`dependencies` plus the ecosystem label), which Dependabot creates if missing. A custom
 #   label that doesn't exist in the repository is dropped silently, so none is set here.
 version: 2

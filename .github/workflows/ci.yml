@@ -17,8 +17,9 @@
 # action and npm updates weekly, keeping the SHA pins and rewriting the tag comment. Its PRs run this
 # workflow through pull_request with a read-only token and no Actions secrets. A pin bumped by hand
 # must still be re-resolved from its tag.
-# The e2e job's PW_VERSION and PW_SHELL_TREE_SHA256 are hand-bumped pins too: Dependabot can't bump them, and they
-# must track @playwright/test (see the comment above that job).
+# The e2e job's PW_* env values (Playwright version and the headless shell's URL, zip hash, revision and tree hash) are
+# hand-bumped pins too: Dependabot can't bump them, and they must track @playwright/test (see the comment above that
+# job).
 name: ci
 
 # On main this runs only as part of pages.yml (D7), which deploys after it passes; pull requests run it
@@ -200,16 +201,23 @@ jobs:
   #
   # The legs run on the runner itself, not in a container: pulling Microsoft's Playwright image ("Initialize
   # containers") took 20-30 s per leg and was the largest item on the critical path. The image digest was the browser's
-  # integrity control (T4, ASVS 10.3.2 and 14.2.x); its replacement here has three parts:
-  # - the lockfile pins Playwright, and "Registry signatures" checks the installed packages before any of them runs;
-  # - the installed playwright must report PW_VERSION, so a Playwright bump can't pass unnoticed;
-  # - Playwright downloads chromium-headless-shell (the revision playwright-core's browsers.json names, without
-  #   --with-deps: the ubuntu-latest image already ships the shared libraries Chrome needs), and before any browser
-  #   runs "Headless shell integrity" hashes every file of that download into one tree hash and compares it with
-  #   PW_SHELL_TREE_SHA256, failing closed on a mismatch.
-  # On a Playwright bump the integrity step fails and prints the new hash, revision and version. A person re-pins
-  # PW_VERSION and PW_SHELL_TREE_SHA256 after checking that every leg printed the identical hash.
-  # --only-shell: no e2e project sets a channel or runs headed, so Playwright launches that shell, never full Chromium.
+  # integrity control (T4, ASVS 10.3.2 and 14.2.x). Here Playwright's installer isn't used; the job fetches and
+  # verifies the browser itself:
+  # - right after checkout, curl (no dependency code) downloads the chromium-headless-shell zip from PW_SHELL_URL in
+  #   the background while dependencies install and the site builds;
+  # - "Headless shell integrity and install" checks the zip's sha256 against PW_SHELL_ZIP_SHA256 before anything reads
+  #   it; then that the lockfile's playwright (signature-checked above) is PW_VERSION and that its browsers.json names
+  #   PW_SHELL_REVISION and the browser version in PW_SHELL_URL; only then unpacks it with the system unzip into the
+  #   directory Playwright looks in, fails on anything other than regular files and directories, and as defence in
+  #   depth compares the unpacked tree's hash with PW_SHELL_TREE_SHA256. INSTALLATION_COMPLETE, the (empty) marker
+  #   Playwright's installer writes there, comes last. No ffmpeg: Playwright needs it only for video, which no project
+  #   records. No --with-deps either: the ubuntu-latest image ships the shared libraries Chrome needs.
+  # On a Playwright bump the integrity step fails. Re-pin all five: PW_VERSION from the lockfile; PW_SHELL_REVISION and
+  # the version in PW_SHELL_URL from playwright-core's browsers.json (chromium-headless-shell revision and
+  # browserVersion); PW_SHELL_ZIP_SHA256 from Google's Chrome-for-Testing listing for that version (or a verified
+  # download; the cdn.playwright.dev zip is byte-identical to Google's); PW_SHELL_TREE_SHA256 from the hash the step
+  # prints, after checking that every leg printed the identical value.
+  # Only the shell: no e2e project sets a channel or runs headed, so Playwright launches it, never full Chromium.
   # The runner user isn't root and Chromium gets --no-sandbox from Playwright (chromiumSandbox is off by default).
   e2e:
     name: E2E (${{ matrix.project }} ${{ matrix.shard }}, Chromium)
@@ -218,9 +226,14 @@ jobs:
     env:
       # The lockfile's @playwright/test and playwright version.
       PW_VERSION: '1.65.2'
-      # sha256 over the sorted per-file sha256sum lines of chrome-headless-shell-linux64 for PW_VERSION's revision (see
-      # "Headless shell integrity"). Bootstrap: the first run fails on this value and prints the real hash on every
-      # leg; pin it only if every leg printed the same value.
+      # PW_VERSION's chromium-headless-shell (playwright-core browsers.json: revision 1255, browserVersion
+      # 159.0.8154.6), from the URL Playwright's installer uses. 131851262 bytes; the sha256 matches Google's
+      # Chrome-for-Testing copy of the same zip.
+      PW_SHELL_URL: 'https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip'
+      PW_SHELL_ZIP_SHA256: '77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458'
+      PW_SHELL_REVISION: '1255'
+      # sha256 over the sorted per-file sha256sum lines of the unpacked chrome-headless-shell-linux64 (see "Headless
+      # shell integrity and install"); every leg printed this same value on the bootstrap run.
       PW_SHELL_TREE_SHA256: '66b32db18fb207a7c11d6dda4b5897ad5533cc0632d5a51006b7b0e01ec5ee00'
     strategy:
       # Every leg runs to the end, so each failure shows up in its own report.
@@ -252,6 +265,25 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before setup-node and npm ci, so it overlaps them and the build; curl runs no dependency code. The detached
+      # subshell writes curl's log, and then its exit status (atomically, via mv), under RUNNER_TEMP; "Wait for the
+      # headless shell download" reads them. It outlives this step; the runner ends it with the job.
+      - name: Start the headless shell download (background)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="${RUNNER_TEMP}/shell-zip.log"
+          status="${RUNNER_TEMP}/shell-zip.status"
+          rm -f "$log" "$status" "${status}.tmp" "${RUNNER_TEMP}/shell.zip"
+          (
+            rc=0
+            curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "${RUNNER_TEMP}/shell.zip" "$PW_SHELL_URL" || rc=$?
+            echo "$rc" > "${status}.tmp"
+            mv "${status}.tmp" "$status"
+          ) > "$log" 2>&1 < /dev/null &
+          echo "$!" > "${RUNNER_TEMP}/shell-zip.pid"
+          echo "Started the download of ${PW_SHELL_URL} (pid $!)."
+
       - name: Set up Node from .nvmrc
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -266,25 +298,6 @@ jobs:
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
 
-      # Runs while the site builds. The detached subshell writes its log, and then its exit status (atomically, via
-      # mv), under RUNNER_TEMP; "Wait for the headless shell download" reads them. It outlives this step; the runner
-      # ends it with the job.
-      - name: Start the headless shell download (background)
-        shell: bash
-        run: |
-          set -euo pipefail
-          log="${RUNNER_TEMP}/pw-install.log"
-          status="${RUNNER_TEMP}/pw-install.status"
-          rm -f "$log" "$status" "${status}.tmp"
-          (
-            rc=0
-            npx --no-install playwright install --only-shell chromium || rc=$?
-            echo "$rc" > "${status}.tmp"
-            mv "${status}.tmp" "$status"
-          ) > "$log" 2>&1 < /dev/null &
-          echo "$!" > "${RUNNER_TEMP}/pw-install.pid"
-          echo "Started playwright install --only-shell chromium (pid $!)."
-
       - name: Build
         run: npm run build
 
@@ -293,9 +306,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          log="${RUNNER_TEMP}/pw-install.log"
-          status="${RUNNER_TEMP}/pw-install.status"
-          pid="$(cat "${RUNNER_TEMP}/pw-install.pid")"
+          log="${RUNNER_TEMP}/shell-zip.log"
+          status="${RUNNER_TEMP}/shell-zip.status"
+          pid="$(cat "${RUNNER_TEMP}/shell-zip.pid")"
           deadline=$((SECONDS + 600))
           while [ ! -f "$status" ]; do
             if ! kill -0 "$pid" 2>/dev/null && [ ! -f "$status" ]; then
@@ -313,30 +326,68 @@ jobs:
           rc="$(cat "$status")"
           cat "$log"
           if [ "$rc" != "0" ]; then
-            echo "::error::playwright install --only-shell chromium failed (exit ${rc}); its log is above."
+            echo "::error::curl failed to download ${PW_SHELL_URL} (exit ${rc}); its log is above."
             exit 1
           fi
 
-      # Before any browser runs (fails closed). The installed playwright must be PW_VERSION, and the
-      # chromium-headless-shell download for the revision in playwright-core's browsers.json must hash to
-      # PW_SHELL_TREE_SHA256: sha256sum of every regular file, sorted by path in the C locale, then sha256 of that list.
-      - name: Headless shell integrity (Playwright version and pinned tree hash)
+      # Before any browser runs, and each check before the next (fails closed): the zip's sha256 before it is read;
+      # the lockfile's playwright and its browsers.json against the pins before unpacking; the unpacked tree (regular
+      # files and directories only, one top-level directory, pinned tree hash) before the marker that completes the
+      # install. Tree hash: sha256sum of every regular file, sorted by path in the C locale, then sha256 of that list.
+      - name: Headless shell integrity and install (zip hash, Playwright pins, unpack, tree hash)
         shell: bash
         run: |
           set -euo pipefail
+          zip="${RUNNER_TEMP}/shell.zip"
+          got="$(sha256sum "$zip" | cut -d' ' -f1)"
+          echo "Zip: $(wc -c < "$zip") bytes, sha256 ${got}; pinned: ${PW_SHELL_ZIP_SHA256}"
+          if [ "$got" != "$PW_SHELL_ZIP_SHA256" ]; then
+            echo "::error::${PW_SHELL_URL} has sha256 ${got}, not PW_SHELL_ZIP_SHA256 (${PW_SHELL_ZIP_SHA256})." \
+              "Not unpacked."
+            exit 1
+          fi
+
           installed="$(npx --no-install playwright --version)"
           echo "Installed: ${installed}; pinned: ${PW_VERSION}"
           if [ "$installed" != "Version ${PW_VERSION}" ]; then
             echo "::error::Playwright from the lockfile (${installed}) differs from PW_VERSION (${PW_VERSION})." \
-              "Re-pin PW_VERSION and PW_SHELL_TREE_SHA256 (see the comment above the e2e job)."
+              "Re-pin the PW_* values (see the comment above the e2e job)."
             exit 1
           fi
-          rev="$(node -e 'const b = require("./node_modules/playwright-core/browsers.json").browsers.find((x) => x.name === "chromium-headless-shell"); if (!b || !/^[0-9]+$/.test(b.revision)) process.exit(1); process.stdout.write(b.revision);')"
-          browsers="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
-          dir="${browsers}/chromium_headless_shell-${rev}/chrome-headless-shell-linux64"
-          echo "chromium-headless-shell revision ${rev} in ${dir}"
-          if [ ! -x "${dir}/chrome-headless-shell" ]; then
-            echo "::error::${dir}/chrome-headless-shell is missing; the download did not install revision ${rev}."
+          if ! shell="$(node -e '
+            const b = require("./node_modules/playwright-core/browsers.json").browsers
+              .find((x) => x.name === "chromium-headless-shell");
+            if (!b || !/^[0-9]+$/.test(b.revision) || !/^[0-9]+(\.[0-9]+)*$/.test(b.browserVersion)) process.exit(1);
+            process.stdout.write(b.revision + " " + b.browserVersion);
+          ')"; then
+            echo "::error::No well-formed chromium-headless-shell entry in playwright-core's browsers.json."
+            exit 1
+          fi
+          rev="${shell%% *}"
+          version="${shell#* }"
+          want="https://cdn.playwright.dev/builds/cft/${version}/linux64/chrome-headless-shell-linux64.zip"
+          echo "browsers.json: chromium-headless-shell revision ${rev}, browserVersion ${version}"
+          if [ "$rev" != "$PW_SHELL_REVISION" ] || [ "$PW_SHELL_URL" != "$want" ]; then
+            echo "::error::Playwright ${PW_VERSION} expects chromium-headless-shell ${rev} (${want}), not" \
+              "PW_SHELL_REVISION ${PW_SHELL_REVISION} (${PW_SHELL_URL}). Re-pin the PW_* values."
+            exit 1
+          fi
+
+          target="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}/chromium_headless_shell-${PW_SHELL_REVISION}"
+          rm -rf "$target"
+          mkdir -p "$target"
+          unzip -q "$zip" -d "$target"
+          other="$(find "$target" ! -type f ! -type d)"
+          if [ -n "$other" ]; then
+            printf '%s\n' "$other"
+            echo "::error::The unpacked headless shell holds entries other than regular files and directories (above)."
+            exit 1
+          fi
+          top="$(ls -A "$target")"
+          dir="${target}/chrome-headless-shell-linux64"
+          if [ "$top" != "chrome-headless-shell-linux64" ] || [ ! -x "${dir}/chrome-headless-shell" ]; then
+            echo "::error::${target} should hold only chrome-headless-shell-linux64 with an executable" \
+              "chrome-headless-shell; it holds: ${top//$'\n'/ }"
             exit 1
           fi
           tree="$(cd "$dir" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum \
@@ -348,6 +399,8 @@ jobs:
               "(${PW_SHELL_TREE_SHA256}). Re-pin it only after checking every leg printed the same hash."
             exit 1
           fi
+          : > "${target}/INSTALLATION_COMPLETE"
+          echo "Installed chromium-headless-shell ${rev} in ${target}."
 
       # CHRONOGRAPH_E2E_PREBUILT: playwright.config.ts's webServer serves the dist/ built above instead of building
       # again (and fails if dist/index.html is missing). The matrix project, shard and weights reach the shell through
