@@ -21,6 +21,13 @@ const lum = (r: number, g: number, b: number): number =>
 
 /** Contrast of white text against the brightest 5% of the pixels (by luminance) in the screenshot region. */
 async function worstRatio(page: Page, selector: string): Promise<number> {
+  return (await worstMeasure(page, selector)).ratio;
+}
+
+async function worstMeasure(
+  page: Page,
+  selector: string,
+): Promise<{ ratio: number; brightest: number }> {
   // Text is hidden so only photo + scrim remain; the region is the element's box (Playwright clips to it).
   // CSSOM writes (not a style attribute or injected sheet) so the app's CSP stays satisfied.
   await page.evaluate(
@@ -53,7 +60,54 @@ async function worstRatio(page: Page, selector: string): Promise<number> {
     return top.reduce((a, b) => a + b, 0) / top.length;
   })()`);
   await scratch.close();
-  return 1.05 / (brightest + 0.05);
+  return { ratio: 1.05 / (brightest + 0.05), brightest };
+}
+
+// TEMPORARY DIAGNOSTIC (diag/crossfade-image): dump layout/font/background facts for CI logs.
+async function diagnose(page: Page, selector: string): Promise<void> {
+  const { ratio, brightest } = await worstMeasure(page, selector);
+  const info = await page.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+    const cs = getComputedStyle(el);
+    const ancestors = [];
+    for (let e = el.parentElement; e; e = e.parentElement) {
+      const c = getComputedStyle(e);
+      ancestors.push({
+        el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.dataset.testid ? '[' + e.dataset.testid + ']' : ''),
+        box: box(e),
+        backgroundColor: c.backgroundColor,
+        backdropFilter: c.backdropFilter,
+        webkitBackdropFilter: c.webkitBackdropFilter,
+      });
+      if (e === document.body) break;
+    }
+    const bg = document.querySelector('[data-testid="background"]');
+    return {
+      selector: ${JSON.stringify(selector)},
+      box: box(el),
+      color: cs.color,
+      fontFamily: cs.fontFamily,
+      fontSize: cs.fontSize,
+      lineHeight: cs.lineHeight,
+      fontsCheckFigtree: document.fonts.check('16px "Figtree Variable"'),
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio,
+      parentBox: el.parentElement ? box(el.parentElement) : null,
+      backgroundLayers: bg ? Array.from(bg.children).map((c) => ({
+        id: c.id || c.dataset.backgroundId || c.querySelector('[data-background-id]')?.dataset.backgroundId || null,
+        tag: c.tagName.toLowerCase(),
+        opacity: getComputedStyle(c).opacity,
+        box: box(c),
+      })) : null,
+      ancestors,
+    };
+  })()`);
+  const out = JSON.stringify({ ...(info as object), brightest, ratio }, null, 2);
+  // eslint-disable-next-line no-console -- temporary CI diagnostic
+  console.log(`DIAG ${selector}\n${out}`);
+  test.info().annotations.push({ type: `diag ${selector}`, description: out });
 }
 
 test.describe('text on photo backgrounds', () => {
@@ -326,6 +380,8 @@ test.describe('text on photo backgrounds', () => {
         ),
       ).toBe(2);
 
+      await diagnose(page, '#recents-heading');
+      await diagnose(page, '#timer-label');
       const ratios = {
         label: await worstRatio(page, '#timer-label'),
         digits: await worstRatio(page, '[data-testid="countdown-digits"]'),
