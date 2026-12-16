@@ -1,7 +1,8 @@
 # D1 (docs/architecture/chronograph.md section 11): lint, typecheck, 100% coverage gate, build and
 # Playwright desktop + phone on Chromium. D2: build-output gate on dist/ (.github/scripts/check-dist.mjs).
 #
-# Jobs, on separate runners and started together: static (audits, lint, typecheck, build and the gates below),
+# Jobs, on separate runners and started together: static (audits, typecheck, build and the gates below), lint
+# (lint, lint canary and the shell-script tests),
 # unit-app (app unit tests under src/ with the 100% coverage gate), unit-tools (tooling tests under tests/) and e2e
 # (Playwright shards: desktop in 6, phone in 3). The required check
 # "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all four, always runs, and fails unless every
@@ -78,12 +79,6 @@ jobs:
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
 
-      - name: Lint
-        run: npm run lint
-
-      - name: Lint canary (security and a11y rules still fire under ESLint 10)
-        run: node .github/scripts/lint-canary.js
-
       - name: Typecheck
         run: npm run typecheck
 
@@ -97,17 +92,6 @@ jobs:
 
       - name: Build-output gate (CSP and referrer meta, base, links, SVG, source maps, precache budget)
         run: node .github/scripts/check-dist.mjs dist
-
-      # D7: the pre-build base guard pages.yml runs before every deploy (design 6.1, contract 1.9.1).
-      # shellcheck and mikefarah yq v4 ship on the ubuntu-latest runner image.
-      # check-pages.sh (D7b) runs against the live site only in pages.yml's verify job; here it is linted and its
-      # exit codes are tested offline under sh (dash, as in verify) against a fixture site served by a curl stub.
-      - name: Base guard and live-site check (shellcheck; exit-code tests for check-base.sh and check-pages.sh)
-        run: |
-          shellcheck .github/scripts/check-base.sh .github/scripts/check-base.test.sh \
-            .github/scripts/check-pages.sh .github/scripts/check-pages.test.sh
-          bash .github/scripts/check-base.test.sh
-          bash .github/scripts/check-pages.test.sh
 
       # D7: pages.yml grants nothing at workflow level, and pages/id-token appear only on the deploy job.
       # D7b: pages.yml's verify job holds no permissions.
@@ -130,6 +114,50 @@ jobs:
   # The unit tests run in two jobs on their own runners, started with static. Together they run what npm run test:ci
   # runs with CI set (vitest run --coverage src/, then vitest run tests/), in parallel instead of in sequence.
   # unit-app: the app tests under src/ with coverage; the 100% thresholds come from vitest.config.ts.
+  lint:
+    name: Lint, lint canary and shell-script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Split from static so the critical path is max(static, lint) instead of their sum. Same order as static:
+    # nothing from node_modules runs before the registry signature check (ASVS 10.3.2).
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No dependency cache: avoids cache poisoning, and npm ci on this tree takes seconds.
+          package-manager-cache: false
+
+      # No dependency in the lockfile declares an install script, so this costs nothing and stops
+      # a compromised package from running code at install time (T4).
+      - name: Install dependencies (lockfile only, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Registry signatures and attestations of installed packages
+        run: npm audit signatures
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Lint canary (security and a11y rules still fire under ESLint 10)
+        run: node .github/scripts/lint-canary.js
+
+      # D7: the pre-build base guard pages.yml runs before every deploy (design 6.1, contract 1.9.1).
+      # shellcheck and mikefarah yq v4 ship on the ubuntu-latest runner image.
+      # check-pages.sh (D7b) runs against the live site only in pages.yml's verify job; here it is linted and its
+      # exit codes are tested offline under sh (dash, as in verify) against a fixture site served by a curl stub.
+      - name: Base guard and live-site check (shellcheck; exit-code tests for check-base.sh and check-pages.sh)
+        run: |
+          shellcheck .github/scripts/check-base.sh .github/scripts/check-base.test.sh \
+            .github/scripts/check-pages.sh .github/scripts/check-pages.test.sh
+          bash .github/scripts/check-base.test.sh
+          bash .github/scripts/check-pages.test.sh
+
   unit-app:
     name: Unit tests (app, 100% coverage gate)
     runs-on: ubuntu-latest
@@ -430,7 +458,7 @@ jobs:
   # four needs in all.
   required:
     name: Lint, typecheck, unit tests, build, e2e
-    needs: [static, unit-app, unit-tools, e2e]
+    needs: [static, lint, unit-app, unit-tools, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -442,7 +470,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          if ! jq -e 'length == 4 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
-            echo "::error::A required job (static, unit-app, unit-tools or an e2e leg) did not succeed; see its log."
+          if ! jq -e 'length == 5 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            echo "::error::A required job (static, lint, unit-app, unit-tools or e2e) did not succeed; see its log."
             exit 1
           fi
