@@ -5,7 +5,7 @@
 # (lint, lint canary and the shell-script tests),
 # unit-app (app unit tests under src/ with the 100% coverage gate), unit-tools (tooling tests under tests/) and e2e
 # (Playwright shards: desktop in 6, phone in 3). The required check
-# "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all four, always runs, and fails unless every
+# "Lint, typecheck, unit tests, build, e2e" is the last job: it needs all five, always runs, and fails unless every
 # needed job (and every matrix leg) succeeded, so a failed, skipped or cancelled job fails it. Every job that runs
 # dependency code installs with --ignore-scripts and checks registry signatures first (T4, ASVS 10.3.2).
 # D7: tests for the deploy's base guard (check-base.sh), the live-site check (check-pages.sh) and the permission
@@ -111,9 +111,6 @@ jobs:
             exit 1
           fi
 
-  # The unit tests run in two jobs on their own runners, started with static. Together they run what npm run test:ci
-  # runs with CI set (vitest run --coverage src/, then vitest run tests/), in parallel instead of in sequence.
-  # unit-app: the app tests under src/ with coverage; the 100% thresholds come from vitest.config.ts.
   lint:
     name: Lint, lint canary and shell-script tests
     runs-on: ubuntu-latest
@@ -158,6 +155,9 @@ jobs:
           bash .github/scripts/check-base.test.sh
           bash .github/scripts/check-pages.test.sh
 
+  # The unit tests run in two jobs on their own runners, started with static. Together they run what npm run test:ci
+  # runs with CI set (vitest run --coverage src/, then vitest run tests/), in parallel instead of in sequence.
+  # unit-app: the app tests under src/ with coverage; the 100% thresholds come from vitest.config.ts.
   unit-app:
     name: Unit tests (app, 100% coverage gate)
     runs-on: ubuntu-latest
@@ -455,7 +455,7 @@ jobs:
   # The required check (branch protection matches this name). No checkout and no dependency code: it reads only
   # the results of the jobs it needs. always() makes it run when one of them failed, was skipped or was cancelled,
   # and then it fails. needs.e2e.result is success only when every matrix leg succeeded; the matrix is one need, so
-  # four needs in all.
+  # five needs in all.
   required:
     name: Lint, typecheck, unit tests, build, e2e
     needs: [static, lint, unit-app, unit-tools, e2e]

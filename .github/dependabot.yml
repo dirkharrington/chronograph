@@ -20,6 +20,10 @@
 # - ADR 0001: eslint-plugin-react and eslint-plugin-jsx-a11y run on ESLint 10 through npm overrides. Their updates
 #   come as separate PRs, outside every group, because each one is the trigger to check whether the overrides can go
 #   (and whether the lint canary still passes).
+# - typescript 7.x is ignored: TypeScript 7 (the native compiler) ships no classic JavaScript API, and
+#   typescript-eslint, which the type-aware security lint rules run on, supports only typescript <6.1 (PR #94,
+#   closed 2026-12-16). Remove the ignore once a typescript-eslint release accepts TypeScript 7. 6.x updates still
+#   come as usual.
 # - Actions stay pinned by full commit SHA: Dependabot rewrites the SHA and the trailing `# vX.Y.Z` comment. It does
 #   not see the trivy image digest or the pipx versions in team-gates.yml; bump those by hand (see that header).
 #   Nor can it bump ci.yml's e2e job env, which pins the browser the e2e legs download themselves: PW_VERSION (the
@@ -63,6 +67,9 @@ updates:
       semver-major-days: 14
     open-pull-requests-limit: 5
     versioning-strategy: increase
+    ignore:
+      - dependency-name: typescript
+        versions: ['>=7.0.0']
     commit-message:
       prefix: deps
       prefix-development: deps-dev
