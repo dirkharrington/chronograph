@@ -1,5 +1,17 @@
 # Contract changelog
 
+## 1.20.0 (2026-12-17)
+Backlog B6, "Favicon and app-badge progress" (design 3.16, 8 T22; ADR 0011; Q62). Minor and additive, not breaking.
+Static bundled SVG icons, no CSP change (user decision 2026-12-17). storage.schema.json changes its version only: no
+key, no setting, no migration. `AppServices`, `TimerController`, the fake services and every component are unchanged.
+- `src/alerts/tabIndicator.ts`: `TabIconStep`, `TabIcon`, `TabBadge`, `TabIndicator`, `TAB_INDICATOR_INTERVAL_MS`,
+  `tabIndicatorFor` (pure: eighths left, rounded up, clamped 1..8; minutes left rounded up; alert and flag while
+  ringing), `tabIconFile`, `TabIndicatorPort`, `createTabIndicatorPort` (swaps the `link[rel="icon"]` href;
+  feature-detected Badging API; never throws or rejects), `startTabIndicator`.
+- `createBrowserServices` doc: starts the tab indicator once.
+- assets.schema.json: `icons` `maxItems` 8 -> 16 (nine new favicon-purpose SVGs). Looser, so every valid 1.19.0
+  manifest stays valid.
+
 ## 1.19.0 (2026-12-15)
 Backlog B26, "Keep the screen awake while focus view is on" (design 3.15, 2.3, 8 T20, 8.1; Q54-Q56). Minor and
 additive. No persisted shape changes: both schemas change their version only. No setting, no key, no v2, no migration.

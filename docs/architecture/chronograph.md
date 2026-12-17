@@ -1491,6 +1491,94 @@ record WL4-WL6 where the hardware is available (pass, fail or not run).
 | WL5 | macOS, Safari and Firefox 126+ | WL1 | as WL1 |
 | WL6 | Android, Chrome | WL2 with the shortest screen timeout | as WL2 |
 
+### 3.16 Tab icon and app badge progress (B6; contract 1.20.0; ADR 0011; `src/alerts/tabIndicator.ts`)
+
+**Problem.** In another tab or with the window in the dock, the only sign of a running timer is the title. **Goals.**
+The tab icon shows time left as a ring, an alert icon while ringing, and the normal icon when idle; the installed app's
+badge shows minutes left where supported. **Non-goals.** A CSP change (user, 2026-12-17, Q62); a canvas or `blob:`
+icon; a setting; any stored state; showing the label; animation.
+
+#### 3.16.1 Decisions
+
+| Topic | Decision |
+|---|---|
+| Icons | Static SVGs in `public/icons/`, served at `<base>icons/…` and precached by the existing Workbox glob (`svg` is in `globPatterns`): `favicon.svg` (idle, unchanged), `favicon-progress-1.svg` … `favicon-progress-8.svg` (N eighths of the segment left), `favicon-alert.svg` |
+| Step | `clamp(ceil(8 × remaining / segmentMs), 1, 8)`: a just-started timer is 8 (full), step 1 shows for the last eighth down to 0, then ringing shows the alert. Always time **left**, whatever `progressDirection` says |
+| Paused | The same step as running (time left is still true); badge still shows minutes |
+| Badge | Running or paused: `setAppBadge(max(1, ceil(remaining / 60 s)))`. Ringing: `setAppBadge()` (a plain flag). Idle: `clearAppBadge()`, also once at boot (clears a badge left by a closed session). Missing API: nothing |
+| Cadence | State changes (start, pause, resume, reset, ±1 min, ring, stop, another tab's change) apply at once; progress applies from one 10 s timeout armed only while running; each call only when the icon or badge value differs from the last applied |
+| Where | `startTabIndicator` with `TabIndicatorPort`, started once in `createBrowserServices` beside keep-awake. No component, store, `AppServices` or fake-service change |
+| Setting, storage | None: the icon follows the timer and costs nothing; a switch would guard a passive display |
+| ADR | 0011 (CSP-shaping choice) |
+
+#### 3.16.2 Icon artwork and colours
+
+Each new file is 64 × 64, drawn by hand in the repo (origin `original`, CC0-1.0), at most 1 KB, with an opaque rounded
+tile (`rx="14"`, as `favicon.svg`) so it reads on any tab strip:
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Chronograph, 5 of 8 left</title>
+  <style>
+    .tile{fill:#47683a}.ring{stroke:#ffffff}
+    @media (prefers-color-scheme: dark){.tile{fill:#9dc183}.ring{stroke:#10200a}}
+  </style>
+  <rect class="tile" width="64" height="64" rx="14"/>
+  <circle class="ring" cx="32" cy="32" r="20" fill="none" stroke-width="8" stroke-opacity="0.3"/>
+  <circle class="ring" cx="32" cy="32" r="20" fill="none" stroke-width="8" pathLength="8"
+          stroke-dasharray="5 8" transform="rotate(-90 32 32)"/>
+</svg>
+```
+
+- Progress N: the second circle's `stroke-dasharray="N 8"` (clockwise from 12 o'clock); tile `--color-accent`, ring
+  `--color-on-accent` (light `#47683a` / `#ffffff`, dark `#9dc183` / `#10200a`; the pair already passes 4.5:1).
+- Alert: tile `--color-danger`, an exclamation mark (`rect` bar plus `circle` dot) in `--color-on-danger` (light
+  `#a3332b` / `#ffffff`, dark `#f2857b` / `#2a0805`).
+- The media query follows the browser's scheme, which is what colours the tab strip; the app's theme setting can't reach
+  a favicon and doesn't need to. Each file has no `<script>`, event attribute, `href`, `url(`, `@import` or
+  `<foreignObject>` (D2's `check-dist.mjs` also scans every `dist/**/*.svg`).
+- **Sync test** (`tests/assets/tab-icons.test.ts`): parses `src/theme/tokens.css` (`:root` and `:root[data-theme="dark"]`)
+  and each SVG's `<style>`; the base rules' colours equal the light token values and the `@media` rules' the dark ones;
+  every colour literal in the file is one of its two pairs; progress N has `pathLength="8"` and `stroke-dasharray="N 8"`.
+- `src/assets/manifest.json` gains nine `icons` entries (purpose `favicon`, sha256 and bytes) and `ASSETS.md` nine rows
+  ("Drawn by hand as SVG for this repo; colours from theme tokens"); the existing asset test enforces both.
+  `assets.schema.json` icons `maxItems` rises from 8 to 16 (1.20.0).
+
+#### 3.16.3 Behaviour
+
+```mermaid
+sequenceDiagram
+  participant TC as TimerController
+  participant TI as startTabIndicator
+  participant S as Scheduler
+  participant P as TabIndicatorPort
+  TI->>P: boot: setBadge(null) (icon already idle)
+  TC->>TI: notify (new state: running)
+  TI->>P: setIcon(favicon-progress-8.svg), setBadge(minutes)
+  TI->>S: setTimeout(10 s)
+  S->>TI: fire: apply, re-arm (setIcon only if the step changed)
+  TC->>TI: notify (ringing)
+  TI->>P: setIcon(favicon-alert.svg), setBadge('flag')
+  TC->>TI: notify (idle)
+  TI->>P: setIcon(favicon.svg), setBadge(null)
+```
+
+- Hidden tabs: browsers throttle timeouts (about 1 s; Chrome's intensive throttling aligns chained timeouts to 1 min
+  after 5 min hidden), so a background icon may lag a step by up to a minute. `onWake` re-applies at once. The ring is
+  never late because of this (the timer controller arms its own deadline, ADR 0002).
+- Several tabs each run their own indicator from the same shared state, so they agree; the installed app's badge is
+  per app and gets the same value from each.
+- Changing an existing `link` element's `href` is enough for Chrome and Firefox to switch the icon. The icon files
+  are same-origin and precached. Chrome's favicon fetch may bypass the service worker; then, offline, the tab keeps the
+  last icon it showed (no error, no other origin). Tracked as a risk, checked in B6d item (5).
+
+#### 3.16.4 CSP, permissions and threats
+
+- **CSP unchanged** (`img-src 'self'` covers same-origin SVGs). The Badging API has no CSP directive and no
+  permission prompt; Safari applies a badge only when notifications are allowed, otherwise the call does nothing.
+- **Threats** (T22, section 8): the icon and badge reveal only eighths and minutes left, never the label (T11); the
+  files are static, script-free and token-coloured; the API calls can't throw into the app.
+
 ---
 
 ## 4. Data flow
@@ -1964,6 +2052,7 @@ bundled media and dependencies.
 | T19 | Focus view (B9, 1.18.0) misused or misbehaving: Esc meant to leave fullscreen stops a running timer; the view hides the alarm or a warning; the keyboard is trapped in it; fullscreen used to imitate browser or OS UI | - (availability, goal 2; integrity of the UI; WCAG 2.1.2; no ASVS L1 requirement) | Esc in focus view only ever leaves, read at keydown from the store, with a 1 s grace after a fullscreen exit and no action on key repeat (3.14.3; B9a, B9b and B9f tests cover each event order). The time's-up alert is a top-layer modal over the view and the fullscreen document, and the sound check notice stays visible. Three ways out (Esc, Alt+Shift+F, a 44 px button) plus every browser exit. Fullscreen only from the user's own click or keydown (transient activation), only on Chronograph's own document, never Keyboard Lock, so the browser's exit hint and Esc always work. No storage, no new permission prompt, no CSP change | frontend (B9a-B9g) |
 | T20 | Screen kept awake (B26, 1.19.0): an unattended machine in focus view doesn't dim, sleep or auto-lock, so it stays unlocked showing the timer's name; a phone's battery drains; a lock outlives focus view (a missed release, or a pending request that fulfils after leaving) | - (availability and privacy of the device; no ASVS L1 requirement; 8.2.2 noted for the visible name) | Held only while focus view is on and the tab visible; the browser releases it on hide, minimise and unload; every way out of focus view releases it (B26b items 1 and 4, B26d item 1), and a request that fulfils after leaving is released at once (B26a item 5). Requested only from the user's own entry gesture or a wake while still on, never at boot (focus view never persists). No setting, no storage, no prompt; failures silent. The Alt+Shift+F shortcut text says the screen stays on (Q56, B26c). Manual check that the lock really holds and really ends (B26e) | frontend (B26a-B26e) |
 | T21 | CI-only trust anchor (B29, 10.1): the per-run e2e CA, trusted in the runner's system store, could vouch for another host during the job, or its keys could reach an artifact, the log or the repository | - (integrity of the build pipeline; no ASVS L1 requirement) | CA restricted by `nameConstraints` to `DNS:localhost` and `IP:127.0.0.1`, `pathlen:0`, valid 1 day; its private key deleted as soon as the leaf is signed; all key and certificate files under `$RUNNER_TEMP/e2e-tls/` (outside the workspace, never in an upload path, never printed); ephemeral GitHub-hosted runner; job keeps `contents: read`, no secrets, `pull_request` and `workflow_dispatch` only; gitleaks still scans the tree. Only the non-blocking cross-browser job trusts it; ci.yml and pages.yml never do | devsecops (B29a) |
+| T22 | Tab icon and badge (B6, 1.20.0): a widened CSP to draw icons; an icon file carrying script or an external reference; the icon or badge leaking the timer's name; a Badging API error breaking the page | 14.4.3, 8.2.2 (noted), 12.5.2 | No CSP change: static same-origin SVGs only (ADR 0011, Q62); B6a's test rejects `<script>`, event attributes, `href`, `url(`, `@import` and `<foreignObject>` in the nine files, and D2 scans `dist/**/*.svg`; icon and badge carry only eighths and minutes left (B6b item 1); the port feature-detects and swallows every throw and rejection (B6b item 4) | frontend (B6a-B6d) |
 | - | Externally hosted assets without SRI | 14.2.3 | N/A: no external assets (enforced by CSP `'self'`) | - |
 
 **Content-Security-Policy** (production build only, injected by frontend as the first child of `<head>` through a small
@@ -2677,6 +2766,22 @@ is not touched.
 The devsecops review of the ux-frontend branch should confirm T21 on the merged workflow (B29a items 2 and 5) and that
 B29c item (3) comes from a run that contains B29a, with the probe's untrusted line present.
 
+#### B6: Favicon and app-badge progress (backlog B6; contract 1.20.0; ADR 0011; design 3.16, T22; Q62)
+
+One frontend builder (ux-frontend). Each row keeps `npm run lint && npm run typecheck && npm run test:ci` green at 100%
+coverage; negative checks each name their positive control. B6a and B6b can run together (∥): they share no file. B6c
+needs both; B6d needs B6c. No storage change, no CSP change, no setting. PLAN.md is not touched.
+
+| ID | Task: one output | Check | Files | Depends |
+|---|---|---|---|---|
+| B6a ∥ | **Nine tab icons** with manifest entries and ASSETS.md rows (3.16.2) | `npx vitest run tests/assets`: the existing asset test passes with the nine new entries (schema 1.20.0, sha256, bytes, ASSETS.md rows); new `tests/assets/tab-icons.test.ts`: **(1)** light colours equal `:root` tokens and `@media (prefers-color-scheme: dark)` colours equal `:root[data-theme="dark"]` tokens (progress: accent / on-accent; alert: danger / on-danger), and every colour literal in each file is one of its pair; positive control: a copy of one SVG string with a changed hex fails the same helper. **(2)** progress N has `pathLength="8"` and `stroke-dasharray="N 8"`. **(3)** No file contains `<script`, ` on…=`, `href`, `url(`, `@import` or `<foreignObject`; positive control: the helper rejects a seeded string with each. **(4)** Each file is at most 1024 bytes. Then `npm run build && for n in 1 2 3 4 5 6 7 8; do grep -q "icons/favicon-progress-$n.svg" dist/sw.js \|\| exit 1; done && grep -q icons/favicon-alert.svg dist/sw.js` (precached; positive control: `grep -q icons/favicon.svg dist/sw.js` passes and a missing name fails) | `public/icons/favicon-progress-{1..8}.svg`, `public/icons/favicon-alert.svg`, `src/assets/manifest.json`, `ASSETS.md`, `tests/assets/tab-icons.test.ts` | contract 1.20.0 committed |
+| B6b ∥ | **Tab indicator module**: `tabIndicatorFor`, `tabIconFile`, `createTabIndicatorPort`, `startTabIndicator` (contract 1.20.0, 3.16.1, 3.16.3) | `npx vitest run src/alerts/tabIndicator.test.ts`, with a fake clock and scheduler, fake visibility, a fake timer (settable snapshot, subscribe spy) and a port spy: **(1)** `tabIndicatorFor` table: segment 80 s, remaining 80 s -> 8, 70 001 ms -> 8, 70 000 -> 7, 10 001 -> 2, 10 000 -> 1, 1 -> 1, 0 (running, past end) -> 1; paused same; ringing -> alert/flag; idle and idle with missed -> idle/null; badge 60 001 ms -> 2, 60 000 -> 1, 1 -> 1; a labelled and an unlabelled timer give equal results, and so do both `progressDirection` values (the function takes neither). **(2)** `tabIconFile` for all ten icons. **(3)** Driver: start while idle calls `setBadge(null)` once and `setIcon` never; a running state calls `setIcon('favicon-progress-8.svg')` and `setBadge(n)` at once and arms one 10 s timeout; display-tick notifications with the same state object call nothing (positive control: a new state object does); a fire with the same step calls nothing and re-arms, a fire with a new step calls `setIcon` once; ringing -> alert and `'flag'` with no timeout armed; stop -> `favicon.svg` and `null`; wake re-applies; `stop()` clears the timeout, unsubscribes and restores idle. **(4)** Port on a jsdom document with `<link rel="icon" href="/b/icons/favicon.svg">` and base `/b/`: `setIcon` sets `/b/icons/favicon-alert.svg`, a repeat writes nothing (attribute setter spy), no link -> nothing; badge: missing API -> nothing; `setAppBadge(3)`, `setAppBadge()` with no argument for `'flag'`, `clearAppBadge()` for null, each called with `this === nav`; a sync throw and a rejection each swallowed, with `console.error`/`console.warn` spies silent and no unhandled rejection | `src/alerts/tabIndicator.ts`, `src/alerts/tabIndicator.test.ts` | contract 1.20.0 committed |
+| B6c | **Wiring**: `createBrowserServices` starts the indicator (contract 1.20.0) | `npx vitest run src/app/createBrowserServices.test.ts tests/assets/tab-icons.test.ts`: on the jsdom window with a `link[rel="icon"]` and a fake `setAppBadge`/`clearAppBadge` on its navigator, creating services calls `clearAppBadge` once; `timer.start(4 min)` sets the link to `<base>icons/favicon-progress-8.svg` and `setAppBadge(4)`; `stop()` restores `favicon.svg`; with no Badging API nothing throws (positive control: the fake case recorded calls). Cross-check added to `tab-icons.test.ts`: every `tabIconFile(icon)` for the ten icons exists in `public/icons/` and has a manifest entry with purpose `favicon` | `src/app/createBrowserServices.ts`, `src/app/createBrowserServices.test.ts`, `tests/assets/tab-icons.test.ts` | B6a, B6b |
+| B6d | **E2E, desktop and phone** | `npx playwright test e2e/tab-indicator.spec.ts` with `page.clock` and an `addInitScript` recorder on `Navigator.prototype.setAppBadge`/`clearAppBadge`: **(1)** load: icon href ends `icons/favicon.svg`, log has one clear. **(2)** start `80s`: href ends `favicon-progress-8.svg`, badge 2; run the clock 20 s: `favicon-progress-6.svg`, badge 1; pause: unchanged; resume and run to the end: `favicon-alert.svg`, badge flag; Stop in the alert: `favicon.svg`, clear. **(3)** For each of the ten hrefs, `page.request.get` answers 200 with `image/svg+xml`. **(4)** With no Badging API (`'setAppBadge' in navigator` false, the stub's positive control) the same flow runs with no `pageerror`. **(5)** Offline: after the service worker controls the page, `context.setOffline(true)`, then in-page `fetch` of `favicon-progress-3.svg` and `favicon-alert.svg` answers 200 (served from the precache). **(6)** Phone project: item (2). The CSP guard sees no violation. **(7) Screenshots are never taken inside a spec:** `grep -n screenshot e2e/*.ts` lists only the two existing `photo-contrast.spec.ts` lines (the positive control that the grep works) | `e2e/tab-indicator.spec.ts` (imports `test` from `./fixtures`) | B6c |
+
+No DevSecOps task: no CI, CSP, dependency or storage change. The devsecops review should check T22: B6a item (3)
+with its control, B6b items (1) and (4), and that `vite.config.ts` and `docs/security/csp.md` are untouched.
+
 ### Backend tasks
 
 None. There's no backend (`.claude/team.json` has `backend: null`).
@@ -2766,3 +2871,4 @@ F20 rules P1-P7, F20b, D7, D7b; follow-up questions Q14 and Q15.
 | Q59 | (2026-12-15, B29) Also add option (b), a WebKit offline check of the live https site after each deploy? | **No, not now.** (a) covers the shipped bytes and CSP before merge; D7b already checks the live host's files, CSP meta and types. (b) runs after the deploy (it can't stop one), is flaky in the 10 minutes after a deploy (6.2), costs about 2 minutes per push to main, and needs a new job with `contents: read` beside the deliberately token-less `verify`. Revisit if a Pages-only SW problem ever appears. Alternative: a `verify-webkit` job in `pages.yml` that runs `offline.spec.ts` against `page_url` **Agreed by the user, 2026-12-15.** |
 | Q60 | (2026-12-15, B29) If B29a's probe shows Playwright's Linux WebKit ignores the system trust store, use `ignoreHTTPSErrors: true` on the WebKit project instead? | **Yes, on that project only, and only if the service worker installs under it.** The page, build and CSP under test are the same; only chain validation against a localhost server is skipped. If WebKit won't register a SW on an origin with a certificate error either, B29 comes back to the architect with (b) as the proposal. Alternative: go straight to (b) **Agreed by the user, 2026-12-15.** |
 | Q61 | (2026-12-15, B29) Add a phone-sized WebKit project (iPhone viewport and touch) to the cross-browser job while the TLS harness is there? | **Not in B29**; a backlog item of its own if wanted. Phone layout is covered by the Chromium `phone` project, iOS behaviour by the real-device checklists (3.13.4), and a second WebKit project roughly doubles the WebKit minutes. Alternative: add `phone-webkit` (`devices['iPhone 13']`) to the TLS project list now; B29b gains one project and B29c's check one more list **Agreed by the user, 2026-12-15.** |
+| Q62 | (2026-12-17, B6, backlog open question 1) Widen the CSP to `img-src 'self' blob:` for a drawn favicon, or use static icons only? | **Answered: static icons, no CSP change (user, 2026-12-17).** Nine bundled SVGs (eight ring steps, one alert) swapped by href; ADR 0011, design 3.16, contract 1.20.0 |
