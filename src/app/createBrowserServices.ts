@@ -181,6 +181,7 @@ export function createBrowserServices(
   // Runs for the page's life, like keep-awake (design 3.16).
   startTabIndicator({
     timer: controller,
+    settings,
     clock,
     scheduler,
     visibility,

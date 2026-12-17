@@ -1,6 +1,6 @@
 # Chronograph module contract
 
-- Contract version: **1.20.0** (see `contracts/CHANGELOG.md`)
+- Contract version: **1.21.0** (see `contracts/CHANGELOG.md`)
 - Scope: the public TypeScript surface that UI components depend on. Anything not listed here is private to its module and can
   change freely. Changing a signature here is a contract change: bump the version, add a CHANGELOG entry and tell the architect.
 - Persisted shapes: `contracts/storage.schema.json`. Asset manifest: `contracts/assets.schema.json`.
@@ -1219,8 +1219,11 @@ export function startKeepAwake(deps: {
 // ---------------------------------------------------------------------------
 // src/alerts/tabIndicator.ts (1.20.0, B6, design 3.16, ADR 0011)
 // ---------------------------------------------------------------------------
-/** Eighths of the current segment left, 8 = full ring. */
-export type TabIconStep = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+/**
+ * Eighths of the ring drawn (1.21.0): with ProgressDirection 'drain', the eighths left (8 = full ring); with 'fill', the
+ * eighths elapsed (0 = the start icon, a dot at 12 o'clock).
+ */
+export type TabIconStep = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type TabIcon = 'idle' | 'alert' | TabIconStep;
 /** null = no badge (clearAppBadge); 'flag' = setAppBadge() with no argument; number = setAppBadge(n). */
 export type TabBadge = number | 'flag' | null;
@@ -1235,11 +1238,12 @@ export const TAB_INDICATOR_INTERVAL_MS = 10_000;
  * Pure, never throws. With r = remainingMs(state, now) and s = the state's segmentMs:
  * - idle (with or without a missed note): { icon: 'idle', badge: null }.
  * - ringing: { icon: 'alert', badge: 'flag' }.
- * - running or paused: icon = clamp(Math.ceil((8 * r) / s), 1, 8) (8 when s is not > 0), so a just-started timer
- *   (r === s) is 8 and step 1 shows for the last eighth down to r === 0; badge = max(1, Math.ceil(r / 60_000))
- *   (whole minutes left, rounded up). Never reads the label or ProgressDirection (the icon always shows time left).
+ * - running or paused: left = clamp(Math.ceil((8 * r) / s), 1, 8) (8 when s is not > 0), so a just-started timer
+ *   (r === s) is 8 and 1 shows for the last eighth down to r === 0. icon = left for 'drain', 8 - left for 'fill' (1.21.0,
+ *   follows the progress bar, B20), so the two directions change step at the same moments. badge = max(1,
+ *   Math.ceil(r / 60_000)) (whole minutes left, rounded up) for both directions. Never reads the label.
  */
-export function tabIndicatorFor(state: TimerState, now: number): TabIndicator;
+export function tabIndicatorFor(state: TimerState, now: number, direction: ProgressDirection): TabIndicator;
 
 /**
  * File name under public/icons/ (manifest purpose 'favicon'): 'idle' -> 'favicon.svg', 'alert' -> 'favicon-alert.svg',
@@ -1270,19 +1274,21 @@ export function createTabIndicatorPort(deps: {
 /**
  * Keeps the tab icon and app badge in step with the timer (design 3.16.2). Remembers the last icon applied (starts as
  * 'idle', what index.html shows) and the last badge applied (starts unset). apply() = tabIndicatorFor(timer state,
- * clock.now()); port.setIcon(tabIconFile(icon)) only when icon differs from the last; port.setBadge(badge) only when
+ * clock.now(), settings.getSnapshot().progressDirection); port.setIcon(tabIconFile(icon)) only when icon differs from the last; port.setBadge(badge) only when
  * badge differs from the last (so the first apply always sets the badge: null at boot clears a stale badge).
  * - At start: apply().
  * - timer.subscribe: apply() only when getSnapshot().state is a different object from the last state seen (start,
  *   pause, resume, reset, adjust, ring, stop, adoption from another tab); display ticks with the same state do nothing.
  * - While the state is running, one scheduler timeout of TAB_INDICATOR_INTERVAL_MS is armed; when it fires: apply()
  *   and re-arm. Any apply() from a state change re-arms it from that moment. Not running: no timeout is armed.
+ * - settings.subscribe (1.21.0): apply() only when progressDirection differs from the one last applied.
  * - visibility.onWake: apply().
- * Returns stop(): clears the timeout, unsubscribes both, then port.setIcon('favicon.svg') if the last icon was not
+ * Returns stop(): clears the timeout, unsubscribes all three, then port.setIcon('favicon.svg') if the last icon was not
  * 'idle' and port.setBadge(null).
  */
 export function startTabIndicator(deps: {
   timer: Pick<TimerController, 'getSnapshot' | 'subscribe'>;
+  settings: Pick<SettingsStore, 'getSnapshot' | 'subscribe'>; // 1.21.0
   clock: Clock;
   scheduler: Scheduler;
   visibility: VisibilitySource;
@@ -1442,7 +1448,7 @@ export interface AppServices {
  * 1.19.0 (B26, design 3.15): right after creating focusView it calls, once,
  * startKeepAwake({ focusView, wakeLock: createWakeLockPort(win.navigator), visibility }) and discards the stop function
  * (the browser releases the lock when the page unloads). AppServices and the fake services are unchanged.
- * 1.20.0 (B6, design 3.16): right after creating the timer controller it calls, once, startTabIndicator({ timer, clock,
+ * 1.20.0 (B6, design 3.16): right after creating the timer controller it calls, once, startTabIndicator({ timer, settings (1.21.0), clock,
  * scheduler, visibility, port: createTabIndicatorPort({ doc: win.document, nav: win.navigator,
  * base: import.meta.env.BASE_URL }) }) and discards the stop function. AppServices and the fake services are unchanged.
  */

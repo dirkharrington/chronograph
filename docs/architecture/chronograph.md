@@ -1530,6 +1530,9 @@ tile (`rx="14"`, as `favicon.svg`) so it reads on any tab strip:
 </svg>
 ```
 
+- **Direction (ADR 0011 amendment 2, contract 1.21.0):** the icon follows the progress-bar direction (B20): 'drain'
+  draws the eighths left, 'fill' (the default) the eighths elapsed, from `favicon-progress-0.svg` (a start dot). The badge
+  is minutes left either way; a direction change in Settings redraws at once.
 - **Superseded 2026-12-17 (ADR 0011 amendment):** the icons use only the check-dist SVG allowlist: one stroked arc
   `path` per step and fixed light-theme token colours, with no `<style>` or dark variant. The sketch above and the
   checks below that name `pathLength`, `stroke-dasharray` or dark colours read accordingly.

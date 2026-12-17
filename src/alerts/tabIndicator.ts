@@ -1,9 +1,14 @@
 import { remainingMs, type TimerState } from '../domain/timerMachine';
 import type { Clock, Scheduler, VisibilitySource } from '../platform/types';
+import type { ProgressDirection, SettingsStore } from '../settings/settingsStore';
 import type { TimerController } from '../timer/timerController';
 
-/** Eighths of the current segment left, 8 = full ring. */
-export type TabIconStep = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+/**
+ * Eighths of the ring drawn, following the progress bar's direction (B20): 'drain' draws the eighths left (8 at the
+ * start, 1 until the end); 'fill' draws the eighths elapsed (0 at the start, 7 until the end), so the two mirror each
+ * other and each step changes at the same moment.
+ */
+export type TabIconStep = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type TabIcon = 'idle' | 'alert' | TabIconStep;
 /** null = no badge (clearAppBadge); 'flag' = setAppBadge() with no argument; number = setAppBadge(n). */
 export type TabBadge = number | 'flag' | null;
@@ -16,13 +21,18 @@ export const TAB_INDICATOR_INTERVAL_MS = 10_000;
 
 const MINUTE_MS = 60_000;
 
-export function tabIndicatorFor(state: TimerState, now: number): TabIndicator {
+export function tabIndicatorFor(
+  state: TimerState,
+  now: number,
+  direction: ProgressDirection,
+): TabIndicator {
   if (state.status === 'idle') return { icon: 'idle', badge: null };
   if (state.status === 'ringing') return { icon: 'alert', badge: 'flag' };
   const r = remainingMs(state, now);
   const s = state.segmentMs;
   const raw = s > 0 ? Math.ceil((8 * r) / s) : 8;
-  const icon = Math.min(Math.max(raw, 1), 8) as TabIconStep;
+  const left = Math.min(Math.max(raw, 1), 8);
+  const icon = (direction === 'drain' ? left : 8 - left) as TabIconStep;
   return { icon, badge: Math.max(1, Math.ceil(r / MINUTE_MS)) };
 }
 
@@ -72,15 +82,17 @@ export function createTabIndicatorPort(deps: {
 
 export function startTabIndicator(deps: {
   timer: Pick<TimerController, 'getSnapshot' | 'subscribe'>;
+  settings: Pick<SettingsStore, 'getSnapshot' | 'subscribe'>;
   clock: Clock;
   scheduler: Scheduler;
   visibility: VisibilitySource;
   port: TabIndicatorPort;
 }): () => void {
-  const { timer, clock, scheduler, visibility, port } = deps;
+  const { timer, settings, clock, scheduler, visibility, port } = deps;
   let lastIcon: TabIcon = 'idle';
   let lastBadge: TabBadge | undefined;
   let lastState: TimerState | null = null;
+  let lastDirection: ProgressDirection | null = null;
   let handle: number | null = null;
 
   const disarm = (): void => {
@@ -91,7 +103,8 @@ export function startTabIndicator(deps: {
     disarm();
     const { state } = timer.getSnapshot();
     lastState = state;
-    const { icon, badge } = tabIndicatorFor(state, clock.now());
+    lastDirection = settings.getSnapshot().progressDirection;
+    const { icon, badge } = tabIndicatorFor(state, clock.now(), lastDirection);
     if (icon !== lastIcon) {
       lastIcon = icon;
       port.setIcon(tabIconFile(icon));
@@ -109,10 +122,15 @@ export function startTabIndicator(deps: {
   const unsubscribe = timer.subscribe(() => {
     if (timer.getSnapshot().state !== lastState) apply();
   });
+  // Changing the direction in Settings redraws at once; other settings changes are ignored.
+  const unsubscribeSettings = settings.subscribe(() => {
+    if (settings.getSnapshot().progressDirection !== lastDirection) apply();
+  });
   const unwake = visibility.onWake(apply);
   return () => {
     disarm();
     unsubscribe();
+    unsubscribeSettings();
     unwake();
     if (lastIcon !== 'idle') port.setIcon('favicon.svg');
     port.setBadge(null);
