@@ -19,6 +19,15 @@ disagree on id, title, author, source or licence. Approved sources and processin
 | icon-512 | App icon 512 px | Chronograph contributors | original | CC0-1.0 | Rendered from icon.svg at 512 px (macOS qlmanage) |
 | icon-maskable | Maskable app icon 512 px | Chronograph contributors | original | CC0-1.0 | Same artwork as icon.svg without rounded corners, full-bleed background, artwork inside the central 80 percent; rendered with macOS qlmanage |
 | favicon | Favicon | Chronograph contributors | original | CC0-1.0 | Simplified version of icon.svg for small sizes, drawn by hand as SVG |
+| favicon-progress-1 | Tab icon, 1 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-progress-2 | Tab icon, 2 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-progress-3 | Tab icon, 3 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-progress-4 | Tab icon, 4 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-progress-5 | Tab icon, 5 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-progress-6 | Tab icon, 6 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-progress-7 | Tab icon, 7 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-progress-8 | Tab icon, 8 of 8 left | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
+| favicon-alert | Tab icon, alert | Chronograph contributors | original | CC0-1.0 | Drawn by hand as SVG for this repo; colours from theme tokens |
 | moss-forest-floor | Moss-covered forest floor | Wilfredo Rodríguez (Wilfredor) | https://commons.wikimedia.org/wiki/File:Moss-covered_forest_floor_in_the_Parc_national_de_la_Jacques-Cartier.jpg | CC0-1.0 | Resized to 1920 px long edge, WebP q45, metadata stripped (sharp, scripts/process-backgrounds.js); 320 px thumbnail, WebP q75. |
 | misty-mountains | Misty mountains | NPS / N. Lewis (Shenandoah National Park) | https://commons.wikimedia.org/wiki/File:Misty_Mountains_(29990500236).jpg | LicenseRef-US-Gov-PD | Resized to 1920 px long edge, WebP q75, metadata stripped (sharp, scripts/process-backgrounds.js); 320 px thumbnail, WebP q75. |
 | kenai-fjords | Kenai Fjords coast | Victoria Stauffenberg / NPGallery (National Park Service) | https://commons.wikimedia.org/wiki/File:Kenai_Fjords_National_Park_(acefdad4-3a29-4c7c-a1fb-0d839866c6f2).jpg | LicenseRef-US-Gov-PD | Resized to 1920 px long edge, WebP q75, metadata stripped (sharp, scripts/process-backgrounds.js); 320 px thumbnail, WebP q75. |

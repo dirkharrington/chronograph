@@ -235,6 +235,32 @@ describe('createBrowserServices', () => {
     expect(sentinel.release).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the tab indicator: icon and badge follow the timer', () => {
+    const link = document.createElement('link');
+    link.setAttribute('rel', 'icon');
+    link.setAttribute('href', '/icons/favicon.svg');
+    document.head.append(link);
+    const setAppBadge = vi.fn(() => Promise.resolve());
+    const clearAppBadge = vi.fn(() => Promise.resolve());
+    const services = createBrowserServices(makeWin({ navigator: { setAppBadge, clearAppBadge } }));
+    const href = () => document.querySelector('link[rel="icon"]')?.getAttribute('href');
+    const base = import.meta.env.BASE_URL;
+    expect(clearAppBadge).toHaveBeenCalledTimes(1);
+    services.timer.start({ label: null, durationSeconds: 240 });
+    expect(href()).toBe(`${base}icons/favicon-progress-8.svg`);
+    expect(setAppBadge).toHaveBeenLastCalledWith(4);
+    services.timer.stop();
+    expect(href()).toBe(`${base}icons/favicon.svg`);
+    link.remove();
+    services.timer.dispose();
+  });
+
+  it('runs the tab indicator without a Badging API', () => {
+    const services = createBrowserServices(makeWin());
+    expect(() => services.timer.start({ label: null, durationSeconds: 60 })).not.toThrow();
+    services.timer.dispose();
+  });
+
   it('silences the alarm when the timer controller is disposed', () => {
     const services = createBrowserServices(makeWin());
     document.title = 'Chronograph';
