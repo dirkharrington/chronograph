@@ -25,7 +25,7 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B8                         | Done (design PR #45, build PR #46); Linux checklist K1-K10 not run (no Linux machine)       |
 | B10                        | Done (design PR #49, build PR #50)                                                          |
 | B12                        | Done (design PR #52, build PR #53)                                                          |
-| B6                         | Accepted, not started                                                                       |
+| B6                         | In progress (design)                                                                        |
 | B9                         | Done (design PR #55, build PR #57; real-browser checks FV1-FV4 passed 2026-12-15)           |
 | B24                        | Done (design PR #40, build PR #41)                                                          |
 | B25                        | Done (PR #40, #41; on-sound shipped in PR #43 after the iPhone checklist passed 2026-12-14) |
@@ -152,13 +152,13 @@ As a Safari or Firefox user, I want the app tested in my browser.
 - **Skips:** anything a browser doesn't support is skipped with a reason, not deleted.
 - **Guard:** the CSP-guard reporter stays on for every browser.
 
-### B6: Favicon and app-badge progress (accepted, not started)
+### B6: Favicon and app-badge progress (in progress, design)
 
 As a user working in other tabs, I want the tab icon to show time left.
 
 - **Running:** the favicon shows a progress ring, updated at most every 10 s. It returns to the normal icon when idle.
 - **Ringing:** the icon shows an alert state. The installed app's badge shows minutes left where supported.
-- **CSP:** any CSP change is limited to `img-src 'self' blob:` and is recorded in `docs/security/`. The alternative is a few static icons, with no CSP change.
+- **CSP:** static icons, no CSP change (user 2026-12-17; ADR 0011).
 - **Colours:** they come from theme tokens, and the icon is legible on light and dark browser chrome.
 
 ### B18: Rotate backgrounds automatically (accepted, not started)
@@ -259,11 +259,11 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 - **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28, B29, B30. Test fixes: Firefox Clear dialog (PR #56), focus view (PR #58) and the a11y focus view settle (PR #78). CI: WebKit trust probe output made command-safe (PR #77). Speed: faster test:ci and 4 e2e workers on CI (PR #80), then parallel verify and e2e jobs (PR #81); CI run 272 s to 135 s and local test:ci 19.3 s to 9.6 s, both about 50% faster. Round 2: CI split into static, unit and 9 e2e shards (PR #84; CI run 140 s to 94 s). Photo-contrast e2e computed in the page (PR #85); test:ci split and parallel halves locally (PR #87; 9.6 s to 7.6 s). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
 - **In progress:** speed round 2: balanced e2e shards and sequential test:ci halves on CI (PR #88).
 - **Next:** accepted and not started: B6, B13, B16.
-- **Later:** B6 (needs a CSP decision), B13 and B16 (each reopens a non-goal and needs its own design).
+- **Later:** B6, B13 and B16 (each reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
 ## Open questions
 
-1. For favicon progress (B6), is widening the CSP to `img-src blob:` acceptable, or should it use static icons only?
+1. For favicon progress (B6), is widening the CSP to `img-src blob:` acceptable, or should it use static icons only? Answered: static icons only, no CSP change (user 2026-12-17).
 2. Should pinned timers (B4) count toward the 10, or have their own allowance?
 3. Should the Firefox and WebKit tests (B5) become blocking once they're stable?
