@@ -38,3 +38,11 @@ Option 2. Nine new SVG files (`favicon-progress-1.svg` to `favicon-progress-8.sv
 - Nine more manifest entries and ASSETS.md rows (original, CC0-1.0); `assets.schema.json` icons `maxItems` 8 -> 16.
 - Reversing: delete the module, its one line in `createBrowserServices`, and the nine files with their entries. A later
   move to a canvas favicon needs a new ADR and the CSP change recorded in `docs/security/`.
+
+## Amendment (2026-12-17, user decision)
+
+CI's SVG allowlist (`.github/scripts/check-dist.mjs`) has no `<style>`, `class`, `pathLength`, `stroke-dasharray` or
+`transform`, so the icons are drawn with only the allowed `rect`, `path` and `circle` attributes, like `favicon.svg`.
+Progress N is one stroked arc path covering N eighths of the ring, clockwise from 12 o'clock. Colours are the fixed
+light-theme pair (`--color-accent` / `--color-on-accent`, `--color-danger` / `--color-on-danger`): a solid tile reads on
+light and dark browser chrome, so the icons no longer switch with `prefers-color-scheme`. The allowlist is unchanged.

@@ -1,5 +1,6 @@
 import { createAlarm } from '../alerts/alarm';
 import { createNotifier } from '../alerts/notifier';
+import { createTabIndicatorPort, startTabIndicator } from '../alerts/tabIndicator';
 import { createTitleFlasher } from '../alerts/titleFlasher';
 import { manifest } from '../assets/assets';
 import {
@@ -177,6 +178,18 @@ export function createBrowserServices(
   // Runs synchronously from the timer change, so a Start click's activation is still live (design 3.13.2).
   const syncArmed = (): void => audio.setArmed(controller.getSnapshot().state.status !== 'idle');
   syncArmed();
+  // Runs for the page's life, like keep-awake (design 3.16).
+  startTabIndicator({
+    timer: controller,
+    clock,
+    scheduler,
+    visibility,
+    port: createTabIndicatorPort({
+      doc: win.document,
+      nav: win.navigator,
+      base: import.meta.env.BASE_URL,
+    }),
+  });
   const unsubscribeArmed = controller.subscribe(syncArmed);
   // Disposing the controller (unmount, HMR) must not leave the alarm sounding with nothing left to stop it.
   const timer: TimerController = {
