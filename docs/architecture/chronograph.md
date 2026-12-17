@@ -1530,6 +1530,9 @@ tile (`rx="14"`, as `favicon.svg`) so it reads on any tab strip:
 </svg>
 ```
 
+- **Superseded 2026-12-17 (ADR 0011 amendment):** the icons use only the check-dist SVG allowlist: one stroked arc
+  `path` per step and fixed light-theme token colours, with no `<style>` or dark variant. The sketch above and the
+  checks below that name `pathLength`, `stroke-dasharray` or dark colours read accordingly.
 - Progress N: the second circle's `stroke-dasharray="N 8"` (clockwise from 12 o'clock); tile `--color-accent`, ring
   `--color-on-accent` (light `#47683a` / `#ffffff`, dark `#9dc183` / `#10200a`; the pair already passes 4.5:1).
 - Alert: tile `--color-danger`, an exclamation mark (`rect` bar plus `circle` dot) in `--color-on-danger` (light

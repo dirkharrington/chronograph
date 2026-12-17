@@ -1,10 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <title>Chronograph, time is up</title>
-  <style>
-    .tile{fill:#a3332b}.mark{fill:#ffffff}
-    @media (prefers-color-scheme: dark){.tile{fill:#f2857b}.mark{fill:#2a0805}}
-  </style>
-  <rect class="tile" width="64" height="64" rx="14"/>
-  <rect class="mark" x="28" y="12" width="8" height="28" rx="4"/>
-  <circle class="mark" cx="32" cy="50" r="5"/>
+  <rect width="64" height="64" rx="14" fill="#a3332b"/>
+  <path d="M32 14 L32 38" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="32" cy="50" r="5" fill="#ffffff"/>
 </svg>

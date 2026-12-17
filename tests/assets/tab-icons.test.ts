@@ -19,28 +19,34 @@ function token(css: string, selector: string, name: string): string {
   return m[1]!.toLowerCase();
 }
 const light = (name: string): string => token(tokens, ':root', name);
-const dark = (name: string): string => token(tokens, ":root[data-theme='dark']", name);
 
 const PAIRS = {
   progress: { bg: 'color-accent', fg: 'color-on-accent' },
   alert: { bg: 'color-danger', fg: 'color-on-danger' },
 } as const;
 
-/** Returns the problems found in one icon's colours, [] when they match the tokens. */
+/**
+ * Returns the problems found in one icon's colours, [] when they match the tokens. The icons use one fixed light-theme
+ * pair, like favicon.svg: CI's SVG allowlist (check-dist) has no <style>, so a static icon can't follow dark mode, and
+ * a solid tile reads on light and dark browser chrome alike.
+ */
 function colourProblems(svg: string, kind: keyof typeof PAIRS): string[] {
   const { bg, fg } = PAIRS[kind];
-  const style = /<style>([\s\S]*?)<\/style>/.exec(svg)?.[1] ?? '';
-  const mediaAt = style.indexOf('@media (prefers-color-scheme: dark)');
-  const base = style.slice(0, mediaAt);
-  const media = style.slice(mediaAt);
-  const hexes = (s: string): string[] => (s.match(/#[0-9a-fA-F]{6}/g) ?? []).map((h) => h.toLowerCase());
+  const hexes = [
+    ...new Set((svg.match(/#[0-9a-fA-F]{6}/g) ?? []).map((h) => h.toLowerCase())),
+  ].sort();
   const problems: string[] = [];
-  if (mediaAt < 0) return ['no dark media query'];
-  if (hexes(base).sort().join() !== [light(bg), light(fg)].sort().join()) problems.push('light mismatch');
-  if (hexes(media).sort().join() !== [dark(bg), dark(fg)].sort().join()) problems.push('dark mismatch');
-  const allowed = new Set([light(bg), light(fg), dark(bg), dark(fg)]);
-  for (const h of hexes(svg)) if (!allowed.has(h)) problems.push(`stray ${h}`);
+  if (/<style/i.test(svg)) problems.push('has <style>');
+  if (hexes.join() !== [light(bg), light(fg)].sort().join())
+    problems.push(`colours ${hexes.join()}`);
   return problems;
+}
+
+/** Where the progress arc for N eighths ends: clockwise from 12 o'clock on a radius-20 circle at (32, 32). */
+function arcEnd(n: number): string {
+  const t = (2 * Math.PI * n) / 8;
+  const f = (v: number): string => v.toFixed(2).replace(/\.?0+$/, '');
+  return `${f(32 + 20 * Math.sin(t))} ${f(32 - 20 * Math.cos(t))}`;
 }
 
 /** Returns the forbidden constructs in a string. */
@@ -74,15 +80,25 @@ describe('tab icons', () => {
   it('(1) positive control: a changed hex fails the same helper', () => {
     const changed = svgOf('favicon-progress-3.svg').replace('#47683a', '#47683b');
     expect(colourProblems(changed, 'progress').length).toBeGreaterThan(0);
-    expect(colourProblems('<svg><style>.a{fill:#47683a}</style></svg>', 'progress')).toEqual(['no dark media query']);
+    expect(colourProblems('<svg><style>.a{fill:#47683a}</style>#ffffff</svg>', 'progress')).toEqual(
+      ['has <style>'],
+    );
   });
 
-  it('(2) progress N has pathLength 8 and dasharray "N 8"', () => {
+  it('(2) progress N draws N eighths of the ring', () => {
     for (const f of files.filter((x) => x.kind === 'progress')) {
-      const svg = svgOf(f.name);
-      expect(svg, f.name).toContain('pathLength="8"');
-      expect(svg, f.name).toContain(`stroke-dasharray="${f.n} 8"`);
+      const n = f.n!;
+      const d = /<path d="([^"]+)"/.exec(svgOf(f.name))?.[1];
+      const want =
+        n === 8
+          ? 'M32 12 A20 20 0 1 1 32 52 A20 20 0 1 1 32 12'
+          : `M32 12 A20 20 0 ${n > 4 ? 1 : 0} 1 ${arcEnd(n)}`;
+      expect(d, f.name).toBe(want);
     }
+  });
+
+  it('(2) positive control: arcEnd is on the circle at the quarter points', () => {
+    expect([arcEnd(2), arcEnd(4), arcEnd(6)]).toEqual(['52 32', '32 52', '12 32']);
   });
 
   it('(3) no script, event attribute, href, url(, @import or foreignObject', () => {
@@ -99,7 +115,8 @@ describe('tab icons', () => {
   });
 
   it('(4) each file is at most 1024 bytes', () => {
-    for (const f of files) expect(Buffer.byteLength(svgOf(f.name)), f.name).toBeLessThanOrEqual(1024);
+    for (const f of files)
+      expect(Buffer.byteLength(svgOf(f.name)), f.name).toBeLessThanOrEqual(1024);
   });
 
   it('every tabIconFile exists in public/icons and has a favicon manifest entry', () => {
