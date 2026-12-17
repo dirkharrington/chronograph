@@ -46,3 +46,11 @@ CI's SVG allowlist (`.github/scripts/check-dist.mjs`) has no `<style>`, `class`,
 Progress N is one stroked arc path covering N eighths of the ring, clockwise from 12 o'clock. Colours are the fixed
 light-theme pair (`--color-accent` / `--color-on-accent`, `--color-danger` / `--color-on-danger`): a solid tile reads on
 light and dark browser chrome, so the icons no longer switch with `prefers-color-scheme`. The allowlist is unchanged.
+
+## Amendment 2 (2026-12-17, user decision): follow the progress direction
+
+The icon now follows the progress-bar direction setting (B20) instead of always showing time left. With "drain" it
+shows the eighths left, as before; with "fill" (the default) it shows the eighths elapsed, starting from a new
+`favicon-progress-0.svg` (the tile with a dot at 12 o'clock) and filling clockwise. Both directions change step at the
+same moments, and the app badge shows minutes left in both. Changing the setting redraws the icon at once (contract
+1.21.0).

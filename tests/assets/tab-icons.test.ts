@@ -63,7 +63,7 @@ function forbidden(svg: string): string[] {
 }
 
 const files: { name: string; kind: keyof typeof PAIRS; n?: number }[] = [
-  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
+  ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
     name: `favicon-progress-${n}.svg`,
     kind: 'progress' as const,
     n,
@@ -86,7 +86,7 @@ describe('tab icons', () => {
   });
 
   it('(2) progress N draws N eighths of the ring', () => {
-    for (const f of files.filter((x) => x.kind === 'progress')) {
+    for (const f of files.filter((x) => x.kind === 'progress' && x.n! > 0)) {
       const n = f.n!;
       const d = /<path d="([^"]+)"/.exec(svgOf(f.name))?.[1];
       const want =
@@ -95,6 +95,12 @@ describe('tab icons', () => {
           : `M32 12 A20 20 0 ${n > 4 ? 1 : 0} 1 ${arcEnd(n)}`;
       expect(d, f.name).toBe(want);
     }
+  });
+
+  it("(2) progress 0 (count up, just started) has no arc, only the start dot at 12 o'clock", () => {
+    const svg = svgOf('favicon-progress-0.svg');
+    expect(svg).not.toContain('<path');
+    expect(svg).toContain('<circle cx="32" cy="12" r="4"');
   });
 
   it('(2) positive control: arcEnd is on the circle at the quarter points', () => {
@@ -123,7 +129,7 @@ describe('tab icons', () => {
     const manifest = JSON.parse(read('src/assets/manifest.json')) as {
       icons: { file: string; purpose: string }[];
     };
-    const icons: TabIcon[] = ['idle', 'alert', 1, 2, 3, 4, 5, 6, 7, 8];
+    const icons: TabIcon[] = ['idle', 'alert', 0, 1, 2, 3, 4, 5, 6, 7, 8];
     for (const icon of icons) {
       const file = `public/icons/${tabIconFile(icon)}`;
       expect(existsSync(join(REPO, file)), file).toBe(true);

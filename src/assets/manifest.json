@@ -303,6 +303,19 @@
       "modifications": "Simplified version of icon.svg for small sizes, drawn by hand as SVG"
     },
     {
+      "id": "favicon-progress-0",
+      "title": "Tab icon, just started (count up)",
+      "file": "public/icons/favicon-progress-0.svg",
+      "sha256": "525c3b2deeb74aaaac2bb52d0bf2f7fc9aad2c0404a67366d8e0f10ffb7e7b67",
+      "bytes": 239,
+      "purpose": "favicon",
+      "origin": "original",
+      "author": "Chronograph contributors",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "modifications": "Drawn by hand as SVG for this repo; colours from theme tokens"
+    },
+    {
       "id": "favicon-progress-1",
       "title": "Tab icon, 1 of 8 left",
       "file": "public/icons/favicon-progress-1.svg",

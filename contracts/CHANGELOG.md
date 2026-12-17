@@ -1,5 +1,13 @@
 # Contract changelog
 
+## 1.21.0 (2026-12-17)
+B6 follow-up (user 2026-12-17): the tab icon follows the progress-bar direction (B20). Minor: the only callers of the
+changed functions are `createBrowserServices` and the tests, updated together. No storage, setting or CSP change.
+- `tabIndicatorFor` takes `direction: ProgressDirection`: 'drain' shows eighths left (as 1.20.0), 'fill' shows eighths
+  elapsed (`8 - left`). `TabIconStep` gains 0.
+- `startTabIndicator` takes `settings` and re-applies when `progressDirection` changes.
+- One new favicon-purpose icon, `favicon-progress-0.svg` (a start dot at 12 o'clock), within the 1.20.0 `maxItems` 16.
+
 ## 1.20.0 (2026-12-17)
 Backlog B6, "Favicon and app-badge progress" (design 3.16, 8 T22; ADR 0011; Q62). Minor and additive, not breaking.
 Static bundled SVG icons, no CSP change (user decision 2026-12-17). storage.schema.json changes its version only: no

@@ -247,7 +247,8 @@ describe('createBrowserServices', () => {
     const base = import.meta.env.BASE_URL;
     expect(clearAppBadge).toHaveBeenCalledTimes(1);
     services.timer.start({ label: null, durationSeconds: 240 });
-    expect(href()).toBe(`${base}icons/favicon-progress-8.svg`);
+    // The default progress direction is 'fill' (B20), so a new timer shows the empty-ring start icon.
+    expect(href()).toBe(`${base}icons/favicon-progress-0.svg`);
     expect(setAppBadge).toHaveBeenLastCalledWith(4);
     services.timer.stop();
     expect(href()).toBe(`${base}icons/favicon.svg`);

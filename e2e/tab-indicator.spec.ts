@@ -3,7 +3,7 @@ import { expect, openApp, startTimer, test } from './fixtures';
 
 const ICONS = [
   'favicon.svg',
-  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `favicon-progress-${n}.svg`),
+  ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => `favicon-progress-${n}.svg`),
   'favicon-alert.svg',
 ];
 
@@ -42,16 +42,17 @@ async function flow(page: Page, withApi: boolean): Promise<void> {
   else expect(await page.evaluate<boolean>(`'setAppBadge' in navigator`)).toBe(false);
 
   await startTimer(page, '80s');
-  await expect.poll(() => href(page)).toMatch(/icons\/favicon-progress-8\.svg$/);
+  // The default progress direction is 'fill' (B20): the ring starts empty and fills.
+  await expect.poll(() => href(page)).toMatch(/icons\/favicon-progress-0\.svg$/);
   if (withApi) expect(await badge(page)).toBe(2);
 
   await page.clock.runFor(20_000);
-  await expect.poll(() => href(page)).toMatch(/icons\/favicon-progress-6\.svg$/);
+  await expect.poll(() => href(page)).toMatch(/icons\/favicon-progress-2\.svg$/);
   if (withApi) expect(await badge(page)).toBe(1);
 
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.clock.runFor(10_000);
-  expect(await href(page)).toMatch(/icons\/favicon-progress-6\.svg$/);
+  expect(await href(page)).toMatch(/icons\/favicon-progress-2\.svg$/);
   await page.getByRole('button', { name: 'Resume' }).click();
   await page.clock.runFor(60_000);
   const alert = page.getByTestId('times-up');
