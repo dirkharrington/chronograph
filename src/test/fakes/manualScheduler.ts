@@ -28,6 +28,8 @@ export class ManualScheduler implements Scheduler {
   }
   advance(ms: number): void {
     const target = this.clock.now() + ms;
+    // Fire due callbacks earliest first, setting the clock to each one's due time so the callback sees the right now().
+    // The scan restarts after every callback, so a timeout it schedules inside the window fires in the same advance.
     for (;;) {
       let dueHandle: number | null = null;
       let due: Pending | null = null;

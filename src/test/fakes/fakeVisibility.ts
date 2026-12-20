@@ -21,6 +21,7 @@ export class FakeVisibility implements VisibilitySource {
   /** Becomes visible and fires every wake listener. */
   wake(): void {
     this.visible = true;
+    // Iterate a copy so a listener may unsubscribe while the wake is being delivered.
     for (const listener of [...this.listeners]) listener();
   }
 }

@@ -46,12 +46,14 @@ export function createHarness(
   const backend = new FakeBackend();
   const events = new FakeStorageEvents();
   const storage = createAppStorage({ getBackend: () => backend, events });
+  // Written before the controller is created, so the controller restores it at boot like a reloaded page.
   if (stored !== undefined) storage.write(activeKey, stored);
   const settings = createSettingsStore({ storage, manifest });
   const recents = createRecentsStore({ storage, clock, newId: createFakeIds(), visibility });
   let presetSeq = 0;
   const presets = createPresetsStore({
     storage,
+    // UUID-shaped, like the ids win.crypto.randomUUID gives in the browser build, but deterministic.
     newId: () => `20000000-0000-4000-8000-${String(++presetSeq).padStart(12, '0')}`,
   });
   const audioCalls: string[] = [];

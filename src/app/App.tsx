@@ -121,6 +121,7 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
         data-focus-view={focusOn ? 'on' : undefined}
       >
         {focusOn ? <FocusViewLeave /> : null}
+        {/* Hidden, not unmounted, so typed input and an open recents sheet survive focus view (design 3.14). */}
         <div hidden={focusOn}>
           <TopBar
             settingsButtonRef={settingsButtonRef}

@@ -12,6 +12,7 @@ export class FakeBackend implements KeyValueBackend {
     return this.data.get(key) ?? null;
   }
   setItem(key: string, value: string): void {
+    // QuotaExceededError is the error a browser throws when the store is full.
     if (this.failWrites) throw new DOMException('quota', 'QuotaExceededError');
     this.data.set(key, value);
   }
@@ -33,6 +34,7 @@ export class FakeStorageEvents implements StorageEventSource {
     return this.listeners.size;
   }
   emit(key: string | null, newValue: string | null): void {
+    // Iterate a copy so a listener may unsubscribe while the event is being delivered.
     for (const listener of [...this.listeners]) listener(key, newValue);
   }
 }

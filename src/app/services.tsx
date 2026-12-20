@@ -42,6 +42,7 @@ export function AppServicesProvider(props: {
   children: ReactNode;
 }): React.JSX.Element {
   const { services, children } = props;
+  // Passing the factory (not calling it) creates one announcer per provider mount, not one per render.
   const [announcer] = useState(createAnnouncer);
   const value = useMemo<AppServices>(
     () => ({ ...services, announce: announcer.announce }),
