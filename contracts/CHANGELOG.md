@@ -22,6 +22,9 @@ repository uses this contract. assets.schema.json changes its version only. CSP 
   folds duration and label in; import only when `ownedByNewer` is false; ids lower-cased by the guard; the Esc grace
   restarts whenever the timer count drops, adoption included (`lastStopAtMs` became `lastDropAtMs`); notifications
   follow joins and departures; `capacity: 1` builds show and ring every held timer.
+- Devsecops re-review follow-up (Low, 2026-12-20), still 2.0.0 (unreleased): a stop, Stop all or `capacity: 1` replace
+  removes the id from the start guard's recent starts; the guard re-adds only ids this tab still holds in memory, in
+  their current state, and checks "still held" before "room"; a refusal counts once per id, which then leaves the list.
 - `useRecents().restart` returns `StartResult | null`. A refused or repeated start is not recorded in recents.
 - `shortcutTimer`, `ESC_STOP_GRACE_MS`. `resolveShortcut`, `ShortcutContext` and `ShortcutAction` keep their shapes;
   `ctx.status` is now the status of the timer the key would act on.
