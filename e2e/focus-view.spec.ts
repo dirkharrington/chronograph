@@ -33,6 +33,7 @@ test.describe('focus view', () => {
     await startTimer(page, 'tea 4m');
     await enterButton(page).click();
     // Positive control that headless Chromium grants fullscreen.
+    // Polled: the store only marks fullscreen once the browser's request promise resolves, after the click.
     await expect.poll(() => fullscreenIsRoot(page)).toBe(true);
     await expectFocusLayout(page);
     await expect(live(page)).toHaveText('Focus view on');
@@ -68,6 +69,7 @@ test.describe('focus view', () => {
     await expect.poll(() => fullscreenIsRoot(page)).toBe(true);
     await page.evaluate('document.exitFullscreen()');
     await expect(page.getByRole('banner')).toBeVisible();
+    // Half a second is inside FOCUS_VIEW_ESC_GRACE_MS (1000 ms), so this Esc only leaves focus view (design 3.14).
     await page.clock.runFor(500);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { level: 1, name: 'tea' })).toBeVisible();
@@ -96,6 +98,7 @@ test.describe('focus view', () => {
 
   test('works without fullscreen: the same view in the window', async ({ page }, info) => {
     test.skip(isPhone(info.project.name), 'Keys are a desktop keyboard feature (design 2.3)');
+    // fullscreenEnabled false makes the fullscreen port report itself unavailable, so focus view runs CSS-only.
     await page.addInitScript({
       content:
         "Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false, configurable: true });",
@@ -108,6 +111,7 @@ test.describe('focus view', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('banner')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    // 500 ms + 1000 ms is past the grace window, so this Esc is a normal one and stops the timer.
     await page.clock.runFor(1000);
     await expect(digits(page)).not.toHaveText('0:00');
   });

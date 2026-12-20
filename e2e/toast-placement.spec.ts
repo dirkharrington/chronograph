@@ -77,6 +77,7 @@ test.describe('offline-ready toast placement (B27)', () => {
     const t = await expectClear(page, controls(page));
     const viewport = page.viewportSize();
     expect(viewport).not.toBeNull();
+    // 16 and 64 are the region's inline-end gap (space-4) and its offset under the top bar (56 bar height + space-2).
     expect(t.x + t.width).toBeCloseTo((viewport?.width ?? 0) - 16, 1);
     expect(t.y).toBe(64);
   });

@@ -3,6 +3,8 @@ import { expect, isPhone, openApp, showRecents, startTimer, test, WINDOWS_UA } f
 
 test.use({ userAgent: WINDOWS_UA }); // the Alt tests need a user agent with a free Alt+digit
 
+// Ten words after the pinned timer make eleven in all, one more than the ten-card list holds, so the oldest
+// unpinned card (alpha) is the one that drops.
 const WORDS = [
   'alpha',
   'bravo',

@@ -101,10 +101,12 @@ test.describe('keep the screen awake in focus view', () => {
     await expect(live(page)).toHaveText('Focus view on');
     expect(await log(page)).toEqual(['request:screen']);
 
+    // Focus is one of the app's wake events, but the lock is still held, so it must not ask again.
     await page.evaluate('window.dispatchEvent(new Event("focus"))');
     expect(await log(page)).toEqual(['request:screen']);
 
     // The browser releases the lock when the tab is hidden.
+    // With the sentinel released, isHeld() is false, so the next wake event (visible again) asks a second time.
     await page.evaluate('window.__wl.sentinels[0].released = true');
     await setVisibility(page, 'hidden');
     await setVisibility(page, 'visible');
@@ -126,6 +128,7 @@ test.describe('keep the screen awake in focus view', () => {
     await expect(live(page)).toHaveText('Focus view on');
     await page.getByRole('button', { name: 'Pause' }).click();
     await page.getByRole('button', { name: 'Resume' }).click();
+    // The timer is 5 s; 6 s leaves a margin so the deadline has passed and the alert is up.
     await page.clock.runFor(6000);
     const alert = page.getByTestId('times-up');
     await expect(alert).toBeVisible();

@@ -46,14 +46,18 @@ async function flow(page: Page, withApi: boolean): Promise<void> {
   await expect.poll(() => href(page)).toMatch(/icons\/favicon-progress-0\.svg$/);
   if (withApi) expect(await badge(page)).toBe(2);
 
+  // 20 s of 80 s leaves 60 s, so 6 of 8 eighths remain and the fill icon shows 8 - 6 = 2; the badge is the
+  // minutes left rounded up (2 at the start, 1 now).
   await page.clock.runFor(20_000);
   await expect.poll(() => href(page)).toMatch(/icons\/favicon-progress-2\.svg$/);
   if (withApi) expect(await badge(page)).toBe(1);
 
   await page.getByRole('button', { name: 'Pause' }).click();
+  // One full TAB_INDICATOR_INTERVAL_MS (10 s) passes while paused; the icon must stay where it was.
   await page.clock.runFor(10_000);
   expect(await href(page)).toMatch(/icons\/favicon-progress-2\.svg$/);
   await page.getByRole('button', { name: 'Resume' }).click();
+  // 60 s is exactly what is left (80 s minus the 20 s run), so the timer rings.
   await page.clock.runFor(60_000);
   const alert = page.getByTestId('times-up');
   await expect(alert).toBeVisible();

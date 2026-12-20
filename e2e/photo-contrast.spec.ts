@@ -79,6 +79,8 @@ test.describe('text on photo backgrounds', () => {
   for (const photo of PHOTOS) {
     for (const theme of ['light', 'dark'] as const) {
       test(`${photo.id} (${photo.tone}) in the ${theme} theme`, async ({ page }) => {
+        // Reduced motion removes the layer fade-in and hides the outgoing layer, so the pixels sampled are the settled
+        // photo and not a mid-fade frame.
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await openApp(page, {
           seed: {
@@ -135,6 +137,8 @@ test.describe('text on photo backgrounds', () => {
           type: 'ratios',
           description: `label ${ratios.label.toFixed(2)}, digits ${ratios.digits.toFixed(2)}, recent ${ratios.recent.toFixed(2)}`,
         });
+        // WCAG AA minimums: 3:1 for large text (the label at --font-size-xl and the digits), 4.5:1 for the recents
+        // heading, which is --font-size-lg and so not large.
         expect(ratios.label, 'label >= 3').toBeGreaterThanOrEqual(3);
         expect(ratios.digits, 'digits >= 3').toBeGreaterThanOrEqual(3);
         expect(ratios.recent, 'recent >= 4.5').toBeGreaterThanOrEqual(4.5);
@@ -196,6 +200,7 @@ test.describe('text on photo backgrounds', () => {
     await page.getByRole('button', { name: 'Focus view' }).click();
     await expect(page.getByRole('button', { name: 'Leave focus view' })).toBeVisible();
     await page.evaluate('document.fonts.ready');
+    // Real time, since the fake clock is paused; gives the layout a moment to paint before sampling.
     await page.waitForTimeout(300);
     const [leaveText, leaveBg] = await page.evaluate<string[]>(`(() => {
       const css = getComputedStyle(document.querySelector('[data-testid="focus-view-leave"]'));
