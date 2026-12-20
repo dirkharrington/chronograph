@@ -31,6 +31,7 @@ function setup(specs: [string | null, number][], pinCount = 0, phone = false) {
   layout.value = phone ? 'phone' : 'desktop';
   const h = createHarness(undefined, { device: TAKEN });
   act(() => {
+    // Each add goes to the front, so add in reverse to leave specs[0] as the first card.
     for (const [label, durationSeconds] of [...specs].reverse())
       h.services.recents.add({ label, durationSeconds });
     for (const card of h.services.recents.getSnapshot().slice(0, pinCount))
