@@ -6,26 +6,5 @@
 # that no ignoreUntil is more than 180 days after the run. An entry stops applying on its ignoreUntil date, and the
 # step then fails until the risk is revisited and, if still accepted, re-dated in both places.
 
-# Accepted by the user 2026-12-11 (docs/security/accepted-risks.md): glob 11.1.0 and minimatch 10.2.6, dev-only through
-# workbox-build 7.4.1 under vite-plugin-pwa 2.0.0. They run only at build time on patterns and paths the project sets;
-# no attacker input reaches them and none of their code ships. npm audit --omit=dev reports 0.
-
-[[IgnoredVulns]]
-id = "GHSA-3g3m-2fjr-6pw4"
-ignoreUntil = 2027-03-13T00:00:00Z
-reason = "glob 11.1.0, dev-only (build time, workbox-build 7.4.1); patterns are the project's own, no attacker input, nothing ships. Accepted 2026-12-11, docs/security/accepted-risks.md."
-
-[[IgnoredVulns]]
-id = "GHSA-c6wh-w8c3-cv3g"
-ignoreUntil = 2027-03-13T00:00:00Z
-reason = "glob 11.1.0, dev-only (build time, workbox-build 7.4.1); patterns are the project's own, no attacker input, nothing ships. Accepted 2026-12-11, docs/security/accepted-risks.md."
-
-[[IgnoredVulns]]
-id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2027-03-13T00:00:00Z
-reason = "minimatch 10.2.6, dev-only (build time, workbox-build 7.4.1); patterns are the project's own, no attacker input, nothing ships. Accepted 2026-12-11, docs/security/accepted-risks.md."
-
-[[IgnoredVulns]]
-id = "GHSA-c859-jr93-m5j4"
-ignoreUntil = 2027-03-13T00:00:00Z
-reason = "minimatch 10.2.6, dev-only (build time, workbox-build 7.4.1); patterns are the project's own, no attacker input, nothing ships. Accepted 2026-12-11, docs/security/accepted-risks.md."
+# Nothing is accepted at present. To accept one, replace this line with an [[IgnoredVulns]] table per advisory.
+IgnoredVulns = []
