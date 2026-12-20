@@ -90,13 +90,15 @@ export function Background() {
         ? rotState.id
         : shownBackgroundId(settings, photoIds, clock.now());
 
-  // `layers` holds the photo on show plus, only while a change fades in, the one it replaces underneath: at most two.
+  // `layers` holds the photo on show plus the one it replaced, underneath, until the fade ends: at most two. With
+  // reduced motion no fade ends, so the old one stays until the next change and CSS hides it.
   // An id the manifest doesn't know leaves no layer, so the plain theme colour shows.
   const [layers, setLayers] = useState<readonly Layer[]>(() => {
     const first = findBackground(manifest, displayedId);
     return first === undefined ? [] : [{ n: 1, id: first.id }];
   });
-  // Layers are derived from `displayedId` during render, not in an effect, so no render pairs a new id with old layers.
+  // Layers are derived from `displayedId` during render, not in an effect, so no commit pairs a new id with old layers
+  // (React discards this pass and renders again).
   const [seenId, setSeenId] = useState(displayedId);
   if (seenId !== displayedId) {
     setSeenId(displayedId);
