@@ -30,7 +30,7 @@ export function tabIndicatorFor(
   if (state.status === 'ringing') return { icon: 'alert', badge: 'flag' };
   const r = remainingMs(state, now);
   const s = state.segmentMs;
-  // Rounding up keeps the full ring until the first eighth has gone; a zero-length segment shows it full.
+  // Eighths left, rounded up: stays 8 until the first eighth has gone. A zero-length segment counts as 8 left.
   const raw = s > 0 ? Math.ceil((8 * r) / s) : 8;
   const left = Math.min(Math.max(raw, 1), 8);
   const icon = (direction === 'drain' ? left : 8 - left) as TabIconStep;
@@ -108,7 +108,7 @@ export function startTabIndicator(deps: {
     lastState = state;
     lastDirection = settings.getSnapshot().progressDirection;
     const { icon, badge } = tabIndicatorFor(state, clock.now(), lastDirection);
-    // Only touch the DOM and badge API when a value changed; apply() also runs on every wake and timer tick.
+    // Only touch the DOM and badge API when a value changed; apply() also runs on every wake and every 10 s.
     if (icon !== lastIcon) {
       lastIcon = icon;
       port.setIcon(tabIconFile(icon));
