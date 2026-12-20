@@ -13,4 +13,6 @@ F17 SettingsDialog (branch worktree-agent-a4788e08fb0c930b2, head 2101dcd) revie
 - CSS: no url()/@import; the phone block is the literal MEDIA.phone string.
 - Note (Info, ux-frontend): the hostile-scheme test only uses ftp:; javascript:/data:/protocol-relative/whitespace cases are untested, so a regex regression (e.g. dropping `^`) would pass.
 
+- 2026-12-13 feat/sound-preview-bell b45e3e3: preview button -> inline static SVG bell (no href/url()), name via srOnly span + title; tokens only; scan 5/5 clean. PASS.
+
 **Why:** If credits ever come from user input or a remote source, safeHref becomes a real XSS boundary. **How to apply:** re-review the Credits sink if manifest stops being bundle-only. Related: [[background-css-sink-review]], [[recents-ui-review]].

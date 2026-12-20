@@ -23,3 +23,41 @@
 - [README docs review](readme_docs_review.md) — f61facb + 5cb82ef PASS WITH NOTES; scanner-claim Low closed; wiki link off-branch; JPEG strip method
 - [Photo text contrast review](photo_text_contrast_review.md) — 761137f PASS; data-bg boolean-derived, scoped axe disable, scratch-copy needs git index for bidi test
 - [D7b live check review](d7b_live_check_review.md) — 88727be + 98f0cf9 PASS WITH NOTES; raw fetch at SHA accepted; (b)/(c) HTML-parse fail-opens Low; probe harness
+- [CSP guard reporter review](csp_guard_reporter_review.md) — 2a4942d..ba1aa21 PASS WITH NOTES; residual: dynamic reporter import, destructured extend, named chromium import, playwright-core
+- [B1 adjust timer review](b1_adjust_timer_review.md) — 6e6a889 PASS WITH NOTES; reducer fuzz vs v1 guard harness; paused-at-0:00 + allowed (Info)
+- [D5 gitleaks/osv review](d5_gitleaks_osv_review.md) — 9a7b52b + 0e5eee6 PASS WITH NOTES; date-bound and D2-comment Lows closed; attr/title `<!--` Info
+- [B21 settings cog review](b21_settings_cog_review.md) — 1ec3056 PASS; inline-SVG icon review method (no href/url/style, e2e names)
+- [B23 sticky header review](b23_sticky_settings_header_review.md) — 04c177b PASS; CSS+e2e method, e2e import-ban stdin probe; hook writes verdict JSON
+- [B5 cross-browser e2e review](b5_cross_browser_e2e_review.md) — 136a216 PASS WITH NOTES; required checks via rulesets API; framed skip too broad (Low)
+- [B22 clear label review](b22_clear_label_review.md) — 2ebce01 PASS; storage null-label guard, recents only in start(), label-mutating event checklist
+- [B20/B18 display review](b20_b18_display_review.md) — 3371b21 PASS; displayKey guard, rotation timer/layer bounds, crossfade contrast convexity
+- [B4 pinned timers review](b4_pinned_timers_review.md) — 582abb4 PASS WITH NOTES; pins guard shares recents helpers; dupe purge only on start (Info)
+- [B7 editable presets review](b7_editable_presets_review.md) — 72f1d97 PASS WITH NOTES; decodeSavedList shared; gated write still adopts (Info)
+- [iOS audio review](ios_audio_review.md) — 2706c54 PASS WITH NOTES; recovery gated on 'ready'; playback session pauses music (Info)
+- [Cross-browser e2e fix review](cross_browser_e2e_fix_review.md) — 7b86e75 PASS WITH NOTES (WebKit route fixture); f6a1817 offline skips, 9c48479 subpixel round PASS; 2a6b164 Firefox sound-check skip; fc9689d focus-view announce skip PASS
+- [B24/B25 sound review](b24_b25_sound_review.md) — 33fc7d3 PASS WITH NOTES, B25c f95e52c PASS; first-tap Start claims after capture unlock (Info); Escape-on-phone probe
+- [B8 shortcut review](b8_shortcut_review.md) — 181dfb7 PASS WITH NOTES; UA regex, cast fail-soft, builder set repo-local user.email (Info)
+- [PWA update check review](pwa_update_check_review.md) — bc95321 PASS WITH NOTES; same-origin update(), prompt mode intact, dev StrictMode watcher leak (Info)
+- [B12 clear recents review](b12_clear_recents_review.md) — 9d82628 PASS WITH NOTES; gated remove, wake never writes, commit no read-before-write (Info)
+- [B10 rename review](b10_rename_review.md) — 1ea173e + 9e943f0 PASS; storable() implies isLabel; local screenshot path broke CI
+- [B29a WebKit TLS review](b29a_webkit_tls_review.md) — c617c88 PASS WITH NOTES; e2e CA probe method; indented detail line is not command-safe (Low)
+- [B29c WebKit offline review](b29c_webkit_offline_review.md) — 377f8ea PASS; shim removal checks; framed.spec route.fetch not a risk
+- [B27 toast placement review](b27_toast_placement_review.md) — 0530b1e PASS WITH NOTES; pointer-events pass-through method; no phone e2e clicks update toast
+- [CI test-speed review](ci_test_speed_review.md) — ed9b3e6 PASS WITH NOTES (bg install before signatures Low, newline Info); both closed at b62c35a PASS; 30a9fd5 3-job split + aggregate check PASS WITH NOTES; 02a8ab0 shards + static/unit split PASS; 2c6191a 6+3 shards PASS; 209cf2b shard-balance PASS; e3b16f3 unit-app/unit-tools split PASS; 435b4e3 weighted shards PASS; 3830c5f phone weights PASS; 2db0ad3 lint-job split PASS WITH NOTES
+- [Playwright image review](playwright_image_review.md) — f07e31c PASS WITH NOTES, 0607be9 PASS, c5caed7 PASS (Dependabot note); MCR digest HEAD method; ruby YAML diff
+- [B29a probe output review](b29a_probe_output_review.md) — aad24df PASS WITH NOTES (v1 `##[` mid-line Low); closed at 51a472c PASS
+- [Dependabot TS7 ignore review](dependabot_ts7_ignore_review.md) — 22e6ffb PASS; ignore also filters security updates; YAML dict-equality comment-only check
+- [E2E no-container review](e2e_no_container_review.md) — e470ec1 PASS WITH NOTES; zip hash before unzip, registry launch facts, XDG_CACHE_HOME Info, probe harness
+- [Vitest pools review](vitest_pools_review.md) — e21c9df PASS; list/run/coverage parity vs main worktree, vmThreads isolation probe + negative control
+- [F21 E2E review](f21_e2e_review.md) — 9862e5c, 4da3384, 365adb2 PASS WITH NOTES; import-ban residuals (dynamic/helper), networkidle no-op
+- [D5 gitleaks/osv review](d5_gitleaks_osv_review.md) — 9a7b52b PASS WITH NOTES; .gitleaksignore auto-load, osv expiry probes, D2 accepts comments
+- [B29b HTTPS preview review](b29b_https_preview_review.md) — eb4a7d9 PASS WITH NOTES; dist byte-identity method; merge B29a first (project gate)
+- [Focus view review](focus_view_review.md) — B9 30316cc PASS; Esc-never-stops reasoning, fullscreen reject paths, wall-clock grace Info
+- [Test speed split review](test_speed_split_review.md) — 62d52c9 PASS WITH NOTES; src/ tests/ filter partition + coverage probe; PREBUILT dormant in ci.yml
+- [CSP guard reporter review](csp_guard_reporter_review.md) — 2a4942d PASS WITH NOTES; annotation forgeable, CLI --reporter drops it, wiring-check fix
+- [B19 presets-always review](b19_presets_always_review.md) — dc4cd42 PASS; scrim alpha monotonic for white text; chip hover glass on photos unmeasured (Info)
+- [B28 preset buttons review](b28_preset_buttons_review.md) — 6dc68c8 PASS; ellipsis keeps full name in AT + aria-label; title mouse-only Info
+- [test:ci parallel review](test_ci_parallel_review.md) — e5581a2 PASS WITH NOTES; split-parity (line multiset + JSON titles), stub-vitest exit probe, zsh harness trap
+- [B30 bell-left review](b30_bell_left_review.md) — f9b04a5 PASS WITH NOTES; layout-only, no clipping at 360, spec lacks right-edge check
+- [B26 keep-awake review](b26_keep_awake_review.md) — f027e46 PASS; wake lock race analysis, gesture-order dependency, drawio/PNG check method
+- [Comments-only review](comments_only_review.md) — 6102dab state stores PASS, d4f6788 timer PASS WITH NOTES, 497fa1f panels PASS, tests abea7bb BLOCK (F0c comment), fixed at f83e361 PASS, e2e 097487b PASS WITH NOTES (seed lateness at boot), fixed at 9c64881 PASS; method: token-equality check, then verify each claim against code and callers

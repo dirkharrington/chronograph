@@ -13,3 +13,6 @@ fix/photo-text-contrast (head 761137f, base main d746410) reviewed 2026-12-12: P
 - Verdict files are written by the `report` hook from the final Verdict/Branch lines (team_hooks.py ~l.580); devsecops can't write .team/ directly.
 
 Related: [[f21-e2e-review]], [[background-css-sink-review]].
+
+<!-- merged from agent-aaf85074d82a78d5b -->
+- perf/e2e-photo-contrast 736971f (2026-12-15) PASS: worstRatio's luminance + top-5% mean moved into the scratch page; maths matches Node `lum`/`toLinear` (still used at l.403), thresholds 3/3/4.5 unchanged, only the base64 PNG is interpolated.
