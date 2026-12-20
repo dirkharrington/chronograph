@@ -27,6 +27,7 @@ const TAKEN = { appleTouch: false, mobile: false, audioSession: false, altDigits
 function setup(specs: [string | null, number][]) {
   const h = createHarness(undefined, { device: TAKEN });
   act(() => {
+    // Each add goes to the front, so add in reverse to leave specs[0] as the first card.
     for (const [label, durationSeconds] of [...specs].reverse())
       h.services.recents.add({ label, durationSeconds });
   });

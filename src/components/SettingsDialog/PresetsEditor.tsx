@@ -6,6 +6,7 @@ import { usePresets } from '../../presets/usePresets';
 import { PARSE_MESSAGES } from '../CommandBar/ParsePreview';
 import styles from './SettingsDialog.module.css';
 
+// A typing aid only, like the command bar's limit: parseDuration enforces the real limits (design 3.1).
 const MAX_ENTRY_LENGTH = 160;
 const NEW_FOCUS = 'new';
 
@@ -27,6 +28,7 @@ function judge(
   if (!result.ok) return { text: PARSE_MESSAGES[result.error], ok: false, spec: null };
   const spec = { label: result.label, durationSeconds: result.seconds };
   const key = recentKey(spec);
+  // `exceptId` is the preset being edited, so saving it unchanged is not reported as a duplicate of itself.
   if (items.some((p) => p.id !== exceptId && recentKey(p) === key)) {
     return { text: 'Already a preset', ok: false, spec };
   }

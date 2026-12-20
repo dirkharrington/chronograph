@@ -64,6 +64,7 @@ export function SettingsDialog({
       className={styles['dialog']}
       aria-labelledby="settings-title"
       data-testid="settings-dialog"
+      // The native close event also fires for Esc, so this is what keeps the parent's `open` in step with the dialog.
       onClose={() => {
         onClose();
         returnFocusRef?.current?.focus();
@@ -242,6 +243,7 @@ function SettingsBody({ onClose }: { readonly onClose: () => void }) {
                   name="background"
                   className={styles['tileInput']}
                   value={bg.id}
+                  // While rotating, only the Rotate tile reads as selected; choosing a fixed tile turns rotation off.
                   checked={!rotating && settings.backgroundId === bg.id}
                   onChange={() => update({ backgroundId: bg.id, rotation: null })}
                 />

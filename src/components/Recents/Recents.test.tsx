@@ -29,6 +29,7 @@ function setup(phone = false, altDigitsTaken = false) {
 
 function seed(h: Harness, specs: [string | null, number][]) {
   act(() => {
+    // Each add goes to the front, so add in reverse to leave specs[0] as the first card.
     for (const [label, durationSeconds] of [...specs].reverse())
       h.services.recents.add({ label, durationSeconds });
   });
