@@ -22,6 +22,7 @@
 # Needs RUNNER_TEMP (absolute, outside GITHUB_WORKSPACE), openssl and sudo (GitHub-hosted Ubuntu runner).
 
 set -euo pipefail
+# Set before any key is written, so no key is ever readable by another user, not even briefly.
 umask 077
 
 fail() {
@@ -144,6 +145,8 @@ done
 echo "e2e-tls: localhost.key and untrusted.key are mode 600"
 
 # Trust the CA in the runner's system store for the rest of this (ephemeral) job.
+# install -m, not cp: the umask above left ca.crt at mode 600, and a root-owned copy of that would be unreadable to the
+# job's own user.
 sudo install -m 0644 ca.crt /usr/local/share/ca-certificates/chronograph-e2e-ca.crt
 sudo update-ca-certificates
 openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt -purpose sslserver -verify_hostname localhost localhost.crt

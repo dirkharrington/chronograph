@@ -73,6 +73,7 @@ for repo in Me/me.github.io Me/chronograph; do
   got=0
   out="$(env -i PATH=/nonexistent GITHUB_REPOSITORY_OWNER=Me CHRONOGRAPH_BASE=/ GITHUB_REPOSITORY="$repo" \
     "$bash_bin" "$script" 2>&1)" || got=$?
+  # The error is matched anywhere, not only at the start as in expect(): bash's own "tr: command not found" comes first.
   if [ "$got" -eq 1 ] && [[ "$out" == *'::error title=check-base::'* ]] && [[ "$out" != *'check-base: base '* ]]; then
     echo "ok   base / with no tr on PATH, $repo (exit $got)"
   else
@@ -83,6 +84,7 @@ done
 
 # The guard echoes no environment value: a hostile value must not reach the output.
 total=$((total + 1))
+# The newline matters: echoed, it would put `::warning::` at the start of a line, where the runner reads commands.
 output="$(env -i PATH="$PATH" GITHUB_REPOSITORY_OWNER=Me CHRONOGRAPH_BASE=/ \
   GITHUB_REPOSITORY=$'Me/x\n::warning::injected' bash "$script" 2>&1)" || true
 if [[ "$output" == *injected* ]]; then

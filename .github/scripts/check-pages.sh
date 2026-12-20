@@ -40,6 +40,7 @@
 # Output is fixed text: no fetched content and no part of the argument is printed (curl's own errors are silenced), so
 # nothing from the network can start a workflow command. Exit 0 only when every assertion passes, else 1.
 
+# No -e: a failed assertion is counted and the rest still run, and grep exits 1 when it only means "none found".
 set -u
 
 failures=0
@@ -103,6 +104,7 @@ expected_hash EXPECT_MANIFEST_SHA256 "${EXPECT_MANIFEST_SHA256-}"
 
 tmp="$(mktemp -d)" || { echo "FAIL: mktemp failed"; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
+# dash, unlike bash, skips the EXIT trap when a signal kills it; exiting from a signal trap makes the clean-up run.
 trap 'exit 1' HUP INT TERM
 
 lower() { LC_ALL=C tr '[:upper:]' '[:lower:]'; }
@@ -210,6 +212,7 @@ esac
 
 # --- (f) http to https ----------------------------------------------------------------------------------------------
 fetch '=http' "http://$host$base" http
+# Not header(): it lower-cases the value, and a path is case-sensitive.
 location="$(tr -d '\r' <"$tmp/http.head" | sed -n 's/^[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*//p' | tail -n 1)"
 if [ "$code" = 301 ] && [ "$location" = "$page_url" ]; then
   ok "(f) http:// answers 301 with location equal to page_url"

@@ -18,6 +18,7 @@ set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/check-pages.sh"
 shell_bin="${CHECK_PAGES_SH:-sh}"
+# An absolute path, because the restricted-PATH cases at the end have no shell on PATH.
 shell_path="$(command -v "$shell_bin")"
 failures=0
 total=0
@@ -25,6 +26,7 @@ total=0
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# .example is reserved (RFC 2606) and never resolves, so a request that got past the stub couldn't reach a real site.
 host=pages.example
 page_url="https://$host/chronograph/"
 
@@ -70,6 +72,7 @@ STUB
 chmod +x "$work/stub/curl"
 
 # --- fixtures ------------------------------------------------------------------------------------------------------
+# Must stay the same mapping as `key` in the stub: if they differ, every fixture looks like an unreachable host.
 key_of() { printf '%s' "$1" | tr -c 'A-Za-z0-9' '_'; }
 
 # serve <site> <url> <status line> <content-type or -> [<extra header line>]; the body is read from stdin.
@@ -120,6 +123,7 @@ good_site() {
   printf '%s\n' 'self.workbox.precacheAndRoute([{url:"index.html",revision:"1"},{url:"assets/index-a1.js",revision:null},{url:"assets/index-b2.css",revision:null},{url:"assets/bg-c3.webp",revision:null},{url:"icons/icon-192.png",revision:"1"}]);' \
     | serve "$site" "${u}sw.js" "HTTP/2 200" "application/javascript; charset=utf-8"
   : | serve "$site" "http://$host/chronograph/" "HTTP/1.1 301 Moved Permanently" - "location: $u"
+  # Placeholder bodies: (g) checks an asset's status and type only, except that it searches the .css for .woff2.
   echo 'export{};' | serve "$site" "https://$host/chronograph/assets/index-a1.js" "HTTP/2 200" "application/javascript; charset=utf-8"
   echo 'body{margin:0}' | serve "$site" "https://$host/chronograph/assets/index-b2.css" "HTTP/2 200" "text/css; charset=utf-8"
   echo 'RIFF' | serve "$site" "https://$host/chronograph/assets/bg-c3.webp" "HTTP/2 200" "image/webp"
@@ -144,6 +148,7 @@ run_case() {
   h_sw="$(sha "$(body_path "$site" "${page_url}sw.js")" 2>/dev/null || true)"
   h_manifest="$(sha "$(body_path "$site" "${page_url}manifest.webmanifest")" 2>/dev/null || true)"
   envs=(EXPECT_INDEX_SHA256="$h_index" EXPECT_SW_SHA256="$h_sw" EXPECT_MANIFEST_SHA256="$h_manifest")
+  # --env appends: env(1) takes the last value of a repeated name, so a case's own hash replaces the default above.
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --path) path="$2"; shift 2 ;;
@@ -157,6 +162,7 @@ run_case() {
   total=$((total + 1))
   log="$work/requests.log"
   : >"$log"
+  # ${args[@]+...}: macOS ships bash 3.2, where set -u rejects an empty array (the "none" argument case).
   out="$(env -i PATH="$path" STUB_SITE="$site" STUB_LOG="$log" "${envs[@]}" \
     "$shell_path" "$script" ${args[@]+"${args[@]}"} 2>&1)" || got=$?
 
@@ -218,6 +224,7 @@ arg_case "host with a port" "page_url host" "https://$host:8443/chronograph/"
 arg_case "dot-dot segment" "page_url path" "https://$host/chronograph/../x/"
 arg_case "dot segment" "page_url path" "https://$host/./chronograph/"
 arg_case "empty segment" "page_url path" "https://$host//chronograph/"
+# No (g) woff2 in the list: with nothing fetched, no source lists a font, which passes as "none shipped".
 run_case "argument: root base / is a valid form (fails only on the fixture's content)" "$site" 1 \
   "(a)"$'\n'"(b)"$'\n'"(c)"$'\n'"(d)"$'\n'"(e)"$'\n'"(f)"$'\n'"(g) js"$'\n'"(g) css"$'\n'"(g) webp"$'\n'"(g) svg"$'\n'"(g) png"$'\n'"(h) index.html"$'\n'"(h) sw.js"$'\n'"(h) manifest" \
   -- "https://$host/"
@@ -240,6 +247,7 @@ for pair in "index.html:$page_url" "sw.js:${page_url}sw.js" "manifest.webmanifes
   url="${pair#*:}"
   s="$(new_site "mismatch-$name")"
   built="$(sha "$(body_path "$s" "$url")")"
+  # A trailing space is harmless in HTML, JavaScript and JSON, so no other assertion can notice the change.
   printf ' ' >>"$(body_path "$s" "$url")"
   var=EXPECT_INDEX_SHA256
   case "$name" in sw.js) var=EXPECT_SW_SHA256 ;; manifest.webmanifest) var=EXPECT_MANIFEST_SHA256 ;; esac
@@ -251,6 +259,8 @@ s="$(new_site csp-comment-only)"
 index_html "" "<!-- $csp -->" | serve "$s" "$page_url" "HTTP/2 200" "text/html; charset=utf-8"
 run_case "CSP meta only inside a comment" "$s" 1 "(b) index must hold no HTML comment"
 
+# check-pages.sh counts metas as text, commented or not. Above, the hidden one is the only one, so the count passes and
+# the comment rule alone catches it; here there are two, so both (b) lines fail.
 s="$(new_site csp-comment-extra)"
 index_html $'\n    <!-- <meta http-equiv="Content-Security-Policy" content="default-src *"> -->' \
   | serve "$s" "$page_url" "HTTP/2 200" "text/html; charset=utf-8"
@@ -287,11 +297,13 @@ index_html $'\n    <META NAME=referrer CONTENT=origin>' | serve "$s" "$page_url"
 run_case "weaker referrer meta after the real one, upper-case and unquoted" "$s" 1 "(c)"
 
 # Redirects are never followed: a 3xx fails its assertion and its target is never requested.
+# An empty index also loses the svg, which only index.html lists; the .js and .css are still found in the precache list.
 s="$(new_site redirect-index)"
 : | serve "$s" "$page_url" "HTTP/2 301" "text/html; charset=utf-8" "location: https://elsewhere.example/chronograph/"
 run_case "index answers 301 (not followed)" "$s" 1 \
   "(a)"$'\n'"(b)"$'\n'"(c)"$'\n'"(g) svg" --not-requested "https://elsewhere.example/chronograph/"
 
+# The webp is listed only in the precache list, so an empty sw.js loses it too.
 s="$(new_site redirect-sw)"
 : | serve "$s" "${page_url}sw.js" "HTTP/2 302" "application/javascript" "location: https://$host/chronograph/other-sw.js"
 run_case "sw.js answers 302 (not followed)" "$s" 1 \
@@ -368,6 +380,7 @@ fi
 # Missing tools: a PATH with only the tools the script needs, minus one. Exit 1 before any request.
 tools="$work/tools"
 mkdir -p "$tools"
+# rm and cp aren't in check-pages.sh's own list of required tools: its exit trap uses rm and the stub uses cp.
 for t in jq grep sed tr tail mktemp rm cp sha256sum shasum; do
   if p="$(command -v "$t")"; then ln -s "$p" "$tools/$t"; fi
 done
