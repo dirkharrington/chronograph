@@ -1,3 +1,4 @@
+/* Sits higher than the bar height, where toasts start, so a desktop toast never covers it (design 3.14.4). */
 .leave {
   position: fixed;
   inset-block-start: var(--space-3);
@@ -33,6 +34,7 @@
   height: var(--space-5);
 }
 
+/* Visually hidden, still in the accessibility tree: the button's name. */
 .srOnly {
   position: absolute;
   width: var(--border-thin);

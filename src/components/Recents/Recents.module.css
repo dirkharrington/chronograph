@@ -11,6 +11,7 @@
   color: var(--color-text-direct);
 }
 
+/* These rings are drawn on the page or photo itself, so they use the -direct colour. */
 .heading:focus-visible,
 .chip:focus-visible,
 .handle:focus-visible {
@@ -18,6 +19,7 @@
   outline-offset: var(--focus-width);
 }
 
+/* These controls sit inside a card, so they use the surface ring colour, though a ring can pass its edge. */
 .restart:focus-visible,
 .rename:focus-visible,
 .pin:focus-visible,
@@ -37,6 +39,7 @@
   flex: 1;
 }
 
+/* Phone only: Clear at the top of the open sheet, at the inline end (design 2.1). */
 .sheetAction {
   display: flex;
   justify-content: flex-end;
@@ -64,6 +67,7 @@
   max-width: 100%;
 }
 
+/* A long preset name ends in an ellipsis instead of widening the row. */
 .chip {
   min-width: var(--target-min);
   max-width: min(100%, calc(var(--card-min) * 2));
@@ -85,6 +89,7 @@
   background: var(--color-surface-glass);
 }
 
+/* At most ten cards, so five columns make two rows on desktop. */
 .grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -108,6 +113,7 @@
   background: var(--color-surface);
 }
 
+/* Grows to fill the card above the icon buttons, so most of the card restarts the timer. */
 .restart {
   display: flex;
   flex: 1;
@@ -204,6 +210,7 @@
 }
 
 @media (max-width: 639.98px) {
+  /* Two classes, so this wins over the .grid rule for narrower layouts above. */
   .sheet .grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -237,6 +244,7 @@
   font-family: var(--font-sans);
 }
 
+/* Reuses a scrim token: colour literals belong only in tokens.css (design 7). */
 .dialog::backdrop {
   background: var(--scrim-on-light-photo);
 }
@@ -333,6 +341,7 @@
   border-color: var(--color-accent);
 }
 
+/* Two classes, and placed after .button:hover, so neither .button nor its hover changes these colours. */
 .button.dangerButton {
   border-color: var(--color-danger);
   background: var(--color-danger);
@@ -342,6 +351,7 @@
 @media (max-width: 639.98px) {
   .dialog {
     max-width: none;
+    /* Pushed down to the bottom edge, which is why that edge loses its border and corners. */
     margin: auto 0 0;
     border-bottom: 0;
     border-radius: var(--radius-l) var(--radius-l) 0 0;

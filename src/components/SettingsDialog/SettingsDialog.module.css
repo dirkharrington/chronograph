@@ -18,6 +18,7 @@
   font-family: var(--font-sans);
 }
 
+/* Reuses a scrim token: colour literals belong only in tokens.css (design 7). */
 .dialog::backdrop {
   background: var(--scrim-on-light-photo);
 }
@@ -50,6 +51,7 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* Fieldset reset. Browsers also give a fieldset a content-based minimum width, which would stop it shrinking. */
 .group {
   display: flex;
   flex-direction: column;
@@ -112,11 +114,13 @@
   cursor: pointer;
 }
 
+/* An inset shadow thickens the border without changing the row's size. */
 .choice:has(.radio:checked) {
   border-color: var(--color-accent);
   box-shadow: inset 0 0 0 var(--border-thin) var(--color-accent);
 }
 
+/* The ring goes on the whole row or tile, because the label is the target and a tile's radio is invisible. */
 .choice:has(.radio:focus-visible),
 .tile:has(.tileInput:focus-visible) {
   outline: var(--focus-width) solid var(--color-focus);
@@ -203,6 +207,7 @@
   accent-color: var(--color-accent);
 }
 
+/* Reserved width and equal-width figures, so the slider keeps its size as the number changes. */
 .value {
   min-width: var(--space-7);
   text-align: end;
@@ -249,6 +254,7 @@
   background: var(--color-accent);
 }
 
+/* `thumb` names two things in this file, the switch's knob and a tile's photo, so each is scoped by its parent. */
 .track .thumb {
   width: var(--space-3);
   height: var(--space-3);
@@ -289,6 +295,7 @@
   box-shadow: 0 0 0 var(--focus-width) var(--color-accent);
 }
 
+/* Invisible but still there, over the whole tile: the native radio keeps its click, keyboard and focus behaviour. */
 .tileInput {
   position: absolute;
   inset: 0;
@@ -309,6 +316,7 @@
   font-size: var(--font-size-sm);
 }
 
+/* Visually hidden, still in the accessibility tree: names for the icon buttons and photo tiles. */
 .srOnly {
   position: absolute;
   width: var(--border-thin);
@@ -366,6 +374,7 @@
   gap: var(--space-2);
 }
 
+/* A zero basis makes a long name shrink, so Edit and Remove stay on its line at phone width (B28). */
 .presetText {
   flex: 1 1 0;
   min-width: 0;
@@ -378,6 +387,7 @@
   flex: none;
 }
 
+/* Two classes, so this wins over .presetInput below: Save and Cancel stay beside the field (B28). */
 .presetRow .presetInput {
   flex: 1 1 0;
 }
@@ -427,6 +437,7 @@
 }
 
 .hint {
+  /* A line of its own inside a wrapping preset row. */
   flex-basis: 100%;
   margin: 0;
   font-size: var(--font-size-sm);
@@ -448,6 +459,7 @@
 @media (max-width: 639.98px) {
   .dialog {
     max-width: none;
+    /* Pushed down to the bottom edge, which is why that edge loses its border and corners. */
     margin: auto 0 0;
     border-bottom: 0;
     border-radius: var(--radius-l) var(--radius-l) 0 0;
@@ -491,6 +503,7 @@
   overflow-wrap: anywhere;
 }
 
+/* The wording also says it is a problem, so colour is never the only cue (design 3.13.3). */
 .soundCheckProblem {
   border-inline-start-color: var(--color-danger);
 }

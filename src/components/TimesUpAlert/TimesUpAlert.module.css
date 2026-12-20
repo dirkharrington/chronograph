@@ -1,3 +1,4 @@
+/* Covers the whole screen: the size, margin and border rules undo the browser's own dialog styles. */
 .dialog {
   position: fixed;
   inset: 0;
@@ -15,6 +16,7 @@
   justify-content: center;
 }
 
+/* Only while open: a display on .dialog itself would override the browser's rule that hides a closed dialog. */
 .dialog[open] {
   display: flex;
 }
@@ -51,6 +53,7 @@
 .label {
   margin: 0;
   font-size: var(--font-size-lg);
+  /* A label can be 40 characters with no space to break at. */
   overflow-wrap: anywhere;
 }
 
@@ -111,6 +114,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* The ring stays, without the pulse (design 2.1). */
   .ring {
     animation: none;
   }

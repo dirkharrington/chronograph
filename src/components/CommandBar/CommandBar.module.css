@@ -30,6 +30,7 @@
 
 .input {
   flex: 1;
+  /* A text input has a built-in width; without this the row couldn't shrink on a phone. */
   min-width: 0;
   min-height: var(--target-min);
   padding: 0 var(--space-4);
