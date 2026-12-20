@@ -30,7 +30,7 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B24                        | Done (design PR #40, build PR #41)                                                          |
 | B25                        | Done (PR #40, #41; on-sound shipped in PR #43 after the iPhone checklist passed 2026-12-14) |
 | B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal                         |
-| B16                        | Designed (design PR pending, contract 2.0.0, ADR 0012); awaiting agreement, Q63-Q64         |
+| B16                        | Agreed 2026-12-20 (design PR #123, contract 2.0.0, ADR 0012); build not started             |
 | B26                        | Done (design PR #61, build PR #65; real-device checks WL1-WL5 passed 2026-12-15)            |
 | B27                        | Done (PR #67)                                                                               |
 | B28                        | Done (PR #68)                                                                               |
@@ -267,7 +267,7 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 ## Release groupings
 
 - **Done:** B1, B4, B5, B6, B7, B8, B9, B10, B12, B18 to B30.
-- **Designed, awaiting agreement:** B16.
+- **Agreed, build not started:** B16.
 - **Next:** B13 (accepted; reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 

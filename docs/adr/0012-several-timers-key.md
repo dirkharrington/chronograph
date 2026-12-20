@@ -1,6 +1,6 @@
 # ADR 0012: Several timers live in a new key, `chronograph.timers`, and every change re-reads it first
 
-- Status: Proposed (backlog B16, contract 2.0.0)
+- Status: Accepted by the user 2026-12-20 (backlog B16, contract 2.0.0)
 - Date: 2026-12-20
 
 ## Context
