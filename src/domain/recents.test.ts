@@ -35,6 +35,7 @@ describe('recentKey', () => {
     expect(recentKey({ label: 'Tea', durationSeconds: 240 })).toBe('tea|240');
     expect(recentKey({ label: null, durationSeconds: 90 })).toBe('|90');
   });
+  // A fixed root locale keeps the key independent of the device language (Turkish would map I to a dotless i).
   it('lower-cases with the root locale', () => {
     expect(recentKey({ label: 'Iİ', durationSeconds: 1 })).toBe(
       'Iİ'.toLocaleLowerCase('und') + '|1',

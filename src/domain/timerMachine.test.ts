@@ -409,6 +409,7 @@ describe('timerReducer: adjust (B1)', () => {
   });
 
   it('keeps invariants over 1000 seeded states and deltas', () => {
+    // A fixed-seed generator, so a failure reproduces exactly.
     let seed = 12345;
     const rnd = () => {
       seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;
