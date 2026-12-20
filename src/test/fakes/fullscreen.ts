@@ -23,6 +23,7 @@ export function createFakeFullscreen(availableValue = false): FakeFullscreen {
     available: () => fake.availableValue,
     isActive: () => fake.active,
     request() {
+      // The counters are readonly for tests; only the fake itself updates them.
       (fake as { requests: number }).requests += 1;
       return new Promise<boolean>((resolve) => pending.push(resolve));
     },
@@ -39,6 +40,7 @@ export function createFakeFullscreen(availableValue = false): FakeFullscreen {
       const resolve = pending.shift();
       if (granted) fake.active = true;
       resolve?.(granted);
+      // Two microtask turns let code awaiting the request resume before the test asserts.
       await Promise.resolve();
       await Promise.resolve();
     },

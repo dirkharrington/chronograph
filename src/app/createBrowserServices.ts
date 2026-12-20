@@ -61,6 +61,8 @@ export function createStorageEvents(win: Window): StorageEventSource {
 function createVisibility(win: Window): VisibilitySource {
   return {
     isVisible: () => win.document.visibilityState === 'visible',
+    // Wake signals: the tab turning visible, a page restored from the back/forward cache (pageshow) and window focus
+    // (design Q47). Only visibilitychange is filtered on visibility; pageshow and focus call the listener as they come.
     onWake(listener) {
       const onVisibility = (): void => {
         if (win.document.visibilityState === 'visible') listener();
@@ -167,6 +169,7 @@ export function createBrowserServices(
     visibility,
     getSettings: () => settings.getSnapshot(),
   });
+  // Built after the alarm and settings: the ring callbacks below call the alarm, which reads settings when it rings.
   const controller = createTimerController({
     clock,
     scheduler,

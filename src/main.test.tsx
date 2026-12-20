@@ -16,6 +16,7 @@ beforeEach(() => {
   root.id = 'root';
   document.body.append(root);
   document.documentElement.removeAttribute('data-theme');
+  // main.tsx does its work when imported, so each test needs a fresh evaluation of it.
   vi.resetModules();
 });
 
