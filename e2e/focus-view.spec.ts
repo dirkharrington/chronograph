@@ -33,7 +33,7 @@ test.describe('focus view', () => {
     await startTimer(page, 'tea 4m');
     await enterButton(page).click();
     // Positive control that headless Chromium grants fullscreen.
-    // Polled: the store only marks fullscreen once the browser's request promise resolves, after the click.
+    // Polled: the browser sets document.fullscreenElement asynchronously, some time after the click returns.
     await expect.poll(() => fullscreenIsRoot(page)).toBe(true);
     await expectFocusLayout(page);
     await expect(live(page)).toHaveText('Focus view on');

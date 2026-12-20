@@ -114,7 +114,7 @@ test.describe('timer flow', () => {
   test('a ring that came due while the page was closed shows "Ended at" after a reload', async ({
     page,
   }) => {
-    // Over five minutes late: past LATE_RING_THRESHOLD_MS (60 s), so "Ended at" shows, and inside
+    // About 4 min late at boot (5 at NOW): past LATE_RING_THRESHOLD_MS (60 s), so "Ended at" shows, and inside
     // RESTORE_RING_WINDOW_MS (60 min), so the restored timer rings instead of becoming a missed note.
     await openApp(page, { seed: activeRunning('tea', 240, -300_000) });
     await expect(page.getByTestId('times-up')).toBeVisible();

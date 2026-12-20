@@ -138,7 +138,7 @@ test.describe('text on photo backgrounds', () => {
           description: `label ${ratios.label.toFixed(2)}, digits ${ratios.digits.toFixed(2)}, recent ${ratios.recent.toFixed(2)}`,
         });
         // WCAG AA minimums: 3:1 for large text (the label at --font-size-xl and the digits), 4.5:1 for the recents
-        // heading, which is --font-size-lg and so not large.
+        // heading: --font-size-lg (20 px) at weight 600 is under 24 px and not bold (700), so it is not large.
         expect(ratios.label, 'label >= 3').toBeGreaterThanOrEqual(3);
         expect(ratios.digits, 'digits >= 3').toBeGreaterThanOrEqual(3);
         expect(ratios.recent, 'recent >= 4.5').toBeGreaterThanOrEqual(4.5);
