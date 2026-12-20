@@ -10,22 +10,29 @@ const BREAKPOINTS_FILE = 'theme/breakpoints.ts';
 /** Files that may call matchMedia (design 7.1 rule 6). */
 const MATCH_MEDIA_ALLOWED = new Set([BREAKPOINTS_FILE, 'theme/useTheme.ts', 'main.tsx']);
 
+// The hex alternatives run longest first, and the lookahead rejects a hex-looking prefix of a longer word, so an
+// anchor such as an in-page link id is not read as a colour.
 const COLOUR_RULES: readonly (readonly [label: string, pattern: RegExp])[] = [
   ['hex colour', /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![0-9a-z_-])/i],
   ['rgb()', /\brgba?\(/i],
   ['hsl()', /\bhsla?\(/i],
   ['oklch()', /\boklch\(/i],
 ];
+// Needs a number before the unit. The lookbehind stops a match starting inside a word, a number or a dashed name.
 const LENGTH_RULE: readonly [string, RegExp] = [
   'length literal',
   /(?<![\w.-])\d*\.?\d+(?:px|rem|em)\b/i,
 ];
 
+// Any size-based media feature, including the range syntax in `width < 640px`, because only the sanctioned strings
+// from breakpoints.ts may appear in a query (design 7.1).
 const SIZE_FEATURE =
   /(?<![\w-])(?:(?:min|max)-)?(?:device-)?(?:width|height)(?![\w-])|(?<![\w-])(?:(?:min|max)-)?aspect-ratio(?![\w-])/i;
 const MEDIA_RE = /@media([^{]*)\{/g;
 const SANCTIONED = new Set<string>(Object.values(MEDIA));
 
+// Catches a query or length assembled from parts, such as a number followed by a separate 'px' string (the F16
+// workaround that design 7.1 replaced).
 const TS_RULES: readonly (readonly [label: string, pattern: RegExp])[] = [
   ['unit string', /(['"`])\s*(?:px|rem|em)\s*\1/i],
   ['unit after interpolation', /\}\s*(?:px|rem|em)\b/],
@@ -51,6 +58,7 @@ function scan(source: string, rel: string): string[] {
       if (SIZE_FEATURE.test(prelude) || LENGTH_RULE[1].test(prelude))
         labels.add('unsanctioned media query');
     }
+        // Blank out sanctioned preludes so the lengths inside them don't trip the length rule below.
     text = source.replace(MEDIA_RE, (whole, prelude: string) =>
       SANCTIONED.has(collapse(prelude)) ? '@media {' : whole,
     );
@@ -72,6 +80,7 @@ function walk(dir: string): string[] {
   );
 }
 
+// tokens.css is excluded because it is where the literals are defined. Test files and src/test/ are not app code.
 const files = walk(SRC).filter(
   (f) =>
     /\.(?:css|tsx?|jsx?)$/.test(f) &&
@@ -96,6 +105,7 @@ describe('token usage', () => {
     },
   );
 
+    // Proves the scanner isn't a no-op: the one file that must contain literals is flagged.
   it('tokens.css itself does define the literals', () => {
     expect(scan(readFileSync(TOKENS, 'utf8'), 'theme/other.css').length).toBeGreaterThan(0);
   });

@@ -10,6 +10,7 @@ const DOC_WRITELN = /document\.writeln is not allowed/;
 const JSX_SRCDOC = /JSX srcDoc/;
 
 /** Snippets that need no JSX, so they lint the same in .ts, .tsx and .js. */
+// Each banned call spelled with dot, bracket and template-literal names, and through window, globalThis and self (F0c).
 const f0cFlagged: readonly (readonly [code: string, message: RegExp])[] = [
   ["el['setAttribute']('onclick', x);", SET_ATTR],
   ["el[`setAttribute`]('srcdoc', x);", SET_ATTR],
@@ -29,6 +30,8 @@ const f0cFlagged: readonly (readonly [code: string, message: RegExp])[] = [
   ['document.writeln(x);', DOC_WRITELN],
 ];
 
+// Look-alikes that must stay legal: other methods named write, other objects with a document property, and
+// attribute names that are not srcdoc or on*.
 const f0cClean: readonly string[] = [
   "el.setAttribute('class', x);",
   "el.setAttributeNS(null, 'class', x);",

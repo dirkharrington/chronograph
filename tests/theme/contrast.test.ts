@@ -28,6 +28,7 @@ const light = declarations(ruleBody(css, ':root'));
 const dark = declarations(ruleBody(css, ":root[data-theme='dark']"));
 const systemDark = declarations(ruleBody(css, ":root:not([data-theme='light'])"));
 
+// WCAG 2.x relative luminance, with the 0.03928 cut-off from its definition.
 function luminance(hex: string): number {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
   if (m === null) throw new Error(`Expected a 6-digit hex colour, got "${hex}"`);
@@ -43,8 +44,10 @@ function ratio(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+// WCAG AA: 4.5:1 for text, 3:1 for the borders and focus ring that identify a control (1.4.11).
 const TEXT = 4.5;
 const NON_TEXT = 3;
+// --color-divider is deliberately absent: it is decorative, so design section 7 sets no contrast requirement for it.
 const pairs: readonly (readonly [fg: string, bg: string, min: number])[] = [
   ['--color-text', '--color-bg', TEXT],
   ['--color-text', '--color-surface', TEXT],
@@ -105,6 +108,7 @@ describe('boundary tokens', () => {
   });
 });
 
+// Guards the helper itself, so a broken formula can't make every pair above pass.
 describe('ratio helper', () => {
   it('matches known values', () => {
     expect(ratio('#000000', '#ffffff')).toBeCloseTo(21, 5);

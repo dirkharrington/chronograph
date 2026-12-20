@@ -43,6 +43,7 @@ describe('e2e specs cannot reach for broad guard-bypass routes', () => {
   it('allows ordinary destructured fixtures and member access', async () => {
     expect(await bans('async ({ page, csp }) => { void page; void csp; };\n', SPEC)).toEqual([]);
   });
+    // e2e/fixtures.ts builds the guarded `test` from Playwright's, so eslint.config.js exempts it.
   it('allows fixtures.ts to use all of them', async () => {
     const code =
       'base.extend({});\nasync ({ browser }) => { void browser; };\npw.chromium;\nx.browser();\n';
