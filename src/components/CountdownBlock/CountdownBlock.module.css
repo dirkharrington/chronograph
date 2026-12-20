@@ -154,6 +154,8 @@
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
+  /* The note quotes the label, which can be 40 characters with no space to break at. */
+  overflow-wrap: anywhere;
 }
 
 /* Opaque, so the notice reads in both themes and on every photo (design 3.13.3). */
