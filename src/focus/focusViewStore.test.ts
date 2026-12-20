@@ -84,6 +84,7 @@ describe('createFocusViewStore', () => {
 
   it('never requests or exits a fullscreen it did not start', () => {
     const { fs, store } = setup();
+    // A fullscreen the user started themselves, not this store.
     fs.active = true;
     store.enter();
     expect(fs.requests).toBe(0);

@@ -72,6 +72,7 @@ describe('createWakeLockPort', () => {
     await first;
     await expect(port.acquire()).resolves.toBe(true);
     expect(request).toHaveBeenCalledTimes(1);
+    // Stands in for the browser hiding the tab, which sets released on the sentinel without calling release().
     (sentinel as { released: boolean }).released = true;
     expect(port.isHeld()).toBe(false);
     void port.acquire();
@@ -92,6 +93,7 @@ describe('createWakeLockPort', () => {
     const { nav, resolvers } = makeNav();
     const port = createWakeLockPort(nav);
     const p = port.acquire();
+    // The request has not settled yet: resolvers are only called below.
     void port.release();
     const s = makeSentinel();
     resolvers[0]!.ok(s);
@@ -110,6 +112,7 @@ describe('createWakeLockPort', () => {
   });
 
   it('(6) release while held calls the sentinel once; errors are swallowed', async () => {
+    // A fulfilled, a rejected and a synchronously throwing release must all end the same way.
     for (const impl of [
       () => Promise.resolve(),
       () => Promise.reject(new Error('x')),
@@ -137,6 +140,7 @@ describe('createWakeLockPort', () => {
     const s = makeSentinel();
     resolvers[0]!.ok(s);
     await p;
+    // The browser already released it (tab hidden), so the port must not call release() again.
     (s as { released: boolean }).released = true;
     await port.release();
     expect(s.release).not.toHaveBeenCalled();

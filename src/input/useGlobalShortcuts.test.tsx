@@ -99,6 +99,7 @@ describe('useGlobalShortcuts', () => {
     const spy = (e: KeyboardEvent) => {
       if (e.code === 'Digit1') seen.push(e.defaultPrevented);
     };
+    // A window listener runs after the hook's document listener, so it sees whether preventDefault was called.
     window.addEventListener('keydown', spy);
     for (const shiftKey of [false, true]) {
       act(() => {
@@ -212,6 +213,7 @@ describe('useGlobalShortcuts', () => {
     const user = userEvent.setup();
     const h = setup();
     act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
+    // The hook only looks for an open dialog element, so the attribute stands in for opening a modal.
     screen.getByTestId('dialog').setAttribute('open', '');
     await user.click(screen.getByTestId('plain'));
     await user.keyboard('{Escape}');

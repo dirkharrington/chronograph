@@ -8,6 +8,7 @@ import { startKeepAwake } from './keepAwake';
 function setup(wakeResult = true) {
   const log: string[] = [];
   const fullscreen = createFakeFullscreen(true);
+  // Records the fullscreen request in the same log as the wake lock calls, so the test can assert their order.
   const originalRequest = fullscreen.request.bind(fullscreen);
   fullscreen.request = () => {
     log.push('fullscreen.request');

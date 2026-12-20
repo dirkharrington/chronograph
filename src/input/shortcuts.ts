@@ -31,17 +31,21 @@ export type ShortcutAction =
   | { readonly type: 'toggleFocusView' }
   | { readonly type: 'leaveFocusView' };
 
+// Physical key codes, never `key`: `key` changes with layout and modifiers, and Numpad codes must not match so
+// Windows Alt codes keep working (design 2.3).
 const DIGIT_CODE = /^Digit([0-9])$/;
 
 export function resolveShortcut(event: KeyLike, ctx: ShortcutContext): ShortcutAction | null {
   if (event.isComposing || ctx.modalOpen) return null;
 
   // Alt+Shift+digit always, Alt+digit when ctx.altDigits: anywhere, including the bar. Ignored on key repeat.
+  // Ctrl is excluded because Windows reports a right Alt used as AltGr as Ctrl+Alt (design 2.3).
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     if (event.code === 'KeyF')
       return event.shiftKey && !event.repeat ? { type: 'toggleFocusView' } : null;
     const digit = DIGIT_CODE.exec(event.code)?.[1];
     if (digit === undefined || event.repeat || !(event.shiftKey || ctx.altDigits)) return null;
+    // Digit1 restarts the first card (index 0) and Digit0 the tenth (index 9), as the keys sit on the keyboard.
     return { type: 'restartRecent', index: (Number(digit) + 9) % 10 };
   }
   if (event.ctrlKey || event.metaKey || event.altKey) return null;

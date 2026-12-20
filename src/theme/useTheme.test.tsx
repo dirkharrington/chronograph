@@ -24,6 +24,7 @@ function stubMatchMedia(initialDark: boolean) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  // The hook writes to the shared document element, so reset it or later tests inherit a theme.
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.style.colorScheme = '';
 });

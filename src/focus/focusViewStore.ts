@@ -29,7 +29,10 @@ export function createFocusViewStore(deps: {
   const { fullscreen, clock } = deps;
   const listeners = new Set<() => void>();
   let snapshot: FocusViewSnapshot = { on: false, fullscreen: false };
+  // True only for a fullscreen this store requested and got, so it never exits one it did not start (design 3.14.2).
   let owned = false;
+  // Bumped on every enter, leave and browser exit. A fullscreen request that resolves under an older number is stale:
+  // the user already left, so that fullscreen is exited instead of adopted.
   let session = 0;
   let exitedAt: number | null = null;
 
@@ -39,6 +42,7 @@ export function createFocusViewStore(deps: {
   };
 
   fullscreen.onChange(() => {
+    // Only the browser ending our own fullscreen turns focus view off (design 3.14.2, item 6).
     if (!owned || fullscreen.isActive()) return;
     owned = false;
     session += 1;
@@ -57,6 +61,8 @@ export function createFocusViewStore(deps: {
       session += 1;
       exitedAt = null;
       const mine = session;
+      // Notify before requesting fullscreen: the keep-awake listener must ask for the wake lock while the click or
+      // keydown activation is still unconsumed (design 3.15.2).
       set({ on: true, fullscreen: false });
       if (fullscreen.available() && !fullscreen.isActive()) {
         void fullscreen.request().then((granted) => {

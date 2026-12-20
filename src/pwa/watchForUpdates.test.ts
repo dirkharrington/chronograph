@@ -39,6 +39,7 @@ function fakeEnv() {
     setInterval: (fn, ms) => {
       expect(ms).toBe(UPDATE_CHECK_INTERVAL_MS);
       state.tick = fn;
+      // Any id will do: it only has to come back out through clearInterval.
       return 7;
     },
     clearInterval: (id) => {

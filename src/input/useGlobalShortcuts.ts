@@ -6,6 +6,7 @@ import { useTimerActions } from '../timer/useTimer';
 import { resolveShortcut, type ShortcutContext } from './shortcuts';
 
 const BAR_INPUT = 'form[aria-label="New timer"] input';
+// Input types that take typed characters. Any other input (checkbox, radio, range) falls through to 'interactive'.
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
 
 function targetKind(target: EventTarget | null): ShortcutContext['target'] {
@@ -43,6 +44,8 @@ export function useGlobalShortcuts(): void {
   const { togglePause, stop } = useTimerActions();
 
   useEffect(() => {
+    // The context is read inside the listener, never captured at render, so the Esc that leaves focus view still sees
+    // it on (design 3.14.3, rule 1).
     const onKeyDown = (event: KeyboardEvent): void => {
       const action = resolveShortcut(event, {
         target: targetKind(event.target),
