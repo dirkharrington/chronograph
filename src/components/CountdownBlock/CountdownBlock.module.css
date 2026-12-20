@@ -1,3 +1,4 @@
+/* The block has no surface of its own: its text sits on the page or photo, hence the -direct tokens. */
 .block {
   display: flex;
   flex-direction: column;
@@ -34,6 +35,7 @@
   height: var(--space-5);
 }
 
+/* Visually hidden, still in the accessibility tree: the Clear label button's name. */
 .srOnly {
   position: absolute;
   width: var(--border-thin);
@@ -49,6 +51,7 @@
 .label {
   margin: 0;
   max-width: 100%;
+  /* A label can be 40 characters with no space to break at. */
   overflow-wrap: anywhere;
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-medium);
@@ -67,6 +70,7 @@
 .digits {
   font-size: var(--font-size-digits);
   font-weight: var(--font-weight-digits);
+  /* Equal-width figures, so the centred digits don't shift each second. */
   font-variant-numeric: tabular-nums;
   line-height: 1;
   transition: opacity var(--duration-base) var(--ease-standard);
@@ -76,6 +80,7 @@
   font-size: var(--font-size-digits-focus);
 }
 
+/* Two classes, so this wins over .track below: in focus view the bar uses the full width (design 3.14.4). */
 .focus .track {
   max-width: none;
 }
@@ -89,6 +94,7 @@
   width: 100%;
   max-width: calc(var(--card-min) * 4);
   height: var(--space-2);
+  /* Clips the square-ended fill to the rounded track. */
   overflow: hidden;
   border-radius: var(--radius-pill);
   background: var(--color-track-direct);
@@ -130,6 +136,7 @@
   cursor: default;
 }
 
+/* Cancels the hover accent above: an aria-disabled button still gets hover. */
 .button[aria-disabled='true']:hover {
   border-color: var(--color-border);
 }
@@ -149,6 +156,7 @@
   font-size: var(--font-size-sm);
 }
 
+/* Opaque, so the notice reads in both themes and on every photo (design 3.13.3). */
 .soundCheck {
   display: flex;
   flex-direction: column;
@@ -186,6 +194,7 @@
   overflow-wrap: anywhere;
 }
 
+/* The wording also says it is a problem, so colour is never the only cue (design 3.13.3). */
 .soundCheckProblem {
   border-inline-start-color: var(--color-danger);
 }

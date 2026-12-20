@@ -1,4 +1,5 @@
 /* Desktop (1024 and up) is the base; tablet and phone override downwards (design 7.1). */
+/* Positioned so z-index applies: the page paints above the fixed Background layer. */
 .shell {
   position: relative;
   z-index: var(--z-content);
@@ -10,6 +11,7 @@
 .main {
   display: grid;
   flex: 1;
+  /* A minimum of 0, not the default auto, so a long label wraps instead of widening the page. */
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-6);
@@ -33,6 +35,7 @@
   }
 }
 
+/* dvh, not vh: the visible area on phones, so the countdown centres in what can be seen (design 3.14.4). */
 .shell[data-focus-view='on'] {
   min-height: 100dvh;
 }

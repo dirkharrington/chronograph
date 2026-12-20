@@ -1,3 +1,4 @@
+/* Starts below the top bar. The region ignores the pointer so the space around a toast stays clickable. */
 .region {
   position: fixed;
   inset-block-start: calc(var(--bar-height) + var(--space-2));

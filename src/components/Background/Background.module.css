@@ -1,3 +1,4 @@
+/* Decorative: it fills the viewport behind the page and never takes a click. */
 .root {
   position: fixed;
   inset: 0;
@@ -6,12 +7,14 @@
   pointer-events: none;
 }
 
+/* One photo with its own scrim. The fade runs on this wrapper so both arrive together (design 2.1). */
 .layer {
   position: absolute;
   inset: 0;
   animation: fade-in var(--duration-crossfade) var(--ease-standard);
 }
 
+/* Background.tsx sets both custom properties through the CSSOM, which the CSP allows (design 2.1). */
 .photo {
   position: absolute;
   inset: 0;
@@ -49,6 +52,7 @@
     animation: none;
   }
 
+  /* With no animation there is no animationend to remove the old layer, so hide it at once. */
   .outgoing {
     display: none;
   }

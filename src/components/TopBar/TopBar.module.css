@@ -1,3 +1,4 @@
+/* No surface of its own: the app name sits on the page or photo, hence the -direct colour. */
 .bar {
   position: relative;
   z-index: var(--z-content);
@@ -33,6 +34,7 @@
   font-size: var(--font-size-sm);
 }
 
+/* Visually hidden: the longer text that the Not saving chip's aria-describedby points to. */
 .hidden {
   position: absolute;
   width: var(--border-thin);
@@ -45,6 +47,7 @@
   white-space: nowrap;
 }
 
+/* Takes up the free space, which puts this button and Settings at the inline end (design 3.14.4). */
 .focusEnter {
   margin-inline-start: auto;
 }
@@ -79,6 +82,7 @@
   height: var(--space-5);
 }
 
+/* Visually hidden, still in the accessibility tree: the icon buttons' names. */
 .srOnly {
   position: absolute;
   width: var(--border-thin);
