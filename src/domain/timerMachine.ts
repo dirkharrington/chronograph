@@ -152,6 +152,7 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
         case 'clearLabel':
           return clearLabelState(state);
         case 'tick':
+          // endedAtMs keeps the scheduled end, not the tick time, so a late tick still reports when it really ended.
           return event.now >= state.endsAtMs
             ? { status: 'ringing', timer: state.timer, endedAtMs: state.endsAtMs }
             : clampRunning(state, event.now);
@@ -183,6 +184,7 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
         case 'stop':
           return IDLE;
         case 'addMinute':
+          // A fresh one-minute segment (not the original length) so progress restarts from empty for the extra minute.
           return {
             status: 'running',
             timer: state.timer,
@@ -231,6 +233,11 @@ export type RestoreResult =
   | { readonly state: TimerState; readonly missed: null }
   | { readonly state: { readonly status: 'idle' }; readonly missed: MissedTimer };
 
+/**
+ * A running timer already past its end rings if it ended within RESTORE_RING_WINDOW_MS, so a reload or a sleep never
+ * swallows an alarm; older than that, it comes back idle with a dismissable "missed" note instead of a stale alarm.
+ * A running timer still in the future is rebased like a tick would, since stored or adopted values are not trusted.
+ */
 export function restoreTimer(persisted: TimerState, now: number): RestoreResult {
   if (persisted.status === 'running' && persisted.endsAtMs <= now) {
     const endedAtMs = persisted.endsAtMs;

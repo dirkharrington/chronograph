@@ -90,6 +90,10 @@ function withoutKey(recents: readonly RecentTimer[], key: string): readonly Rece
     : recents;
 }
 
+/**
+ * A start matching a pin leaves the pin untouched and adds nothing, and drops any unpinned twin (an older tab may have
+ * written one). Otherwise it is an ordinary addRecent on a list first cleared of entries that match a pin.
+ */
 export function recordStart(
   lists: RecentsLists,
   spec: TimerSpec,
@@ -105,6 +109,7 @@ export function recordStart(
   return { pinned: lists.pinned, recents: addRecent(clean, spec, now, newId) };
 }
 
+/** Appends to the pinned group (earlier pins keep their Alt numbers) and takes the card out of recents. */
 export function pinTimer(lists: RecentsLists, id: string): RecentsLists {
   const item = lists.recents.find((r) => r.id === id);
   if (item === undefined || lists.pinned.length >= MAX_PINNED || matchesPin(lists.pinned, item)) {
@@ -124,6 +129,7 @@ export function pinTimer(lists: RecentsLists, id: string): RecentsLists {
   };
 }
 
+/** The unpinned card goes to the front of recents, replacing any twin, so it comes back as the newest entry. */
 export function unpinTimer(lists: RecentsLists, id: string, now: number): RecentsLists {
   const item = lists.pinned.find((p) => p.id === id);
   if (item === undefined) return lists;

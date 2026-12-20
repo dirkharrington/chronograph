@@ -88,6 +88,7 @@ describe('createTimerController', () => {
     expect(t.writeSpy).toHaveBeenLastCalledWith(activeKey, snap.state);
   });
 
+  // 100 ms in, the countdown still shows 10 s, so useSyncExternalStore must see the identical object (no re-render).
   it('keeps the same snapshot when the displayed second did not change', () => {
     t.controller.start(SPEC);
     const before = t.controller.getSnapshot();
@@ -96,6 +97,7 @@ describe('createTimerController', () => {
     expect(t.controller.getSnapshot()).toBe(before);
   });
 
+  // After 400 ms the next tick is due in 600 ms, not 1000: the digit flips on the second boundary.
   it('aligns the display tick to the next whole second', () => {
     t.controller.start(SPEC);
     t.clock.advance(400);
@@ -307,6 +309,7 @@ describe('createTimerController', () => {
     expect(setSpy.mock.results.every((r) => r.value !== deadlineHandle)).toBe(true);
   });
 
+  // 5e9 ms is above the setTimeout maximum. Hidden, so no display ticks: each setTimeout call is a deadline re-arm.
   it('clamps a huge deadline, does not spin, and rings at the right time', () => {
     const huge = 5_000_000_000;
     const r = setup();
@@ -421,6 +424,8 @@ describe('running-timer clock bound (T2)', () => {
   it('clock set back 500 ms inside tolerance: no rebase, early deadline re-arms for the remainder', () => {
     const clock = new FakeClock(T0);
     const pending: { cb: () => void; ms: number }[] = [];
+    // A hand-rolled scheduler: ManualScheduler runs callbacks only as the clock advances, and this test needs the
+    // deadline callback to fire while the clock is still 500 ms short of the end.
     const scheduler = {
       setTimeout: (cb: () => void, ms: number): number => pending.push({ cb, ms }),
       clearTimeout: vi.fn(),
@@ -452,6 +457,7 @@ describe('running-timer clock bound (T2)', () => {
   });
 });
 
+// The 60 000 ms boundary is strict: exactly a minute late is not late, one millisecond more is.
 describe('createTimerController: lateRing (3.3)', () => {
   const RUN = (endsAtMs: number): TimerState => ({
     status: 'running',

@@ -44,6 +44,8 @@ export interface TimerController extends TimerActions {
 }
 
 const SECOND_MS = 1000;
+// The largest delay setTimeout accepts (2^31 - 1 ms). The reducer's rebase already keeps the delay near segmentMs,
+// so this clamp is only defence in depth (design 3.3).
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export function createTimerController(deps: {
@@ -78,6 +80,8 @@ export function createTimerController(deps: {
   }
   let snapshot = buildView();
 
+  // Publishes a new snapshot only when something visible changed. remainingMs moves on every call, so it is compared
+  // in whole displayed seconds (ceil, as the countdown shows it): this keeps useSyncExternalStore to a render a second.
   function refresh(): void {
     const rem = remainingMs(state, clock.now());
     if (
@@ -110,6 +114,8 @@ export function createTimerController(deps: {
     deadlineHandle = scheduler.setTimeout(onDeadline, delay);
   }
 
+  // Chained to the next whole second of the time left, so the shown digit flips on the boundary rather than drifting.
+  // Not armed while hidden: the deadline timeout still rings, and the wake tick repaints on return.
   function armDisplay(): void {
     clearDisplay();
     if (state.status !== 'running' || !visibility.isVisible()) return;
@@ -140,6 +146,7 @@ export function createTimerController(deps: {
     }
   }
 
+  // lateRing is set here, before refresh(), so the published snapshot carries it together with the new state.
   function commit(next: TimerState, shouldPersist: boolean): void {
     const prev = state;
     if (next !== prev) {
@@ -152,6 +159,7 @@ export function createTimerController(deps: {
       notifyRing(prev, next);
       armDeadline();
     }
+    // Runs even when the state object is unchanged: this is how the chained display tick re-arms itself.
     armDisplay();
     refresh();
   }
@@ -185,6 +193,7 @@ export function createTimerController(deps: {
   armDeadline();
   armDisplay();
 
+  // An immediate tick on wake catches up after sleep or a throttled background tab (design 3.3).
   const stopWake = visibility.onWake(tick);
   const stopExternal = storage.onExternalChange(activeKey, (value) => {
     const adopted = restoreTimer(value, clock.now());
