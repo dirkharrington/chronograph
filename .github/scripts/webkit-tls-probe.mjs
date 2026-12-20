@@ -90,6 +90,7 @@ function nodeReaches(url, ca) {
       });
       response.on('end', () => resolve(response.statusCode === 200 && body.includes(MARKER)));
     });
+    // Node only reports the timeout; without destroy() the request would stay open and this promise might never settle.
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', () => resolve(false));
   });
@@ -118,6 +119,7 @@ try {
     );
     exitCode = 1;
   } else {
+    // Node's own checks above were counted too; the verdicts below need WebKit's requests alone.
     trusted.state.requests = 0;
     untrusted.state.requests = 0;
     browser = await webkit.launch();
@@ -193,6 +195,7 @@ try {
     exitCode = 1;
   }
   for (const server of servers) {
+    // close() alone waits for open connections, which would keep the process alive.
     server.closeAllConnections();
     server.close();
   }

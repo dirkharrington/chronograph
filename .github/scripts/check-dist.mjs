@@ -131,6 +131,7 @@ function decodeReferences(text) {
     (match, hex, dec, name) => {
       if (name !== undefined) return XML_ENTITIES[name];
       const code = hex !== undefined ? parseInt(hex, 16) : parseInt(dec, 10);
+      // U+FFFD is what HTML makes of these two cases, and fromCodePoint throws past U+10FFFF.
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\uFFFD';
     },
   );
@@ -261,6 +262,8 @@ function srcsetUrls(value) {
     const start = p;
     while (p < value.length && !isSpace(value[p])) p += 1;
     let url = value.slice(start, p);
+    // A comma touching the URL ends the candidate. Otherwise descriptors follow, and a comma inside parentheses
+    // belongs to them, so it must not start a new candidate.
     if (url.endsWith(',')) url = url.replace(/,+$/, '');
     else {
       let depth = 0;
@@ -277,6 +280,7 @@ function srcsetUrls(value) {
 
 /** The URL in a meta refresh content value, '' when there is none; throws when it can't be read. */
 function refreshUrl(content) {
+  // `url=` is optional because browsers accept `0; /path` as well; an unclosed quote runs to the end of the value.
   const m = /^\s*[\d.]*\s*(?:[;,]\s*)?(?:url\s*=\s*)?([\s\S]*)$/i.exec(content);
   if (m === null) throw new Error(`unreadable meta refresh ${show(content)}`);
   let url = m[1].trim();
@@ -323,9 +327,11 @@ function precacheEntries(swSource) {
   const calls = [...swSource.matchAll(/precacheAndRoute\(\s*\[/g)];
   if (calls.length !== 1)
     throw new Error(`expected one precacheAndRoute([...]) call in sw.js, found ${calls.length}`);
+  // Files passed to precache( directly would be downloaded too, but the budget below would never count them.
   if (/\bprecache\s*\(/.test(swSource))
     throw new Error('sw.js calls precache( besides precacheAndRoute');
   const start = calls[0].index + calls[0][0].length - 1;
+  // Strings are tracked so that a bracket inside a URL can't end the array early.
   let depth = 0;
   let quote = null;
   let end = -1;
@@ -369,6 +375,8 @@ function svgEncodingProblem(bytes) {
   if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)) {
     return 'a UTF-16 byte order mark';
   }
+  // This also catches UTF-16 without a byte order mark, where each ASCII character carries a NUL byte, and the ESC of
+  // ISO-2022-JP, which can split a tag name that the patterns below look for.
   const control = bytes.findIndex(
     (b) => (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d) || b === 0x7f,
   );
@@ -425,6 +433,7 @@ function svgAllowlistProblems(text) {
       problems.push('a comment, CDATA section, declaration or processing instruction');
       return problems; // can't read past it safely
     }
+    // The pattern is sticky, so it must match exactly at this `<` and can't skip ahead to a later, well-formed tag.
     tagPattern.lastIndex = lt;
     const m = tagPattern.exec(text);
     if (m === null) {
@@ -516,6 +525,7 @@ export function checkDist(distDir, { policyDoc = POLICY_DOC } = {}) {
     tags = startTags(read('index.html'));
   } catch (e) {
     fail('csp', `index.html can't be read unambiguously: ${errorText(e)}`);
+    // Skipping these can't let a bad build through: the csp failure above already fails the run.
     notes.push({ rule: 'referrer', message: 'skipped: index.html unreadable' });
     notes.push({ rule: 'links', message: 'skipped: index.html unreadable' });
   }
@@ -613,6 +623,8 @@ export function checkDist(distDir, { policyDoc = POLICY_DOC } = {}) {
       // As the URL parser does: drop tabs and newlines, trim C0 controls and spaces, read '\' as '/'.
       const value = trimC0(raw.replace(/[\t\n\r]/g, '')).replace(/\\/g, '/');
       const where = `<${tag.name} ${attr}=${show(raw)}>`;
+      // decodeReferences knows only five names. A browser knows many more (`&sol;` is a slash), so the URL it would
+      // load can't be told from here.
       if (value.includes('&')) fail('links', `${where} holds an undecoded character reference`);
       else if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value))
         fail('links', `${where} is an absolute URL`);
@@ -674,6 +686,7 @@ export function checkDist(distDir, { policyDoc = POLICY_DOC } = {}) {
     }
     for (const p of svgAllowlistProblems(body)) fail('svg', `${show(svg.rel)}: ${p}`);
     const decoded = decodeReferences(raw).replace(/[\t\n\r]/g, ' ');
+    // Whitespace removed, not replaced: the URL parser drops tabs and newlines, so a scheme split by one still works.
     const compact = decodeReferences(raw).replace(/[\t\n\r]/g, '');
     for (const [label, pattern] of SVG_PATTERNS) {
       if (pattern.test(raw) || pattern.test(decoded) || pattern.test(compact))
@@ -707,6 +720,8 @@ export function checkDist(distDir, { policyDoc = POLICY_DOC } = {}) {
         const key = resolved.pathname + resolved.search;
         if (seen.has(key)) continue;
         const rel = decodeURIComponent(resolved.pathname.slice(base.length));
+        // underBase isn't enough: `..%2f` passes through the URL parser and only becomes `../` once decoded here, so
+        // the check below looks at the file path itself.
         const path = resolve(distDir, ...rel.split('/'));
         if (rel === '' || !path.startsWith(resolve(distDir) + sep))
           throw new Error(`precache URL ${show(url)} is not a file in dist`);
@@ -1001,6 +1016,7 @@ function selfTest() {
       }
     }
   }
+  // Deleting a rule's last bad case must fail the self-test, or nothing would show that the rule can still fail.
   for (const rule of RULES.filter((r) => !covered.has(r))) {
     out(`FAIL no passing bad case for rule ${rule}`);
     bad += 1;

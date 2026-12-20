@@ -75,6 +75,7 @@ try {
   process.exit(1);
 }
 
+// Errors only: `npm run lint` passes with warnings, so a rule downgraded to a warning counts as missing.
 const firing = new Set(
   reports.flatMap((file) => file.messages.filter((m) => m.severity === 2).map((m) => m.ruleId)),
 );
