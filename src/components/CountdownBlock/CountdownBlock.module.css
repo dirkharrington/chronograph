@@ -22,7 +22,8 @@
   max-width: 100%;
 }
 
-.iconButton {
+/* Two classes, so its padding wins over .button below and the button stays square. */
+.button.iconButton {
   display: inline-flex;
   flex: none;
   align-items: center;

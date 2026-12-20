@@ -35,7 +35,8 @@ for (const arg of process.argv.slice(2)) {
   let base = sharp(input).rotate();
   // A centred, full-height 16:9 slice, for panoramas that are much wider than 16:9.
   if (crop) {
-    const { width, height } = await base.metadata();
+    // metadata() describes the input file as stored; autoOrient has its size after the rotate() above.
+    const { width, height } = (await base.metadata()).autoOrient;
     const w = Math.round((height * 16) / 9);
     // Re-wrapping the cropped buffer makes the main image and the thumbnail both start from the cropped pixels.
     base = sharp(
