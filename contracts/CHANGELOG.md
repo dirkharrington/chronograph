@@ -1,5 +1,35 @@
 # Contract changelog
 
+## 2.0.0 (2026-12-20)
+Backlog B16, "Several timers at once" (design 3.17, 5, 8 T23; ADR 0012; Q63, Q64). **Major: breaking for TypeScript
+callers inside the app, additive for stored data.** Every caller is updated in the same task (B16d). Nothing outside the
+repository uses this contract. assets.schema.json changes its version only. CSP unchanged.
+- storage.schema.json: new key `chronograph.timers` v1 (`TimersV1`, `TimerItemV1`; 1 to 4 items). No existing shape
+  changes. `chronograph.active` v1 is now import-only: read, moved into the new key, removed, never written.
+- `src/domain/timerSet.ts` (new, pure): `MAX_TIMERS`, `ActiveTimer`, `TimerSet`, `MissedEntry`, `addTimer`,
+  `updateTimer`, `tickTimers`, `restoreTimers`, `mergeTimers`, `legacyTimerId`, `nextDeadline`, `leadTimer`,
+  `ringingTimers`, `timerNames`. `timerMachine.ts` gains only the type `ActiveTimerState`; `timerReducer` is unchanged.
+- `AppStorage.ownedByNewer`; `timersKey`; `PersistedKey['key']` gains `'chronograph.timers'`.
+- **Breaking:** `TimerView` is one timer (gains `id`, loses `missed`, never idle). New `TimersSnapshot`
+  (`timers`, `missed`, `refusedStarts`, `lastDropAtMs`, `newerVersionOwnsTimers`). `TimerActions` methods take a timer
+  id; `start` returns `StartResult`; new `stopRinging`. `createTimerController` takes `newId` and `onRingingChange`
+  (replacing `onRingStart` and `onRingStop`), called with `RingingTimer` (`{ id, timer }`) items. `useTimer` is replaced
+  by `useTimers`.
+- **Breaking:** `Alarm.ring` and `silence` are replaced by `Alarm.update(ringing: RingingTimer[])`.
+- Devsecops design review (PASS WITH NOTES, 2026-12-20), folded in before B16a: a `timersKey` storage event is a signal
+  to re-read, never adopted as delivered; the start guard checks every id started in the last 2 s on every read and
+  re-adds its current state; `restoreTimers` takes `heldIds` (no missed note for a timer this tab holds); `legacyTimerId`
+  folds duration and label in; import only when `ownedByNewer` is false; ids lower-cased by the guard; the Esc grace
+  restarts whenever the timer count drops, adoption included (`lastStopAtMs` became `lastDropAtMs`); notifications
+  follow joins and departures; `capacity: 1` builds show and ring every held timer.
+- `useRecents().restart` returns `StartResult | null`. A refused or repeated start is not recorded in recents.
+- `shortcutTimer`, `ESC_STOP_GRACE_MS`. `resolveShortcut`, `ShortcutContext` and `ShortcutAction` keep their shapes;
+  `ctx.status` is now the status of the timer the key would act on.
+- `startTabIndicator` follows `leadTimer`; `tabIndicatorFor` is unchanged.
+- DOM hooks: `data-timer-id`, `timers-heading`, `times-up-row`, `toast-timers-full`. `countdown-digits` and
+  `paused-badge` can now occur once per timer.
+- If the user drops B16, this version is withdrawn before B16a lands and 1.21.0 stays current.
+
 ## 1.21.0 (2026-12-17)
 B6 follow-up (user 2026-12-17): the tab icon follows the progress-bar direction (B20). Minor: the only callers of the
 changed functions are `createBrowserServices` and the tests, updated together. No storage, setting or CSP change.

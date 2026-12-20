@@ -3,7 +3,7 @@
   "$id": "https://chronograph.local/contracts/storage.schema.json",
   "title": "Chronograph localStorage",
   "description": "Every localStorage key Chronograph reads or writes. Each property is one key; its value is the JSON.parse result of the stored string. Payloads carry an integer version; readers migrate older versions forward, never write over or remove newer versions (checked against the stored value at each write; only the user's explicit 'Reset saved data' removes them), and fall back to defaults on anything invalid (ADR 0003). Stored strings larger than 65536 UTF-16 code units are discarded before parsing.",
-  "x-contract-version": "1.21.0",
+  "x-contract-version": "2.0.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -25,6 +25,10 @@
     },
     "chronograph.presets": {
       "$ref": "#/$defs/PresetsV1",
+      "x-data-class": "public"
+    },
+    "chronograph.timers": {
+      "$ref": "#/$defs/TimersV1",
       "x-data-class": "public"
     },
     "chronograph.active": {
@@ -312,9 +316,66 @@
         }
       ]
     },
+    "TimerItemV1": {
+      "description": "One running, paused or ringing timer (2.0.0, B16). timer and state have the same rules as in ActiveTimerV1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "timer", "state"],
+      "properties": {
+        "id": {
+          "description": "crypto.randomUUID() when the timer starts, or legacyTimerId(state) for a timer imported from chronograph.active. Kept for the timer's whole life and never reused.",
+          "type": "string",
+          "format": "uuid",
+          "x-data-class": "public"
+        },
+        "timer": { "$ref": "#/$defs/TimerSpec", "x-data-class": "public" },
+        "state": {
+          "oneOf": [
+            { "$ref": "#/$defs/RunningState" },
+            { "$ref": "#/$defs/PausedState" },
+            { "$ref": "#/$defs/RingingState" }
+          ],
+          "x-data-class": "public"
+        }
+      }
+    },
+    "TimersV1": {
+      "title": "chronograph.timers v1",
+      "description": "Every timer that is running, paused or ringing (2.0.0, B16, ADR 0012), in start order: a new timer is appended. With no timers the key is removed, never written empty (the encoder throws for an empty list). Its own key, so app versions before 2.0.0, which know only chronograph.active, never read, write or remove it. Absent or invalid: []. Any invalid item makes the whole key invalid. Guard-only rules (JSON Schema cannot express them): remainingMs <= segmentMs, every label equals normaliseLabel(label), and, walking from index 0, an item whose id appeared in an earlier item is dropped. Two timers may share a label and duration.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "items"],
+      "properties": {
+        "version": { "const": 1, "x-data-class": "public" },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/TimerItemV1" },
+          "x-data-class": "public"
+        }
+      },
+      "examples": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": "6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f",
+              "timer": { "label": "tea", "durationSeconds": 240 },
+              "state": { "status": "running", "endsAtMs": 1796904240000, "segmentMs": 240000 }
+            },
+            {
+              "id": "0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d",
+              "timer": { "label": null, "durationSeconds": 900 },
+              "state": { "status": "paused", "remainingMs": 600000, "segmentMs": 900000 }
+            }
+          ]
+        }
+      ]
+    },
     "ActiveTimerV1": {
       "title": "chronograph.active v1",
-      "description": "The timer that is running, paused or ringing. Idle has no payload: the key is removed when the timer goes idle, and the encoder refuses (throws for) an idle state, so it is never written.",
+      "description": "The one timer of app versions before 2.0.0. Since 2.0.0 (ADR 0012) it is only imported: read at boot, on its storage event and on wake, moved into chronograph.timers when there is room, then removed; never written. Before 2.0.0: the timer that is running, paused or ringing. Idle has no payload: the key is removed when the timer goes idle, and the encoder refuses (throws for) an idle state, so it is never written.",
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "timer", "state"],

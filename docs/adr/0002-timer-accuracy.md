@@ -57,5 +57,16 @@ A countdown must ring on time and show the right time left:
   set *forward* still makes the timer ring early (unchanged).
 - All timing logic is pure (`timerReducer`) or uses injected dependencies, so the 100% coverage target is reachable without
   real waits.
+- **Amended 2026-12-20 (contract 2.0.0, B16, ADR 0012):** the two timeouts serve the whole set of up to 4 timers: one
+  deadline at the earliest `endsAtMs` and one display tick at the nearest whole-second boundary of any running timer. When
+  a deadline rings one timer, the next deadline is armed from that callback, so the chain grows by one. It also grows
+  when a deadline fires with nothing to ring and re-arms: the clamp to 2^31 - 1 ms, or another tab that already stopped
+  or moved that timer. Chrome's intensive throttling needs a chain count of 5 or more, a page hidden for over 5 min and
+  30 s of silence ([Chrome 88](https://developer.chrome.com/blog/timer-throttling-in-chrome-88)). Once a timer rings, the
+  page is audible and exempt. So in the usual case (up to 4 rings, the first making the page audible) later rings are
+  as punctual as the first. The worst case is a hidden, silent tab after 5 or more re-arms with nothing rung (rings
+  stopped elsewhere, or edits from another tab): a later ring can then be up to about 1 min late. The wake tick still
+  rings it at once on return, and a ring more than 60 s late shows "Ended at". Accepted. Timers are stored in
+  `chronograph.timers`.
 - Two tabs on the same origin share `chronograph.active` through the `storage` event. They show the same timer, and Stop in
   one stops the other (ADR 0003).
