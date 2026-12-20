@@ -303,6 +303,7 @@ describe('Background rotation (B18)', () => {
 });
 
 describe('Background crossfade CSS and tokens', () => {
+  // Read as text: jsdom runs no CSS animations, so the fade can only be checked in the stylesheet.
   const css = readFileSync(resolve(import.meta.dirname, 'Background.module.css'), 'utf8');
   const tokens = readFileSync(resolve(import.meta.dirname, '../../theme/tokens.css'), 'utf8');
 

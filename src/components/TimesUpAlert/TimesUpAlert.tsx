@@ -35,12 +35,14 @@ export function TimesUpAlert() {
   useEffect(() => {
     const dialog = dialogRef.current as HTMLDialogElement; // always mounted
     if (ringing) {
+      // Remember where focus was so it can go back there when the alert closes.
       returnFocusRef.current = document.activeElement;
       dialog.showModal();
       stopRef.current?.focus();
       return;
     }
     dialog.close(); // a no-op when already closed (first render)
+    // Put focus back where it was before the ring, unless that element has since left the page.
     const back = returnFocusRef.current;
     returnFocusRef.current = null;
     if (back instanceof HTMLElement && back.isConnected) back.focus();

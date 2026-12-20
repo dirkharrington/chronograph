@@ -90,10 +90,13 @@ export function Background() {
         ? rotState.id
         : shownBackgroundId(settings, photoIds, clock.now());
 
+  // `layers` holds the photo on show plus, only while a change fades in, the one it replaces underneath: at most two.
+  // An id the manifest doesn't know leaves no layer, so the plain theme colour shows.
   const [layers, setLayers] = useState<readonly Layer[]>(() => {
     const first = findBackground(manifest, displayedId);
     return first === undefined ? [] : [{ n: 1, id: first.id }];
   });
+  // Layers are derived from `displayedId` during render, not in an effect, so no render pairs a new id with old layers.
   const [seenId, setSeenId] = useState(displayedId);
   if (seenId !== displayedId) {
     setSeenId(displayedId);
@@ -101,6 +104,7 @@ export function Background() {
     setLayers((prev) => {
       if (incoming === undefined) return [];
       const top = prev[prev.length - 1];
+      // A change before the last fade ended drops the older outgoing layer; only the current top stays underneath.
       return [...prev.slice(-1), { n: (top?.n ?? 0) + 1, id: incoming.id }];
     });
   }
@@ -137,6 +141,7 @@ export function Background() {
     };
   }, [interval, anchor, start, rotKey, backgroundId, photoIds, clock, scheduler, visibility]);
 
+  // Called when the incoming layer's fade ends: the incoming photo now covers the outgoing one, so drop it.
   const onFaded = useCallback(() => {
     setLayers((prev) => (prev.length > 1 ? prev.slice(-1) : prev));
   }, []);
