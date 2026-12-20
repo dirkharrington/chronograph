@@ -22,7 +22,9 @@ import type { PersistedKey } from './appStorage';
  * rejects unknown properties (so `__proto__` and `constructor` payloads fail) and returns a NEW object.
  */
 
+// The largest time a JavaScript Date can hold, so every stored timestamp can still be turned into a Date.
 const MAX_EPOCH_MS = 8_640_000_000_000_000;
+// 24 hours, the same ceiling as the longest timer (MAX_SECONDS in domain/duration) expressed in milliseconds.
 const MAX_SEGMENT_MS = 86_400_000;
 const ASSET_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -52,6 +54,7 @@ function isAssetId(value: unknown): value is string {
 function isLabel(value: unknown): value is string {
   return (
     typeof value === 'string' &&
+    // A code point takes at most two UTF-16 units, so this rejects oversize text before Array.from copies it.
     value.length <= MAX_LABEL_LENGTH * 2 &&
     Array.from(value).length <= MAX_LABEL_LENGTH &&
     normaliseLabel(value) === value

@@ -54,6 +54,7 @@ function sameItems<T extends SavedTimer>(
 }
 
 function timeOf(item: SavedTimer): number | undefined {
+  // Pinned items carry no time; only recents do, and sameItems asks for it only when comparing recents.
   return (item as Partial<RecentTimer>).lastUsedAtMs;
 }
 

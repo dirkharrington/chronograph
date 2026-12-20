@@ -8,6 +8,7 @@ import { FakeBackend, FakeStorageEvents } from '../test/fakes/fakeStorage';
 import { FakeVisibility } from '../test/fakes/fakeVisibility';
 import { createRecentsStore } from './recentsStore';
 
+// Any well-formed UUID: recentsKey.decode rejects ids that do not match the UUID pattern.
 const ID = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
 
 function setup(initial?: string, pins?: string) {
