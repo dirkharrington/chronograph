@@ -44,8 +44,8 @@ export function useGlobalShortcuts(): void {
   const { togglePause, stop } = useTimerActions();
 
   useEffect(() => {
-    // The context is read inside the listener, never captured at render, so the Esc that leaves focus view still sees
-    // it on (design 3.14.3, rule 1).
+    // Timer status and focus view are read inside the listener, never captured at render, so the Esc that leaves focus
+    // view still sees it on (design 3.14.3, rule 1).
     const onKeyDown = (event: KeyboardEvent): void => {
       const action = resolveShortcut(event, {
         target: targetKind(event.target),

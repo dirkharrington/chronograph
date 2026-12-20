@@ -8,7 +8,7 @@ type Options = {
   onRegisteredSW?: (url: string, r: ServiceWorkerRegistration | undefined) => void;
 };
 
-// Hoisted because the vi.mock factory below runs before this module's imports and still has to reach these.
+// Hoisted with the vi.mock call below, so the factory can use these safely whenever it runs.
 const sw = vi.hoisted(() => ({
   options: undefined as Options | undefined,
   setOfflineReady: vi.fn(),

@@ -56,7 +56,7 @@ describe('detectDevice', () => {
     ['macOS Safari', MAC],
     ['iPhone Safari', IPHONE_SAFARI],
     [
-      // The match is case-sensitive, so jsdom's lower-case linux keeps plain Alt+digit free in component tests.
+      // The match is case-sensitive, so jsdom's own lower-case linux user agent never counts as Linux.
       'jsdom lower-case linux',
       'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/22.0',
     ],
