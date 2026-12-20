@@ -11,7 +11,7 @@
 .main {
   display: grid;
   flex: 1;
-  /* A minimum of 0, not the default auto, so a long label wraps instead of widening the page. */
+  /* A minimum of 0, not the default auto, so content that can't wrap (a preset chip) doesn't widen the page. */
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-6);

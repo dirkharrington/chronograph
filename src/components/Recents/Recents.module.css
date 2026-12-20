@@ -19,7 +19,7 @@
   outline-offset: var(--focus-width);
 }
 
-/* These controls sit inside a card, so they use the ring colour meant for surfaces. */
+/* These controls sit inside a card, so they use the surface ring colour, though a ring can pass its edge. */
 .restart:focus-visible,
 .rename:focus-visible,
 .pin:focus-visible,
@@ -341,7 +341,7 @@
   border-color: var(--color-accent);
 }
 
-/* Two classes and last in the file, so neither .button nor .button:hover changes its colours. */
+/* Two classes, and placed after .button:hover, so neither .button nor its hover changes these colours. */
 .button.dangerButton {
   border-color: var(--color-danger);
   background: var(--color-danger);
