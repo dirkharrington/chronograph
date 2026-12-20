@@ -30,14 +30,14 @@ for (const arg of process.argv.slice(2)) {
   const [id, rest] = arg.split('=');
   const crop = rest.endsWith(':crop16x9');
   const input = crop ? rest.slice(0, -':crop16x9'.length) : rest;
-    // rotate() with no argument applies the EXIF orientation to the pixels. The metadata is stripped on output, so
-    // without this a phone photo would come out sideways.
+  // rotate() with no argument applies the EXIF orientation to the pixels. The metadata is stripped on output, so
+  // without this a phone photo would come out sideways.
   let base = sharp(input).rotate();
-    // A centred, full-height 16:9 slice, for panoramas that are much wider than 16:9.
+  // A centred, full-height 16:9 slice, for panoramas that are much wider than 16:9.
   if (crop) {
     const { width, height } = await base.metadata();
     const w = Math.round((height * 16) / 9);
-        // Re-wrapping the cropped buffer makes the main image and the thumbnail both start from the cropped pixels.
+    // Re-wrapping the cropped buffer makes the main image and the thumbnail both start from the cropped pixels.
     base = sharp(
       await base
         .extract({ left: Math.round((width - w) / 2), top: 0, width: w, height })

@@ -58,7 +58,7 @@ function scan(source: string, rel: string): string[] {
       if (SIZE_FEATURE.test(prelude) || LENGTH_RULE[1].test(prelude))
         labels.add('unsanctioned media query');
     }
-        // Blank out sanctioned preludes so the lengths inside them don't trip the length rule below.
+    // Blank out sanctioned preludes so the lengths inside them don't trip the length rule below.
     text = source.replace(MEDIA_RE, (whole, prelude: string) =>
       SANCTIONED.has(collapse(prelude)) ? '@media {' : whole,
     );
@@ -105,7 +105,7 @@ describe('token usage', () => {
     },
   );
 
-    // Proves the scanner isn't a no-op: the one file that must contain literals is flagged.
+  // Proves the scanner isn't a no-op: the one file that must contain literals is flagged.
   it('tokens.css itself does define the literals', () => {
     expect(scan(readFileSync(TOKENS, 'utf8'), 'theme/other.css').length).toBeGreaterThan(0);
   });
