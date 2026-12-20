@@ -29,6 +29,7 @@ export function renderSynth(
   createOfflineContext: CreateOfflineContext,
   sampleRate: number,
 ): Promise<AudioBuffer> {
+  // At least one frame, because an offline context cannot be created with a length of 0.
   const frames = Math.max(1, Math.ceil((recipe.durationMs / 1000) * sampleRate));
   const ctx = createOfflineContext(frames, sampleRate);
   recipe.render(ctx);

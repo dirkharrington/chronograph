@@ -14,6 +14,7 @@ export interface Notifier {
   close(): void;
 }
 
+// One fixed tag, so a new notification replaces the old one and close() can find service worker ones by tag.
 const TAG = 'chronograph';
 
 export function createNotifier(deps: {
@@ -48,6 +49,7 @@ export function createNotifier(deps: {
     },
     show(rawTitle, rawBody) {
       if (NotificationCtor === undefined || permission() !== 'granted') return;
+      // Labels are user text; sanitise them before they reach the operating system's notification UI.
       const title = toDisplayLabel(rawTitle) ?? '';
       const body = toDisplayLabel(rawBody) ?? '';
       try {
@@ -65,6 +67,7 @@ export function createNotifier(deps: {
     close() {
       current?.close();
       current = null;
+      // A notification shown through the registration has no object to close, so look it up by tag.
       if (!viaServiceWorker) return;
       viaServiceWorker = false;
       getRegistration()

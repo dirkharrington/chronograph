@@ -49,6 +49,7 @@ export function createTitleFlasher(deps: {
     },
     setBase(title) {
       base = title;
+      // Mid-flash in the alert phase, leave the alert title; the next tick shows the new base.
       if (handle === null || !showingAlert) doc.title = title;
     },
   };
