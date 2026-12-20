@@ -76,6 +76,8 @@ test.describe('clear a timer label', () => {
     const box = await page.getByRole('button', { name: /^Clear label a+$/ }).boundingBox();
     expect(Math.round((box?.width ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
     expect(Math.round((box?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
+    // An icon button is square: the text buttons' side padding would widen it.
+    expect(box?.width ?? 0).toBeCloseTo(box?.height ?? -1, 1);
     if (isPhone(testInfo.project.name)) {
       const overflow = await page.evaluate(
         'document.documentElement.scrollWidth - document.documentElement.clientWidth',
