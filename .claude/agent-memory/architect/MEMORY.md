@@ -8,5 +8,5 @@
 - [E2E no screenshots](project_e2e_no_screenshots.md) — e2e rows must say no screenshots in specs; grep with photo-contrast as control
 - [Workflow lint tools](project_workflow_lint_tools.md) — no actionlint in checks (can't parse `uses: $/`); use zizmor, shellcheck, yq
 - [WebKit HTTPS harness](project_webkit_https_harness.md) — B29: WebKit e2e over HTTPS with per-run CA; Linux WebKit trust unverified
-- [BACKLOG.md out of scope](project_backlog_out_of_scope.md) — hook blocks BACKLOG.md and .claude/diagrams; hand exact edits to coordinator
+- [BACKLOG.md out of scope](project_backlog_out_of_scope.md) — hook blocks BACKLOG.md; hand exact edits to coordinator
 - [Contract union rows](project_contract_union_rows.md) — new ShortcutAction variant / required field: type and all callers in one §11 row
