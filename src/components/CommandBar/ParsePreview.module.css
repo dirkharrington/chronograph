@@ -4,6 +4,8 @@
   font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--color-text-muted);
+  /* The preview repeats the label, which can be 40 characters with no space to break at. */
+  overflow-wrap: anywhere;
 }
 
 .invalid {

@@ -19,13 +19,13 @@
   outline-offset: var(--focus-width);
 }
 
-/* These controls sit inside a card, so they use the surface ring colour, though a ring can pass its edge. */
+/* Drawn inside these buttons, which reach the card's edge: the surface ring colour is hard to see on a photo. */
 .restart:focus-visible,
 .rename:focus-visible,
 .pin:focus-visible,
 .delete:focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
-  outline-offset: var(--focus-width);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 
 .headingRow {
