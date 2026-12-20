@@ -6,6 +6,11 @@ Plan: `PLAN.md`. Design: `docs/architecture/`. Decisions: `docs/adr/`. Contract:
 ## Compliance baseline
 OWASP ASVS 4.0.3 Level 1. devsecops maps every finding to an ASVS requirement.
 
+Dependabot stays clean. In every review, devsecops lists the open alerts
+(`gh api 'repos/{owner}/{repo}/dependabot/alerts?state=open'`) and reports each one the branch doesn't fix as a finding
+(ASVS 14.2.1) with its fix and owner. Fix alerts before starting other work. One may stay open only if no safe fix exists
+and the user accepts it in `docs/security/accepted-risks.md`.
+
 ## Rules
 - Coverage is 100% statements, branches, functions and lines. Exclusions are listed in the Vitest config with a reason each.
 - Every bundled sound and image is CC0 or public domain and has an entry in `ASSETS.md`; a test enforces it.
