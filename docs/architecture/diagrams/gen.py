@@ -2,7 +2,7 @@
 
 Usage, from the repository root:
   python3 -I docs/architecture/diagrams/gen.py docs/architecture/diagrams
-Then export each PNG again with draw.io and check it by eye (macOS path shown):
+Then export each PNG again with draw.io and check it by eye (macOS path shown; use -s 2 for architecture):
   /Applications/draw.io.app/Contents/MacOS/draw.io -x -f png -s 1.5 -o <name>.png <name>.drawio
 """
 import html, sys, os
