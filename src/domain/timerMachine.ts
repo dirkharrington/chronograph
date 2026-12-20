@@ -184,7 +184,7 @@ export function timerReducer(state: TimerState, event: TimerEvent): TimerState {
         case 'stop':
           return IDLE;
         case 'addMinute':
-          // A fresh one-minute segment (not the original length) so progress restarts from empty for the extra minute.
+          // A fresh one-minute segment (not the original length) so elapsed progress restarts at 0.
           return {
             status: 'running',
             timer: state.timer,
@@ -234,8 +234,9 @@ export type RestoreResult =
   | { readonly state: { readonly status: 'idle' }; readonly missed: MissedTimer };
 
 /**
- * A running timer already past its end rings if it ended within RESTORE_RING_WINDOW_MS, so a reload or a sleep never
- * swallows an alarm; older than that, it comes back idle with a dismissable "missed" note instead of a stale alarm.
+ * A running timer already past its end rings if it ended within RESTORE_RING_WINDOW_MS, so a reload soon after the end
+ * never swallows an alarm; older than that, it comes back idle with a dismissable "missed" note instead of a stale
+ * alarm. The window is for restores only: a live tab that slept rings on wake through tick, however late.
  * A running timer still in the future is rebased like a tick would, since stored or adopted values are not trusted.
  */
 export function restoreTimer(persisted: TimerState, now: number): RestoreResult {

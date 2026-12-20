@@ -44,8 +44,8 @@ export interface TimerController extends TimerActions {
 }
 
 const SECOND_MS = 1000;
-// The largest delay setTimeout accepts (2^31 - 1 ms). The reducer's rebase already keeps the delay near segmentMs,
-// so this clamp is only defence in depth (design 3.3).
+// The largest delay setTimeout accepts (2^31 - 1 ms). The rebase in restoreTimer and tick already keeps the delay near
+// segmentMs, so this clamp is only defence in depth (design 3.3).
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export function createTimerController(deps: {
