@@ -1,29 +1,26 @@
 # B5: Playwright e2e on Firefox and WebKit (projects desktop-firefox and desktop-webkit in playwright.config.ts).
 #
-# Non-blocking, on purpose:
-# - continue-on-error at job level, so a red Firefox or WebKit run never fails the workflow.
-# - A separate workflow and a distinct job name, so it is not one of the two required checks ("Lint, typecheck, unit
-#   tests, build, e2e" in ci.yml and "Workflow hygiene, SAST, dependency and secret scan" in team-gates.yml). Branch
-#   protection is unchanged.
-# - pull_request only: pages.yml (D7) calls ci.yml and team-gates.yml on main, not this, so the deploy path never
-#   waits on these browsers. workflow_dispatch allows a manual run on any branch.
+# Both jobs are required checks (user, 2026-12-20; Q58): the main ruleset names "E2E Firefox" and "E2E WebKit", next to
+# "Lint, typecheck, unit tests, build, e2e" in ci.yml and "Workflow hygiene, SAST, dependency and secret scan" in
+# team-gates.yml. Renaming a job here means updating the ruleset too, or every pull request waits for a check that never
+# reports. Two jobs, so the browsers run side by side and each one's result is its own.
+# pull_request only: pages.yml (D7) calls ci.yml and team-gates.yml on main, not this, so the deploy path never waits on
+# these browsers. workflow_dispatch allows a manual run on any branch.
 #
 # B29 (docs/architecture/chronograph.md 10.1, T21): WebKit runs over https on localhost, because the shipped CSP's
 # upgrade-insecure-requests applies to http://localhost in WebKit and the service worker never installs over http.
-# Firefox runs first, over http, before the e2e CA exists. Then .github/scripts/e2e-tls.sh makes a per-run CA (1
-# day, name-constrained to localhost and 127.0.0.1, its key deleted once the leaf is signed) in $RUNNER_TEMP/e2e-tls/,
-# outside the workspace and every upload path, and trusts it in this ephemeral runner's system store;
-# webkit-tls-probe.mjs checks that WebKit trusts it and refuses an untrusted certificate; then WebKit runs with the two
-# CHRONOGRAPH_E2E_TLS_ variables. Only this job sets them: ci.yml and pages.yml never trust the CA. Each step after
-# Firefox has if: !cancelled(), so a Firefox failure doesn't hide WebKit. Each invocation writes its own report and
-# results folders.
+# In the WebKit job, .github/scripts/e2e-tls.sh makes a per-run CA (1 day, name-constrained to localhost and 127.0.0.1,
+# its key deleted once the leaf is signed) in $RUNNER_TEMP/e2e-tls/, outside the workspace and every upload path, and
+# trusts it in that ephemeral runner's system store; webkit-tls-probe.mjs checks that WebKit trusts it and refuses an
+# untrusted certificate; then WebKit runs with the two CHRONOGRAPH_E2E_TLS_ variables. Only that job sets them: the
+# Firefox job runs over http, and ci.yml and pages.yml never trust the CA.
 #
 # These browsers run only in CI, never on a developer machine. The browser builds come from the Playwright version in
 # package-lock.json (npx --no-install uses node_modules only), with their system dependencies.
 #
 # Hardening matches ci.yml: actions pinned by full commit SHA (same pins as ci.yml, kept current by Dependabot),
-# contents: read only, no persisted credentials, no dependency cache, npm ci without install scripts, no secrets and no
-# event data in run: blocks, a job timeout.
+# contents: read only, no persisted credentials, no dependency cache, npm ci without install scripts, registry
+# signatures checked before any dependency code runs, no secrets and no event data in run: blocks, a job timeout.
 name: e2e-cross-browser
 
 on:
@@ -38,11 +35,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  e2e-cross-browser:
-    name: E2E Firefox and WebKit (non-blocking)
+  firefox:
+    name: E2E Firefox
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    continue-on-error: true
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -61,9 +57,13 @@ jobs:
       - name: Install dependencies (lockfile only, no install scripts)
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # Only these two browsers: Chromium runs in ci.yml.
-      - name: Install Playwright Firefox and WebKit with system dependencies
-        run: npx --no-install playwright install --with-deps firefox webkit
+      # Before any dependency code runs (ASVS 10.3.2), as in ci.yml.
+      - name: Registry signatures and attestations of installed packages
+        run: npm audit signatures
+
+      # Only this browser: Chromium runs in ci.yml.
+      - name: Install Playwright Firefox with system dependencies
+        run: npx --no-install playwright install --with-deps firefox
 
       # Over http, with no TLS variable. The webServer in playwright.config.ts runs npm run build, then vite preview.
       - name: E2E Firefox (desktop)
@@ -71,26 +71,63 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/firefox
         run: npx --no-install playwright test --project=desktop-firefox --output=test-results/firefox
 
+      - name: Upload Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-firefox
+          path: |
+            playwright-report/firefox/
+            test-results/firefox/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  webkit:
+    name: E2E WebKit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No dependency cache: avoids cache poisoning, and npm ci on this tree takes seconds.
+          package-manager-cache: false
+
+      - name: Install dependencies (lockfile only, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Before any dependency code runs (ASVS 10.3.2), as in ci.yml.
+      - name: Registry signatures and attestations of installed packages
+        run: npm audit signatures
+
+      - name: Install Playwright WebKit with system dependencies
+        run: npx --no-install playwright install --with-deps webkit
+
       # Keys and certificates stay in $RUNNER_TEMP/e2e-tls/; the log shows certificate fields only (T21).
       - name: Make the e2e CA
-        if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: |
           shellcheck .github/scripts/e2e-tls.sh
           bash .github/scripts/e2e-tls.sh
 
       - name: Probe WebKit trust
-        if: ${{ !cancelled() }}
         timeout-minutes: 2
         env:
           CHRONOGRAPH_E2E_TLS_CERT: ${{ runner.temp }}/e2e-tls/localhost.crt
           CHRONOGRAPH_E2E_TLS_KEY: ${{ runner.temp }}/e2e-tls/localhost.key
         run: node .github/scripts/webkit-tls-probe.mjs
 
-      # A second build: one webServer per invocation, so two builds never race on dist/. NODE_EXTRA_CA_CERTS lets the
-      # webServer readiness check validate the chain too.
+      # The webServer runs npm run build, then vite preview over https. NODE_EXTRA_CA_CERTS lets its readiness check
+      # validate the chain too.
       - name: E2E WebKit over https
-        if: ${{ !cancelled() }}
         env:
           CHRONOGRAPH_E2E_TLS_CERT: ${{ runner.temp }}/e2e-tls/localhost.crt
           CHRONOGRAPH_E2E_TLS_KEY: ${{ runner.temp }}/e2e-tls/localhost.key
@@ -102,12 +139,10 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-cross-browser
+          name: playwright-report-webkit
           # Report and results folders only; never $RUNNER_TEMP/e2e-tls (T21).
           path: |
-            playwright-report/firefox/
             playwright-report/webkit/
-            test-results/firefox/
             test-results/webkit/
           if-no-files-found: ignore
           retention-days: 14

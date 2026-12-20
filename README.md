@@ -68,7 +68,7 @@ must stay at 100% for statements, branches, functions and lines.
 
 Every merge to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`. The workflow runs CI and the
 security gates, checks the built output, deploys, and then checks the live site. `main` accepts changes only through
-pull requests with both required checks green.
+pull requests with all four required checks green.
 
 ## Security
 
