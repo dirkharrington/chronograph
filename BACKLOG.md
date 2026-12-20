@@ -30,7 +30,7 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B24                        | Done (design PR #40, build PR #41)                                                          |
 | B25                        | Done (PR #40, #41; on-sound shipped in PR #43 after the iPhone checklist passed 2026-12-14) |
 | B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal                         |
-| B16                        | Accepted, not started; reopens the "several timers at once" non-goal                        |
+| B16                        | Design in progress (started 2026-12-20); reopens the "several timers at once" non-goal      |
 | B26                        | Done (design PR #61, build PR #65; real-device checks WL1-WL5 passed 2026-12-15)            |
 | B27                        | Done (PR #67)                                                                               |
 | B28                        | Done (PR #68)                                                                               |
@@ -49,16 +49,16 @@ Chronograph does one job well: you type a name and a time into one bar, and a si
 - **Themes:** Light, Dark and System.
 - **Offline:** works offline as a PWA under a strict CSP.
 
-The gaps are in the product, not the plumbing:
+The gaps when this was drafted, and what closed each one:
 
-- **No time adjustment while running.** Time can only be added while the alarm rings.
-- **Favourites drop off.** Once 10 newer timers are used, a favourite timer disappears.
-- **Presets are hardcoded** and are hidden once you have recents.
-- **The screen can sleep** during a timer.
-- **The alarm never stops on its own.**
-- **No progress outside the tab title.**
-- **Only Chromium is tested end to end.**
-- **No working recents shortcut on Linux.** Alt+1–9 is taken by the browser there.
+- **No time adjustment while running.** Closed by B1.
+- **Favourites drop off** after 10 newer timers. Closed by B4.
+- **Presets are hardcoded** and hidden once you have recents. Closed by B7 and B19.
+- **The screen can sleep** during a timer. Closed for focus view by B26; elsewhere it stays (B2 discarded).
+- **The alarm never stops on its own.** Stays as it is (B3 discarded).
+- **No progress outside the tab title.** Closed by B6.
+- **Only Chromium is tested end to end.** Closed by B5 and B29; Firefox and WebKit run without blocking a merge.
+- **No working recents shortcut on Linux.** Closed by B8.
 
 ## Ranked features
 
@@ -101,9 +101,11 @@ Key:
 | B29 | Test offline mode in Safari's engine (WebKit e2e)                                      | Confidence that offline works on iPhone and Mac Safari   | S      | Medium; the WebKit service worker in CI may be flaky                                                  |                |
 | B30 | Put each sound's preview bell on the left of its name                                  | Bells line up in one column, easy to scan and tap        | S      | Low; layout only, keeps 44 px targets and the "Preview <sound>" name                                  |                |
 
-## Top six stories
+## Stories
 
-### B1: Adjust a running timer (designed, build not started)
+These are the stories as first written. Where a design changed something, `docs/architecture/chronograph.md` wins.
+
+### B1: Adjust a running timer (done, PR #16, #20)
 
 As a desktop user timing tea or a meeting, I want to add or remove a minute while the timer runs, so that I can correct my estimate without restarting.
 
@@ -114,7 +116,7 @@ As a desktop user timing tea or a meeting, I want to add or remove a minute whil
 - **Tests:** unit tests for every timer state. axe-clean in light and dark.
 - **Before building:** the architect defines the new timer events and how the progress bar treats the extra time.
 
-### B2: Keep the screen awake
+### B2: Keep the screen awake (discarded; see B26)
 
 As someone timing from across the room, I want the screen to stay on while a timer runs.
 
@@ -124,7 +126,7 @@ As someone timing from across the room, I want the screen to stay on while a tim
 - **Errors:** failures are silent, and tests use a fake.
 - **Shared migration:** this needs the settings v2 migration, shared with B3 and B7.
 
-### B3: Auto-silence a forgotten alarm
+### B3: Auto-silence a forgotten alarm (discarded)
 
 As a user who walked away, I want the sound to stop after a while, with the alert still showing.
 
@@ -133,7 +135,7 @@ As a user who walked away, I want the sound to stop after a while, with the aler
 - **Buttons still work:** Stop and +1 min still work, and +1 min re-arms the full alarm.
 - **Tests:** a fake-clock test proves the sound stops at exactly N minutes. Another proves Never keeps ringing.
 
-### B4: Pin recent timers (accepted, not started)
+### B4: Pin recent timers (done, PR #28, #32)
 
 As a daily user, I want to pin my regular timers so they never fall off the list.
 
@@ -143,7 +145,7 @@ As a daily user, I want to pin my regular timers so they never fall off the list
 - **Migration:** existing recents migrate to v2 with nothing pinned, and the storage fixtures cover valid and invalid shapes.
 - **Edge case:** with all 10 pinned, new timers still start but aren't recorded, and a hint says so.
 
-### B5: Firefox and WebKit end-to-end tests (accepted, not started)
+### B5: Firefox and WebKit end-to-end tests (done, PR #27)
 
 As a Safari or Firefox user, I want the app tested in my browser.
 
@@ -161,7 +163,18 @@ As a user working in other tabs, I want the tab icon to show time left.
 - **CSP:** static icons, no CSP change (user 2026-12-17; ADR 0011).
 - **Colours:** they come from theme tokens, and the icon is legible on light and dark browser chrome.
 
-### B18: Rotate backgrounds automatically (accepted, not started)
+### B16: Several timers at once (design in progress)
+
+As someone cooking several things, I want more than one timer running, so that I don't have to choose which one to track.
+
+The user's choices (2026-12-20):
+
+- **Starting:** a new timer is added alongside the others and never replaces one.
+- **Layout:** an equal grid, every timer the same size with its own controls.
+- **Limit:** up to 4. A fifth start shows a message asking to stop one first.
+- **Ringing:** one alert lists every finished timer, each with Stop and +1 min, plus Stop all. The sound is continuous until the last one is stopped.
+
+### B18: Rotate backgrounds automatically (done, PR #25, #30)
 
 As someone who leaves Chronograph open all day, I want the background to change on its own, so the screen stays fresh without my picking one.
 
@@ -183,7 +196,7 @@ As a regular user, I want the preset durations visible all the time, with my rec
 - **Tests:** unit tests for both states (no recents, some recents); axe-clean in light and dark, and on photo backgrounds.
 - **Relation to B7:** B19 makes the fixed presets always visible; B7 later makes them editable. Do B19 first.
 
-### B20: Progress bar counts up or down (accepted, not started)
+### B20: Progress bar counts up or down (done, PR #25, #30)
 
 As a user, I want to choose whether the progress bar fills up as time passes or drains down as time runs out, so that it matches how I think about the timer.
 
@@ -194,7 +207,7 @@ As a user, I want to choose whether the progress bar fills up as time passes or 
 - **Other states:** paused, ringing (full or empty to match the direction) and B1's time adjustments read correctly in both directions.
 - **Tests:** unit tests for both directions across running, paused, ringing and after an adjustment; axe-clean in light, dark and on photos.
 
-### B21: Settings button as a cog icon (accepted, not started)
+### B21: Settings button as a cog icon (done, PR #21)
 
 As a user, I want the Settings button in the top bar to be a cog icon rather than the word "Settings", so that the top bar is cleaner and matches the bell icons in Settings.
 
@@ -203,7 +216,7 @@ As a user, I want the Settings button in the top bar to be a cog icon rather tha
 - **Size and states:** at least 44×44 px on phones, with hover and focus states like the other buttons. Readable in light, dark and on photo backgrounds.
 - **Tests:** unit test for the accessible name and that it opens the dialog; axe-clean in light, dark and on a photo.
 
-### B22: Clear a timer's label, keep its time (accepted, not started)
+### B22: Clear a timer's label, keep its time (done, PR #23, #24)
 
 As a user, I want to clear the name from a timer while keeping its time, so that I can reuse the same duration without the old label.
 
@@ -213,9 +226,9 @@ As a user, I want to clear the name from a timer while keeping its time, so that
 - **Recents:** the recent card the timer started from keeps its label. Starting the unlabelled time again adds an unlabelled recent as usual.
 - **Announcements:** screen readers hear "Label cleared".
 - **Tests:** unit tests for each state, plus no-op when there is no label; axe-clean in light, dark and on photos.
-- **Open question:** should clearing also be possible from the command bar, for example by starting a time with no name to reuse the last duration?
+- **Open question, answered:** clearing from the command bar isn't possible (design Q19).
 
-### B23: Settings close button always visible (accepted, not started)
+### B23: Settings close button always visible (done, PR #22)
 
 As a user, I want the Settings dialog's Close button to stay on screen when I scroll down, so that I can close Settings without scrolling back to the top.
 
@@ -225,7 +238,7 @@ As a user, I want the Settings dialog's Close button to stay on screen when I sc
 - **Size:** Close stays at least 44 px on phones; no horizontal scroll at 360 px.
 - **Tests:** a unit test that Close is still present and works; an e2e test that scrolls to Credits and checks Close is visible and clickable on desktop and phone; axe-clean in light and dark.
 
-### B24: Warn when something could stop the alarm sound
+### B24: Warn when something could stop the alarm sound (done, PR #40, #41)
 
 As someone relying on the alarm, I want to be told when a setting could keep it silent, so I can fix it before the timer ends.
 
@@ -238,11 +251,9 @@ As someone relying on the alarm, I want to be told when a setting could keep it 
   - notifications are blocked, so a background alarm can't be shown.
 - **What it can't detect:** the iOS silent switch position, the system volume or Do Not Disturb. For these it shows a one-time hint on iPhone and iPad ("Check that your ringer is on and the volume is up"), never a claim.
 - **Where:** a dismissible notice near the timer bar when a timer starts with a known problem, and a "Sound check" line in Settings beside the sound choice. No new network calls; theme tokens only; 44 px targets; screen-reader text says the same as the notice.
-- **Open questions:**
-  - Should a dismissed hint stay dismissed (a new saved setting, so a contract change), or come back each visit?
-  - Should Settings offer a "Test sound" that plays the chosen alarm at the current volume? The bell already previews it.
+- **Open questions, answered:** a dismissed hint comes back on the next page load (design Q31), and the preview bell covers "Test sound" (design Q32).
 
-### B25: Claim iOS media playback only while a sound plays
+### B25: Claim iOS media playback only while a sound plays (done, PR #40, #41, #43)
 
 As someone listening to music or a podcast, I want Chronograph to leave my audio alone until it has a sound to play.
 
@@ -255,15 +266,25 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 
 ## Release groupings
 
-- **Done:** B1, B19, B21, B22, B23.
-- **Done since:** B18, B20, B5, B4, B7, B24, B25 (on-sound), B8, B10, B12, B9, B26, B27, B28, B29, B30. Test fixes: Firefox Clear dialog (PR #56), focus view (PR #58) and the a11y focus view settle (PR #78). CI: WebKit trust probe output made command-safe (PR #77). Speed: faster test:ci and 4 e2e workers on CI (PR #80), then parallel verify and e2e jobs (PR #81); CI run 272 s to 135 s and local test:ci 19.3 s to 9.6 s, both about 50% faster. Round 2: CI split into static, unit and 9 e2e shards (PR #84; CI run 140 s to 94 s). Photo-contrast e2e computed in the page (PR #85); test:ci split and parallel halves locally (PR #87; 9.6 s to 7.6 s). Docs: draw.io diagrams (PR #64). Bug fixes: iOS sound (PR #36), desktop update check (PR #37).
-- **In progress:** speed round 2: balanced e2e shards and sequential test:ci halves on CI (PR #88).
-- **Next:** accepted and not started: B13, B16.
-- **Later:** B13 and B16 (each reopens a non-goal and needs its own design).
+- **Done:** B1, B4, B5, B6, B7, B8, B9, B10, B12, B18 to B30.
+- **In design:** B16.
+- **Next:** B13 (accepted; reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
+
+Other work shipped outside the backlog:
+
+- **Bug fixes:** iOS sound (PR #36), desktop update check (PR #37), recent-card focus rings and long labels on phones (PR #117), rotated photos in the background script and the Clear label button's width (PR #118).
+- **Tests:** Firefox Clear dialog (PR #56), focus view (PR #58), the a11y focus view settle (PR #78), command-safe WebKit trust probe output (PR #77).
+- **Speed:** CI run 272 s to 68-75 s and local test:ci 19.3 s to about 6 s (PR #80, #81, #84, #85, #87, #88, #95, #97, #98, #100).
+- **Dependencies:** all Dependabot alerts fixed (PR #121).
+- **Docs:** draw.io diagrams (PR #64) and their generator (PR #120), source comments (PR #105 to #114, #116).
 
 ## Open questions
 
-1. For favicon progress (B6), is widening the CSP to `img-src blob:` acceptable, or should it use static icons only? Answered: static icons only, no CSP change (user 2026-12-17).
-2. Should pinned timers (B4) count toward the 10, or have their own allowance?
-3. Should the Firefox and WebKit tests (B5) become blocking once they're stable?
+1. Should the Firefox and WebKit tests (B5) become blocking now that they run on every pull request?
+2. B8's Linux checklist (K1-K10) has not been run, because there is no Linux machine. Run it, or accept the gap?
+
+Answered:
+
+- B6: static icons only, no CSP change (user, 2026-12-17).
+- B4: pinned timers count toward the 10 (design Q25).
