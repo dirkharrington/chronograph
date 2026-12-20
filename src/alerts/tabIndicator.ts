@@ -30,9 +30,11 @@ export function tabIndicatorFor(
   if (state.status === 'ringing') return { icon: 'alert', badge: 'flag' };
   const r = remainingMs(state, now);
   const s = state.segmentMs;
+  // Rounding up keeps the full ring until the first eighth has gone; a zero-length segment shows it full.
   const raw = s > 0 ? Math.ceil((8 * r) / s) : 8;
   const left = Math.min(Math.max(raw, 1), 8);
   const icon = (direction === 'drain' ? left : 8 - left) as TabIconStep;
+  // The badge counts whole minutes rounded up and never shows 0 while a timer is still set.
   return { icon, badge: Math.max(1, Math.ceil(r / MINUTE_MS)) };
 }
 
@@ -90,6 +92,7 @@ export function startTabIndicator(deps: {
 }): () => void {
   const { timer, settings, clock, scheduler, visibility, port } = deps;
   let lastIcon: TabIcon = 'idle';
+  // undefined (not null) so the first apply() always pushes a badge, even null.
   let lastBadge: TabBadge | undefined;
   let lastState: TimerState | null = null;
   let lastDirection: ProgressDirection | null = null;
@@ -105,6 +108,7 @@ export function startTabIndicator(deps: {
     lastState = state;
     lastDirection = settings.getSnapshot().progressDirection;
     const { icon, badge } = tabIndicatorFor(state, clock.now(), lastDirection);
+    // Only touch the DOM and badge API when a value changed; apply() also runs on every wake and timer tick.
     if (icon !== lastIcon) {
       lastIcon = icon;
       port.setIcon(tabIconFile(icon));
@@ -126,6 +130,7 @@ export function startTabIndicator(deps: {
   const unsubscribeSettings = settings.subscribe(() => {
     if (settings.getSnapshot().progressDirection !== lastDirection) apply();
   });
+  // A background tab's timeouts may be throttled or frozen; redraw as soon as the page wakes.
   const unwake = visibility.onWake(apply);
   return () => {
     disarm();

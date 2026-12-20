@@ -111,6 +111,7 @@ const manifest: AssetManifest = {
   credits: [],
 };
 
+// The 'ghost' sound in the manifest names a recipe that is deliberately absent here, to exercise the fallback.
 const recipe: SynthRecipe = { durationMs: 500, render: vi.fn() };
 
 function setup(
@@ -827,6 +828,7 @@ describe('audio session (while-armed)', () => {
 describe('audio session property test', () => {
   for (const policy of ['on-sound', 'while-armed'] as const) {
     it(`alternates claim and release, and sounds only while claimed (${policy})`, async () => {
+      // Seeded generator: a failing sequence replays identically.
       let seed = 12345;
       const rand = (n: number): number => {
         seed = (seed * 1103515245 + 12345) % 2147483648;

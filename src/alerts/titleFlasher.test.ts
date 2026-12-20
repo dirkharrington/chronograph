@@ -44,6 +44,7 @@ describe('createTitleFlasher', () => {
 
   it('uses the plain alert title when the label strips to nothing', () => {
     const { doc, flasher } = setup();
+    // A right-to-left override and a zero-width space: both are stripped, so no label is left.
     flasher.start('\u202E\u200B');
     expect(doc.title).toBe("Time's up");
   });

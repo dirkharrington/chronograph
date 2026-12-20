@@ -109,6 +109,7 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
   /** Claims when a sound is wanted and the claim is not held, releases when none is. Silent once unsupported. */
   function syncSession(): void {
     if (session === undefined || status === 'unsupported') return;
+    // claim() and release() must strictly alternate, so only act when the wanted state differs from the held one.
     const wanted = loopWanted || previewWanted || (policy === 'while-armed' && armed);
     if (wanted === held) return;
     held = wanted;
@@ -234,6 +235,7 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
       return;
     }
     const context = ctx;
+    // iOS can suspend or interrupt a ready context, so 'ready' alone is not enough to skip the unlock work.
     if (status === 'ready' && context.state === 'running') return;
     playSilence(context);
     let resumed: Promise<void>;
