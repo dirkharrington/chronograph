@@ -72,8 +72,10 @@ Rules that come with the stack:
 - **`glob` outside `workbox-build`'s range (2026-12-20).** `workbox-build` 7.4.1, the latest, asks for `glob` ^11, whose
   versions have open advisories. An npm `overrides` entry gives it `glob` 14.0.9. It calls only `globSync` with `cwd`,
   `follow` and `ignore`, and the build output was byte-identical. The offline e2e tests (`offline.spec.ts` and
-  `background-rotation.spec.ts`) fail if a later version drops files from the precache list; `check-dist.mjs` doesn't
-  check that the list is complete. **Remove the entry** once `workbox-build` asks for a patched `glob`.
+  `background-rotation.spec.ts`) fail if a later version drops the app shell or photos from the precache list;
+  `check-dist.mjs` doesn't check that the list is complete. `glob` 14 bundles its own copies of `minimatch`,
+  `brace-expansion`, `lru-cache` and `path-scurry`, which lockfile scanners can't see: for an advisory in one of those,
+  check the bundled version too. **Remove the entry** once `workbox-build` asks for a patched `glob`.
 
 ## Confirm (user)
 

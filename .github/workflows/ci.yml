@@ -68,8 +68,8 @@ jobs:
       - name: Dependency audit, production (fails on High or Critical)
         run: npm audit --omit=dev --audit-level=high
 
-      # Report only. Dev-only advisories accepted by the user (glob, minimatch under workbox-build) are in
-      # docs/security/accepted-risks.md; production High and Critical are gated by the step above.
+      # Report only: the osv-scanner step in team-gates.yml blocks on any advisory not accepted in
+      # docs/security/accepted-risks.md, and production High and Critical are gated by the step above.
       - name: Dependency audit, full tree (report only)
         run: |
           if ! npm audit; then
