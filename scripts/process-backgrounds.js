@@ -10,11 +10,14 @@ const OUT = 'src/assets/backgrounds';
 const THUMBS = `${OUT}/thumbs`;
 const LONG_EDGE = 1920;
 const THUMB_EDGE = 320;
+// Byte budgets for one background and one thumbnail; encode() lowers the quality until the output fits.
 const MAX_BYTES = 500_000;
 const MAX_THUMB_BYTES = 40_000;
 
 mkdirSync(THUMBS, { recursive: true });
 
+// Tries qualities from startQuality down to 30 in steps of 5 and keeps the first result within budget, so each
+// image gets the highest quality that fits. Throws when even 30 is too big.
 async function encode(pipeline, maxBytes, startQuality) {
   for (let q = startQuality; q >= 30; q -= 5) {
     const buf = await pipeline.clone().webp({ quality: q, effort: 6 }).toBuffer(); // sharp strips metadata by default
@@ -27,10 +30,14 @@ for (const arg of process.argv.slice(2)) {
   const [id, rest] = arg.split('=');
   const crop = rest.endsWith(':crop16x9');
   const input = crop ? rest.slice(0, -':crop16x9'.length) : rest;
+  // rotate() with no argument applies the EXIF orientation to the pixels. The metadata is stripped on output, so
+  // without this a phone photo would come out sideways.
   let base = sharp(input).rotate();
+  // A centred, full-height 16:9 slice, for panoramas that are much wider than 16:9.
   if (crop) {
     const { width, height } = await base.metadata();
     const w = Math.round((height * 16) / 9);
+    // Re-wrapping the cropped buffer makes the main image and the thumbnail both start from the cropped pixels.
     base = sharp(
       await base
         .extract({ left: Math.round((width - w) / 2), top: 0, width: w, height })
