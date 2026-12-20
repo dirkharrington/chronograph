@@ -18,14 +18,15 @@ const COLOUR_RULES: readonly (readonly [label: string, pattern: RegExp])[] = [
   ['hsl()', /\bhsla?\(/i],
   ['oklch()', /\boklch\(/i],
 ];
-// Needs a number before the unit. The lookbehind stops a match starting inside a word, a number or a dashed name.
+// Needs a number before the unit. The lookbehind stops a match starting inside a word, a number or a dashed name. It
+// also skips negative lengths such as -4px.
 const LENGTH_RULE: readonly [string, RegExp] = [
   'length literal',
   /(?<![\w.-])\d*\.?\d+(?:px|rem|em)\b/i,
 ];
 
 // Any size-based media feature, including the range syntax in `width < 640px`, because only the sanctioned strings
-// from breakpoints.ts may appear in a query (design 7.1).
+// from breakpoints.ts may appear in a size query (design 7.1).
 const SIZE_FEATURE =
   /(?<![\w-])(?:(?:min|max)-)?(?:device-)?(?:width|height)(?![\w-])|(?<![\w-])(?:(?:min|max)-)?aspect-ratio(?![\w-])/i;
 const MEDIA_RE = /@media([^{]*)\{/g;
@@ -105,7 +106,7 @@ describe('token usage', () => {
     },
   );
 
-  // Proves the scanner isn't a no-op: the one file that must contain literals is flagged.
+  // Proves the scanner isn't a no-op: tokens.css must contain literals, so it must be flagged.
   it('tokens.css itself does define the literals', () => {
     expect(scan(readFileSync(TOKENS, 'utf8'), 'theme/other.css').length).toBeGreaterThan(0);
   });

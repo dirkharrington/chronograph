@@ -28,7 +28,8 @@ const light = declarations(ruleBody(css, ':root'));
 const dark = declarations(ruleBody(css, ":root[data-theme='dark']"));
 const systemDark = declarations(ruleBody(css, ":root:not([data-theme='light'])"));
 
-// WCAG 2.x relative luminance, with the 0.03928 cut-off from its definition.
+// WCAG 2.x relative luminance. 0.03928 is the cut-off published before May 2021 (now 0.04045); 8-bit colours give the
+// same result with either.
 function luminance(hex: string): number {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
   if (m === null) throw new Error(`Expected a 6-digit hex colour, got "${hex}"`);
