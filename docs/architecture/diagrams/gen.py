@@ -1,4 +1,4 @@
-"""Writes the four .drawio files in this folder. Edit the diagrams here, not in the generated files.
+"""Writes the five .drawio files in this folder (sequence-several-timers since B16). Edit the diagrams here, not in the generated files.
 
 Usage, from the repository root:
   python3 -I docs/architecture/diagrams/gen.py docs/architecture/diagrams
@@ -41,13 +41,13 @@ ui=items(a,"ui",40,150,240,["App + AppServicesProvider","TopBar (Focus view, Set
 group(a,"Input  (src/input)",20,700,280,80,"ui")
 sc=a.box("useGlobalShortcuts → resolveShortcut (pure)",40,730,240,34,BOX+"fillColor=#ffffff;")
 group(a,"Stores  (useSyncExternalStore)",340,120,260,330,"st")
-st=items(a,"st",360,150,220,["TimerController","RecentsStore (recents + pins)","PresetsStore","SettingsStore","FocusViewStore"],h=42,gap=14)
-group(a,"Pure domain  (src/domain)",340,470,260,250,"dom")
-dm=items(a,"dom",360,500,220,["parseDuration","timerReducer / restoreTimer","recents rules (add, rename, clear)","presets rules"],h=38,gap=13)
+st=items(a,"st",360,150,220,["TimerController (up to 4 timers, B16)","RecentsStore (recents + pins)","PresetsStore","SettingsStore","FocusViewStore"],h=42,gap=14)
+group(a,"Pure domain  (src/domain)",340,470,260,310,"dom")
+dm=items(a,"dom",360,500,220,["parseDuration","timerReducer / restoreTimer","timerSet: add, update, tick, merge (B16)","recents rules (add, rename, clear)","presets rules"],h=38,gap=13)
 group(a,"Services",640,120,260,330,"svc")
 sv=items(a,"svc",660,150,220,["Alarm","AudioService + SoundCheck","Notifier + TitleFlasher","startKeepAwake (B26)","startTabIndicator (B6)"],h=42,gap=14)
 group(a,"Injected platform ports  (src/platform)",640,470,260,310,"plat")
-pl=items(a,"plat",660,500,220,["Clock / Scheduler / Visibility","AppStorage (versioned keys)","FullscreenPort","WakeLockPort (B26)","AudioSessionPort","DeviceTraits"],h=34,gap=10)
+pl=items(a,"plat",660,500,220,["Clock / Scheduler / Visibility","AppStorage (chronograph.timers + 5 keys)","FullscreenPort","WakeLockPort (B26)","AudioSessionPort","DeviceTraits"],h=34,gap=10)
 group(a,"Browser APIs",940,120,260,670,"br")
 br=items(a,"br",960,500,220,["visibilitychange / pageshow","localStorage + storage event","Fullscreen API","Screen Wake Lock API","navigator.audioSession (iOS)","User-agent hints"],h=34,gap=10)+items(a,"br",960,150,220,["Web Audio","Notification API"],h=42,gap=20)+[a.box("Cache Storage (service worker precache)",960,270,220,40,BOX+"fillColor=#ffffff;")]
 E="endArrow=block;endFill=1;edgeStyle=orthogonalEdgeStyle;rounded=1;fontStyle=2;labelBackgroundColor=default;"
@@ -89,14 +89,14 @@ seq("Start and ring a timer",
  [("U","Bar","types “tea 4m”, Enter","call"),("Bar","Bar","parseDuration → TimerSpec","call"),
   ("U","Au","same gesture: unlock() (session, silent buffer, resume)","call"),
   ("Bar","Rec","add(spec)","call"),("Rec","S","write chronograph.recents","call"),
-  ("Bar","TC","start(spec)","call"),("TC","S","write chronograph.active {running, endsAtMs}","call"),
-  ("TC","Sch","setTimeout(endsAtMs − now)","call"),
-  ("note","TC","Sch","Ticks only while visible; wake events force a tick"),
-  ("Sch","TC","deadline fires","ret"),("TC","TC","timerReducer → ringing","call"),
-  ("TC","S","write active {ringing}","call"),("TC","Al","onRingStart(timer)","call"),
+  ("Bar","TC","start(spec): added beside any others (max 4)","call"),("TC","S","re-read, write chronograph.timers","call"),
+  ("TC","Sch","one deadline: earliest endsAtMs − now","call"),
+  ("note","TC","Sch","One display tick for all timers, only while visible; wake forces a tick and a re-read"),
+  ("Sch","TC","deadline fires","ret"),("TC","TC","tickTimers → tea ringing","call"),
+  ("TC","S","re-read, write chronograph.timers","call"),("TC","Al","onRingingChange([tea])","call"),
   ("Al","Au","startLoop(sound, volume)","call"),
-  ("U","TC","Stop (button or Esc)","call"),("TC","S","remove active","call"),
-  ("TC","Al","onRingStop","call"),("Al","Au","stop()","call")],
+  ("U","TC","Stop (alert, tile or Esc)","call"),("TC","S","re-read; remove the key if none left","call"),
+  ("TC","Al","onRingingChange([])","call"),("Al","Au","stop()","call")],
  "sequence-start-timer.drawio")
 
 seq("Focus view and keep awake (B9, B26)",
@@ -111,6 +111,18 @@ seq("Focus view and keep awake (B9, B26)",
   ("U","KA","later, in focus view again: tab hidden, then visible","call"),("KA","WL","onWake: acquire() if not held","call")],
  "sequence-focus-view.drawio")
 
+seq("Several timers ring (B16)",
+ [("U","User"),("TA","TimesUpAlert"),("TC","TimerController"),("S","AppStorage"),("Al","Alarm"),("Au","AudioService"),("T2","Other tab")],
+ [("TC","TC","deadline: rice rings (tea still running)","call"),("TC","S","re-read, write chronograph.timers","call"),
+  ("S","T2","storage event: adopt, no write back","ret"),
+  ("TC","Al","onRingingChange([rice])","call"),("Al","Au","startLoop","call"),("TC","TA","snapshot: one row, focus on Stop","ret"),
+  ("TC","TC","next deadline: tea rings","call"),("TC","Al","onRingingChange([rice, tea])","call"),
+  ("note","Al","Au","Loop keeps playing; title “Time's up: 2 timers”"),
+  ("TC","TA","row appended below; focus stays; “tea: time's up”","ret"),
+  ("U","TA","Stop all","call"),("TA","TC","stopRinging([rice, tea]) (ids shown)","call"),
+  ("TC","S","one write; key removed when none left","call"),("TC","Al","onRingingChange([])","call"),("Al","Au","stop()","call")],
+ "sequence-several-timers.drawio")
+
 # ---------- Class diagram ----------
 c=D("Classes")
 CL="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=26;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;whiteSpace=wrap;fontSize=12;"
@@ -122,9 +134,9 @@ def cls(name,x,y,w,members,fill):
     return p
 I="fillColor=#d5e8d4;strokeColor=#82b366;"; P="fillColor=#e1d5e7;strokeColor=#9673a6;"; Dm="fillColor=#fff2cc;strokeColor=#d6b656;"; R="fillColor=#dae8fc;strokeColor=#6c8ebf;"
 svc=cls("«interface» AppServices",460,20,300,["holds every store and port:","clock, scheduler, visibility","storage: AppStorage","settings, recents, presets","timer: TimerController","audio: AudioService","notifier, device","focusView: FocusViewStore","announce(message)"],R)
-tc=cls("«interface» TimerController",20,20,300,["start(spec), pause(), resume()","togglePause(), reset(), stop()","adjust(deltaMs): boolean","clearLabel(): boolean","getSnapshot(): TimerView","deps: Clock, Scheduler, AppStorage"],I)
-tv=cls("«interface» TimerView",20,220,300,["state: TimerState","remainingMs, progress","missed, lateRing"],Dm)
-ts=cls("TimerState / TimerSpec (pure)",20,360,300,["idle | running | paused | ringing","label, durationSeconds","timerReducer(state, event)","restoreTimer(persisted, now)"],Dm)
+tc=cls("«interface» TimerController",20,20,300,["start(spec): StartResult (max 4)","pause/resume/reset/stop(id)","stopRinging(ids), addMinute(id)","adjust(id, deltaMs), clearLabel(id)","getSnapshot(): TimersSnapshot","deps: Clock, Scheduler, AppStorage, newId"],I)
+tv=cls("«interface» TimersSnapshot",20,200,300,["timers: TimerView[] (id, state, remainingMs, progress, lateRing)","missed, refusedStarts, lastStopAtMs"],Dm)
+ts=cls("TimerState / TimerSet (pure)",20,330,300,["running | paused | ringing per timer","timerReducer(state, event)","restoreTimer(persisted, now)","timerSet: addTimer, updateTimer, tickTimers","leadTimer, ringingTimers, timerNames"],Dm)
 cp=cls("Clock / Scheduler / VisibilitySource",20,540,300,["now()","setTimeout / clearTimeout","onVisible / onWake"],P)
 fv=cls("«interface» FocusViewStore",460,240,300,["getSnapshot(): {on, fullscreen}","enter(), leave(): boolean","keysInFocusView(): boolean"],I)
 fs=cls("«interface» FullscreenPort",460,400,300,["available(), isActive()","request(): Promise of boolean","exit(), onChange(listener)"],P)
@@ -133,6 +145,7 @@ rs=cls("«interface» RecentsStore",900,20,300,["getSnapshot(): RecentCard[]","a
 ps=cls("«interface» PresetsStore",900,150,300,["add(spec), edit(id, spec)","remove(id), restoreDefaults()"],I)
 ss=cls("«interface» SettingsStore",900,250,300,["getSnapshot(): Settings","update(patch)"],I)
 st=cls("«interface» AppStorage",900,370,300,["status: ok | unavailable","read, write, remove, forceRemove","onExternalChange(key, listener)"],P)
+cls("«interface» Alarm",1260,270,300,["update(ringing: TimerSpec[])","one loop from first ring to last Stop"],I)
 au=cls("«interface» AudioService",1260,20,300,["getStatus(): locked | ready | unsupported","unlock(), preview(id, volume)","startLoop(id, volume), stop()","setVolume(v), setArmed(armed)"],I)
 ses=cls("«interface» AudioSessionPort",1260,170,300,["claim(), release()","policy: on-sound | while-armed"],P)
 U="endArrow=open;dashed=1;edgeStyle=orthogonalEdgeStyle;rounded=1;labelBackgroundColor=default;fontStyle=2;"
