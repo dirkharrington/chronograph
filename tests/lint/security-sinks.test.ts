@@ -29,6 +29,10 @@ const f0cFlagged: readonly (readonly [code: string, message: RegExp])[] = [
   ["window['document'].write(x);", DOC_WRITE],
   ['document[`write`](x);', DOC_WRITE],
   ['document.writeln(x);', DOC_WRITELN],
+  ['window[`document`].write(x);', DOC_WRITE],
+  ["globalThis[`document`]['write'](x);", DOC_WRITE],
+  ['window[`document`].writeln(x);', DOC_WRITELN],
+  ['self[`document`][`writeln`](x);', DOC_WRITELN],
 ];
 
 // Look-alikes that must stay legal: write on something other than a document, other members of a document, and
@@ -43,6 +47,7 @@ const f0cClean: readonly string[] = [
   'void res.document.title;',
   'window.document.title = x;',
   'res.document.print(x);',
+  'window[`document`].title = x;',
 ];
 
 const sinks: readonly (readonly [name: string, code: string, rule: string])[] = [

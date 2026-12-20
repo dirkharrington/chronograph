@@ -20,6 +20,7 @@ const documentObjects = [
   "[callee.object.name='document']",
   "[callee.object.type='MemberExpression'][callee.object.computed=false][callee.object.property.name='document']",
   "[callee.object.type='MemberExpression'][callee.object.computed=true][callee.object.property.value='document']",
+  "[callee.object.type='MemberExpression'][callee.object.computed=true][callee.object.property.type='TemplateLiteral'][callee.object.property.quasis.0.value.raw='document']",
 ];
 const restrictedSyntax = [
   {

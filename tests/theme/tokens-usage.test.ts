@@ -18,11 +18,11 @@ const COLOUR_RULES: readonly (readonly [label: string, pattern: RegExp])[] = [
   ['hsl()', /\bhsla?\(/i],
   ['oklch()', /\boklch\(/i],
 ];
-// Needs a number before the unit. The lookbehind stops a match starting inside a word, a number or a dashed name. It
-// also skips negative lengths such as -4px.
+// Needs a number before the unit. The lookbehind stops a match starting inside a word, a number or a dashed name. The
+// optional minus sits after it, so -4px is caught while the dash in space-4px or --4px still counts as part of a name.
 const LENGTH_RULE: readonly [string, RegExp] = [
   'length literal',
-  /(?<![\w.-])\d*\.?\d+(?:px|rem|em)\b/i,
+  /(?<![\w.-])-?\d*\.?\d+(?:px|rem|em)\b/i,
 ];
 
 // Any size-based media feature, including the range syntax in `width < 640px`, because only the sanctioned strings
@@ -127,6 +127,13 @@ describe('scanner must flag', () => {
     ['padding: 12px;', STYLE, 'length literal'],
     ['margin: 0.5rem;', STYLE, 'length literal'],
     ['gap: 1em;', STYLE, 'length literal'],
+    ['margin: -4px;', STYLE, 'length literal'],
+    ['margin:-4px;', STYLE, 'length literal'],
+    ['margin: 0 -0.5rem;', STYLE, 'length literal'],
+    ['inset: -.5em;', STYLE, 'length literal'],
+    ['width: calc(100% - -4px);', STYLE, 'length literal'],
+    ['translate: var(--x, -4px);', STYLE, 'length literal'],
+    ["style={{ marginTop: '-4px' }}", COMPONENT, 'length literal'],
     ['style={{ width: "44px" }}', COMPONENT, 'length literal'],
     ['const c = "#1b1f17";', 'lib/colour.ts', 'hex colour'],
     ['const c = "#1b1f17";', BREAKPOINTS_FILE, 'hex colour'],
@@ -172,6 +179,12 @@ describe('scanner must allow', () => {
     ['@media print { a { b: c } }', STYLE],
     ['color: var(--color-text);', STYLE],
     ['padding: var(--space-3);', STYLE],
+    ['padding: var(--space-4px);', STYLE],
+    ['padding: var(--4px);', STYLE],
+    ['.space-4px { color: inherit; }', STYLE],
+    ['.space--4px { color: inherit; }', STYLE],
+    ['margin: calc(-1 * var(--space-3));', STYLE],
+    ['<div className="space-4px" />', COMPONENT],
     ['transition: opacity var(--duration-fast);', STYLE],
     ['width: 100%; z-index: 2; line-height: 1.5;', STYLE],
     ['<a href="#main">Skip</a>', COMPONENT],
