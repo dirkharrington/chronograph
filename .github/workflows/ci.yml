@@ -194,7 +194,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # unit-tools: the tooling tests under tests/ (assets, config, contract, lint, theme), no coverage, as in test:ci.
+  # unit-tools: the tooling tests under tests/, no coverage, as in test:ci.
   unit-tools:
     name: Unit tests (tooling)
     runs-on: ubuntu-latest
