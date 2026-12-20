@@ -135,7 +135,7 @@ def cls(name,x,y,w,members,fill):
 I="fillColor=#d5e8d4;strokeColor=#82b366;"; P="fillColor=#e1d5e7;strokeColor=#9673a6;"; Dm="fillColor=#fff2cc;strokeColor=#d6b656;"; R="fillColor=#dae8fc;strokeColor=#6c8ebf;"
 svc=cls("«interface» AppServices",460,20,300,["holds every store and port:","clock, scheduler, visibility","storage: AppStorage","settings, recents, presets","timer: TimerController","audio: AudioService","notifier, device","focusView: FocusViewStore","announce(message)"],R)
 tc=cls("«interface» TimerController",20,20,300,["start(spec): StartResult (max 4)","pause/resume/reset/stop(id)","stopRinging(ids), addMinute(id)","adjust(id, deltaMs), clearLabel(id)","getSnapshot(): TimersSnapshot","deps: Clock, Scheduler, AppStorage, newId"],I)
-tv=cls("«interface» TimersSnapshot",20,200,300,["timers: TimerView[] (id, state, remainingMs, progress, lateRing)","missed, refusedStarts, lastStopAtMs"],Dm)
+tv=cls("«interface» TimersSnapshot",20,200,300,["timers: TimerView[] (id, state, remainingMs, progress, lateRing)","missed, refusedStarts, lastDropAtMs, newerVersionOwnsTimers"],Dm)
 ts=cls("TimerState / TimerSet (pure)",20,330,300,["running | paused | ringing per timer","timerReducer(state, event)","restoreTimer(persisted, now)","timerSet: addTimer, updateTimer, tickTimers","leadTimer, ringingTimers, timerNames"],Dm)
 cp=cls("Clock / Scheduler / VisibilitySource",20,540,300,["now()","setTimeout / clearTimeout","onVisible / onWake"],P)
 fv=cls("«interface» FocusViewStore",460,240,300,["getSnapshot(): {on, fullscreen}","enter(), leave(): boolean","keysInFocusView(): boolean"],I)
@@ -145,7 +145,7 @@ rs=cls("«interface» RecentsStore",900,20,300,["getSnapshot(): RecentCard[]","a
 ps=cls("«interface» PresetsStore",900,150,300,["add(spec), edit(id, spec)","remove(id), restoreDefaults()"],I)
 ss=cls("«interface» SettingsStore",900,250,300,["getSnapshot(): Settings","update(patch)"],I)
 st=cls("«interface» AppStorage",900,370,300,["status: ok | unavailable","read, write, remove, forceRemove","onExternalChange(key, listener)"],P)
-cls("«interface» Alarm",1260,270,300,["update(ringing: TimerSpec[])","one loop from first ring to last Stop"],I)
+cls("«interface» Alarm",1260,270,300,["update(ringing: {id, timer}[])","one loop from first ring to last Stop"],I)
 au=cls("«interface» AudioService",1260,20,300,["getStatus(): locked | ready | unsupported","unlock(), preview(id, volume)","startLoop(id, volume), stop()","setVolume(v), setArmed(armed)"],I)
 ses=cls("«interface» AudioSessionPort",1260,170,300,["claim(), release()","policy: on-sound | while-armed"],P)
 U="endArrow=open;dashed=1;edgeStyle=orthogonalEdgeStyle;rounded=1;labelBackgroundColor=default;fontStyle=2;"

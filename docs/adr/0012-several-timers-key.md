@@ -50,18 +50,24 @@ for recents and pins. A repeated id keeps the first item.
 **Ids** are `crypto.randomUUID()` at start and never reused, so an action from a tab that is behind finds its own timer
 or does nothing. It can't hit a different timer that took the same place.
 
-**Importing `chronograph.active`** (at boot, on its `storage` event and on wake): if it holds a timer and there is room,
-restore it as ADR 0002 says, add it, write `chronograph.timers`, then remove `chronograph.active`. The id comes from the
-payload (`legacyTimerId`: its end time, or the time left when paused), so two new tabs importing the same timer produce
-the same id and the guard keeps one. With 4 timers already held it stays where it is, and the older tab keeps running
-it. This version never writes `chronograph.active`.
+**Importing `chronograph.active`** (at boot, on its `storage` event and on wake, and only while no newer version owns
+`chronograph.timers`): if it holds a timer and there is room, restore it as ADR 0002 says, add it, write
+`chronograph.timers`, then remove `chronograph.active`. The id comes from the payload (`legacyTimerId`: its end time, or
+the time left when paused, plus a hash of its duration and label), so two new tabs importing the same timer produce the
+same id and the guard keeps one, while two different paused timers with the same time left get different ids. If that id
+is already held, `chronograph.active` is removed only when the held timer has the same label and duration. With 4 timers
+already held it stays where it is, and the older tab keeps running it. This version never writes `chronograph.active`.
 
 **Every change** (a button, a start, a tick that rings something) re-reads `chronograph.timers`, keeps what it finds,
-applies the one action by id and writes the result, with nothing asynchronous in between. A wake re-reads too.
+applies the one action by id and writes the result, with nothing asynchronous in between. A wake re-reads too. A storage
+event for the key is only a signal to re-read: its delivered value is never adopted, so a late event can't roll back a
+newer write.
 
 **Start guard.** The gap left is two tabs writing within the few milliseconds a write takes to reach the other process.
-If a list arrives less than 2 s after this tab started a timer and that timer is missing, the tab adds it again and
-writes. If the list is already full, the normal "4 timers" message shows, and the timer is still in the recents.
+A tab remembers every timer it started in the last 2 s. On every read (a change, an event or a wake), any of them missing
+from the stored list is added back with the state the tab holds for it now, and the list is written. So a tab that
+starts two timers in quick succession over another tab's stale write keeps both. If the list is already full, the
+normal "4 timers" message shows, and the timer is still in the recents.
 
 **Newer versions.** `AppStorage` gains `ownedByNewer(key)`. While a newer version owns `chronograph.timers`, this
 version keeps the timers it holds in memory and ignores the stored value, so a future v2 can't silently drop a running

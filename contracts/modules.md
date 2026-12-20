@@ -266,14 +266,25 @@ export function updateTimer(set: TimerSet, id: string, event: Exclude<TimerEvent
 export function tickTimers(set: TimerSet, now: number): TimerSet;
 
 export interface MissedEntry extends MissedTimer { readonly id: string }
-/** restoreTimer on each item. Ended more than RESTORE_RING_WINDOW_MS ago: dropped from timers and listed in missed. */
-export function restoreTimers(persisted: TimerSet, now: number): { readonly timers: TimerSet; readonly missed: readonly MissedEntry[] };
+/**
+ * restoreTimer on each item. An item ended more than RESTORE_RING_WINDOW_MS ago is dropped from timers and listed in
+ * missed, unless its id is in heldIds: a timer this tab already holds keeps ringing however long it has rung, as a live
+ * tab does today (the missed rule is for timers found on reading, not for an alarm left ringing). Default heldIds: none.
+ */
+export function restoreTimers(
+  persisted: TimerSet,
+  now: number,
+  heldIds?: ReadonlySet<string>,
+): { readonly timers: TimerSet; readonly missed: readonly MissedEntry[] };
 /** `incoming`, but an item equal by value to the held item with the same id keeps the held reference; `held` itself when all are. */
 export function mergeTimers(held: TimerSet, incoming: TimerSet): TimerSet;
 /**
- * Id for a timer imported from chronograph.active, which has none, so that every tab derives the same one:
- * '00000000-0000-4000-8000-' + (n % 2 ** 48) as 12 lower-case hex digits, n = endsAtMs (running), endedAtMs (ringing;
- * equal to endsAtMs of the same run) or remainingMs (paused).
+ * Id for a timer imported from chronograph.active, which has none, so that every tab derives the same one. Lower case:
+ * `${h}-0000-4000-8000-${t}`, where t = (n % 2 ** 48) as 12 hex digits, n = endsAtMs (running), endedAtMs (ringing;
+ * equal to endsAtMs of the same run) or remainingMs (paused), and h = 32-bit FNV-1a of
+ * `${kind}|${durationSeconds}|${label ?? ''}` as 8 hex digits, kind 'p' for paused and 't' for running or ringing (so a
+ * running timer and the ringing state it becomes share an id). Two different paused timers with the same time left differ
+ * unless their duration and label are also equal, and then they are the same timer to the user.
  */
 export function legacyTimerId(state: ActiveTimerState): string;
 /** The smallest endsAtMs of the running items; null with none running. */
@@ -455,9 +466,10 @@ export const pinsKey: PersistedKey<readonly SavedTimer[]>;
 export const presetsKey: PersistedKey<readonly SavedTimer[]>;
 /**
  * 2.0.0 (B16, ADR 0012). chronograph.timers v1, schema TimersV1. decode: own keys exactly version, items; version === 1;
- * items an array of 1..MAX_TIMERS; each item's own keys exactly id (UUID), timer and state, the last two checked by the
- * same helpers as activeKey (remainingMs <= segmentMs included). Any invalid item makes the whole key decode to null
- * (fallback: a frozen []). Then an item whose id appeared in an earlier item is dropped. Returns NEW objects, with timer
+ * items an array of 1..MAX_TIMERS; each item's own keys exactly id (UUID, either case), timer and state, the last two
+ * checked by the same helpers as activeKey (remainingMs <= segmentMs included). Any invalid item makes the whole key
+ * decode to null (fallback: a frozen []). Ids are lower-cased, then an item whose id appeared in an earlier item is
+ * dropped, so every id comparison in the app is case-insensitive. Returns NEW objects, with timer
  * inside state as in TimerState. Clock-free: restoreTimers applies the rules that need `now`.
  * encode = { version: 1, items } copied field by field; throws for an empty set (no timers = AppStorage.remove).
  */
@@ -508,8 +520,19 @@ export interface TimersSnapshot {
   readonly missed: readonly MissedEntry[];
   /** Starts refused in this tab because MAX_TIMERS were set. Only ever grows; in memory. */
   readonly refusedStarts: number;
-  /** clock.now() of this tab's last stop or stopRinging that removed a timer; null before one and after a start. */
-  readonly lastStopAtMs: number | null;
+  /**
+   * clock.now() of the last time the number of timers dropped in this tab for any reason: a stop or stopRinging here, or
+   * a list adopted from another tab or a wake re-read with fewer timers. null before one and after a start here.
+   */
+  readonly lastDropAtMs: number | null;
+  /** True while storage.ownedByNewer(timersKey): timers are kept in memory only. TopBar shows "Not saving" then. */
+  readonly newerVersionOwnsTimers: boolean;
+}
+
+/** 2.0.0. One ringing timer as onRingingChange and Alarm.update receive it. */
+export interface RingingTimer {
+  readonly id: string;
+  readonly timer: TimerSpec;
 }
 
 /** 2.0.0. 'duplicate': an accidental repeat, nothing changed; id is the timer already there. 'full': MAX_TIMERS set, nothing changed. */
@@ -533,7 +556,8 @@ export interface TimerActions {
    *    ago, and its timer is still set. Every such attempt restarts the DUPLICATE_START_MS window, so a held Enter or a
    *    double click adds one timer, and a deliberate second press later adds a second.
    * 2. 'full' when MAX_TIMERS are set: refusedStarts + 1, nothing else.
-   * 3. 'started': appended with a new id, missed cleared, lastStopAtMs null.
+   * 3. 'started': appended with a new id, missed cleared, lastDropAtMs null.
+   * Ids are compared lower-cased throughout.
    * useTimerActions also records a started timer in recents, after it started.
    */
   start(timer: TimerSpec): StartResult;
@@ -580,16 +604,25 @@ export interface TimerController extends TimerActions {
  * - One deadline timeout, at nextDeadline(set), and one display timeout, at the nearest whole-second boundary of any
  *   running timer, for the whole set.
  * - Every change re-reads timersKey, applies one action by id and writes, all synchronously. While
- *   storage.ownedByNewer(timersKey) the set in memory is kept and the stored value and its events are ignored.
- * - Imports activeKey at boot, on its external change and on wake: write timersKey first, then remove activeKey. Never
+ *   storage.ownedByNewer(timersKey) the set in memory is kept, the stored value and its events are ignored, nothing is
+ *   imported, and newerVersionOwnsTimers is true.
+ * - A timersKey external change is only a signal: the controller ignores the delivered value and re-reads the key, so a
+ *   late event can't roll back a newer write. Every read (a change, an event, a wake) goes through the same steps:
+ *   restoreTimers(stored, now, held ids), mergeTimers with the held set, then the start guard.
+ * - Start guard: the controller keeps every id it started in the last START_GUARD_MS. On every read, each of those ids
+ *   missing from the stored list is added back with the state this tab holds for it now (paused stays paused), and the
+ *   result is written; when there is no room (MAX_TIMERS, or `capacity`), refusedStarts + 1 instead and nothing is added.
+ * - Imports activeKey at boot, on its external change and on wake, only when ownedByNewer(timersKey) is false: if
+ *   legacyTimerId(state) is not held and there is room, restore it, add it, write timersKey first, then remove activeKey.
+ *   If that id is held, remove activeKey only when the held item has the same TimerSpec; otherwise leave it. Never
  *   writes activeKey.
- * - Start guard: if a list adopted from another tab (event or wake) less than START_GUARD_MS after this tab's last
- *   'started' lacks that id, the timer is added again and written; when the list is full instead, refusedStarts + 1.
  * - onRingingChange runs synchronously inside the change, before listeners are notified, whenever the list of ringing
  *   timers changes (ids or specs), with that list in ringingTimers order; [] when the last one stops. It also runs at
  *   boot when a restored timer rings. A throw from it is swallowed.
  * - `capacity` exists only between tasks B16d and B16j: 1 keeps the replace-on-start behaviour of 1.21.0 (no 'duplicate';
- *   'full' only when two or more timers are already held). B16j deletes it; from then on the capacity is MAX_TIMERS.
+ *   'full' only when two or more timers are already held). Held timers beyond it (written by a later build, planted, or
+ *   imported) are kept, shown and rung; the start guard never re-adds beyond it. B16j deletes it; from then on the
+ *   capacity is MAX_TIMERS.
  */
 export function createTimerController(deps: {
   clock: Clock;
@@ -597,7 +630,7 @@ export function createTimerController(deps: {
   visibility: VisibilitySource;
   storage: AppStorage;               // reads/writes timersKey, imports activeKey, follows onExternalChange of both
   newId: IdFactory;                  // UUID-shaped: the guard rejects anything else
-  onRingingChange: (ringing: readonly TimerSpec[]) => void;
+  onRingingChange: (ringing: readonly RingingTimer[]) => void;
   capacity?: 1 | 4;                  // temporary, see above
 }): TimerController;
 
@@ -616,6 +649,8 @@ export function useTimerActions(): TimerActions;
 /**
  * Moves focus to the section of the timer with this id. Without an id, or when it isn't on the page: the one timer's
  * section, or the idle section, or with several timers #timers-heading. Call it after the DOM has the change (flushSync).
+ * Finds the section by walking `[data-timer-id]` elements and comparing `dataset.timerId`; it never builds a selector
+ * from an id.
  */
 export function focusTimer(id?: string): void;
 
@@ -1144,15 +1179,17 @@ export function createTitleFlasher(deps: { doc: Pick<Document, 'title'>; schedul
 /**
  * Glue called by the timer controller's onRingingChange (2.0.0, B16; was ring/silence). One alarm for every ringing timer:
  * - [] -> non-empty: audio.startLoop(settings), titleFlasher.start, notifier.show if hidden && enabled.
- * - non-empty -> non-empty: the loop is never touched, so the sound doesn't restart. titleFlasher.start with the new text;
- *   notifier.show again only when the list grew (same tag, so it replaces the one on screen; no `renotify`, which is not
- *   Baseline).
+ * - non-empty -> non-empty: the loop is never touched, so the sound doesn't restart. titleFlasher.start with the new text.
+ *   Notification: when any id is new (even if another left at the same time), notifier.show if hidden && enabled; when
+ *   no id is new but some left, and a notification shown in this ringing period may still be open, notifier.show with
+ *   the remaining names if hidden && enabled, else notifier.close. Same tag, so each show replaces the one on screen
+ *   (no `renotify`, which is not Baseline). A notification never names a timer that has stopped.
  * - non-empty -> []: audio.stop, titleFlasher.stop, notifier.close. [] -> []: nothing.
  * Text for one timer: as 1.21.0. For n >= 2: title label `${n} timers`, notification body the labels (or durations)
  * joined with ", ", which notifier.show cuts to MAX_LABEL_LENGTH. Each channel fails on its own (T14).
  */
 export interface Alarm {
-  update(ringing: readonly TimerSpec[]): void;
+  update(ringing: readonly RingingTimer[]): void;
 }
 export function createAlarm(deps: {
   audio: AudioService;
@@ -1564,8 +1601,9 @@ export function restartKeyShortcuts(index: number, altDigits: boolean): string |
  */
 export function shortcutTimer<T extends ActiveTimer>(timers: readonly T[], focusedId: string | null): T | null;
 /**
- * 2.0.0. useGlobalShortcuts drops an Esc that would stop a timer when TimersSnapshot.lastStopAtMs is less than this long
- * ago (not prevented, nothing announced), so a double Esc stops one timer, never a second one that became the only timer.
+ * 2.0.0. useGlobalShortcuts drops an Esc that would stop a timer when TimersSnapshot.lastDropAtMs is less than this long
+ * ago (not prevented, nothing announced), so a double Esc stops one timer, never a second one that became the only timer,
+ * and an Esc meant for a timer that another tab just stopped never reaches the one that is left.
  */
 export const ESC_STOP_GRACE_MS = 1_000;
 /**

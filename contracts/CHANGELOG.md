@@ -11,10 +11,17 @@ repository uses this contract. assets.schema.json changes its version only. CSP 
   `ringingTimers`, `timerNames`. `timerMachine.ts` gains only the type `ActiveTimerState`; `timerReducer` is unchanged.
 - `AppStorage.ownedByNewer`; `timersKey`; `PersistedKey['key']` gains `'chronograph.timers'`.
 - **Breaking:** `TimerView` is one timer (gains `id`, loses `missed`, never idle). New `TimersSnapshot`
-  (`timers`, `missed`, `refusedStarts`, `lastStopAtMs`). `TimerActions` methods take a timer id; `start` returns
-  `StartResult`; new `stopRinging`. `createTimerController` takes `newId` and `onRingingChange` (replacing `onRingStart`
-  and `onRingStop`). `useTimer` is replaced by `useTimers`.
-- **Breaking:** `Alarm.ring` and `silence` are replaced by `Alarm.update(ringing)`.
+  (`timers`, `missed`, `refusedStarts`, `lastDropAtMs`, `newerVersionOwnsTimers`). `TimerActions` methods take a timer
+  id; `start` returns `StartResult`; new `stopRinging`. `createTimerController` takes `newId` and `onRingingChange`
+  (replacing `onRingStart` and `onRingStop`), called with `RingingTimer` (`{ id, timer }`) items. `useTimer` is replaced
+  by `useTimers`.
+- **Breaking:** `Alarm.ring` and `silence` are replaced by `Alarm.update(ringing: RingingTimer[])`.
+- Devsecops design review (PASS WITH NOTES, 2026-12-20), folded in before B16a: a `timersKey` storage event is a signal
+  to re-read, never adopted as delivered; the start guard checks every id started in the last 2 s on every read and
+  re-adds its current state; `restoreTimers` takes `heldIds` (no missed note for a timer this tab holds); `legacyTimerId`
+  folds duration and label in; import only when `ownedByNewer` is false; ids lower-cased by the guard; the Esc grace
+  restarts whenever the timer count drops, adoption included (`lastStopAtMs` became `lastDropAtMs`); notifications
+  follow joins and departures; `capacity: 1` builds show and ring every held timer.
 - `useRecents().restart` returns `StartResult | null`. A refused or repeated start is not recorded in recents.
 - `shortcutTimer`, `ESC_STOP_GRACE_MS`. `resolveShortcut`, `ShortcutContext` and `ShortcutAction` keep their shapes;
   `ctx.status` is now the status of the timer the key would act on.
