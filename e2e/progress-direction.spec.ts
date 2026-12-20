@@ -57,6 +57,7 @@ test.describe('progress bar direction (B20)', () => {
     await page.clock.runFor(60_000);
     await pickDirection(page, 'Drain down');
     await expect(bar(page, 'Remaining')).toHaveAttribute('aria-valuenow', '75');
+    // 90 s of 240 s is 37.5 % elapsed; the bar rounds that to 38, so draining reads 100 - 38 = 62 and not 63.
     await page.clock.runFor(30_000);
     await expect(bar(page, 'Remaining')).toHaveAttribute('aria-valuenow', '62');
   });

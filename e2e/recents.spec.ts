@@ -2,6 +2,7 @@ import { expect, isPhone, openApp, showRecents, startTimer, test, WINDOWS_UA } f
 
 test.use({ userAgent: WINDOWS_UA }); // the Alt tests need a user agent with a free Alt+digit
 
+// Eleven words, one more than the ten-card limit, so the first (alpha) falls off the list.
 const WORDS = [
   'alpha',
   'bravo',

@@ -54,6 +54,7 @@ test.describe('rotating backgrounds (B18)', () => {
     await expect(photo(page)).toHaveAttribute('data-background-id', IDS[1] as string);
     await page.reload();
     await expect(photo(page)).toHaveAttribute('data-background-id', IDS[1] as string);
+    // The interval is 15 min, so after 20 min the next boundary is 10 min away: 1 s short of it the photo holds.
     await page.clock.runFor(10 * MIN - 1000);
     await expect(photo(page)).toHaveAttribute('data-background-id', IDS[1] as string);
     await page.clock.runFor(1000);
@@ -78,6 +79,8 @@ test.describe('rotating backgrounds (B18)', () => {
     const rotation = JSON.parse(
       await page.evaluate<string>("localStorage.getItem('chronograph.display')"),
     ) as { rotation: { intervalMinutes: number; anchorAtMs: number; startBackgroundId: string } };
+    // fastForward jumps the clock without firing each interval, so the photo has to come from the elapsed-time
+    // formula below, not from counting steps.
     await page.clock.fastForward(2 * 60 * MIN);
     const now = await page.evaluate<number>('Date.now()');
     const { intervalMinutes, anchorAtMs, startBackgroundId } = rotation.rotation;
@@ -179,6 +182,7 @@ test.describe('rotating backgrounds (B18)', () => {
         IDS[step % IDS.length] as string,
       );
     }
+    // Responses arrive asynchronously: poll until the listener has seen a photo (positive control for what follows).
     await expect.poll(() => images.filter((i) => /\.webp$/.test(i.url)).length).toBeGreaterThan(0);
     expect(images.every((i) => i.viaSw)).toBe(true);
     expect(failed).toEqual([]);

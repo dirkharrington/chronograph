@@ -15,6 +15,7 @@ async function rename(page: Page, from: string, to: string) {
   await field(page).press('Enter');
 }
 
+// Rounded to hundredths: Firefox reports fractional sizes (43.99998 px for a 44 px target, commit 9c48479).
 const box100 = async (page: Page, name: string | RegExp) => {
   const box = await page.getByRole('button', { name }).boundingBox();
   return {

@@ -19,6 +19,7 @@ async function seedThree(page: Page) {
   await expect(page.getByRole('button', { name: 'Unpin rice, 15 min' })).toBeVisible();
 }
 
+// Rounded to hundredths: Firefox reports fractional sizes (43.99998 px for a 44 px target, commit 9c48479).
 const box100 = async (loc: ReturnType<Page['getByRole']>) => {
   const box = await loc.boundingBox();
   return {
@@ -129,6 +130,7 @@ test.describe('clear all recents', () => {
       localStorage.setItem('chronograph.recents', JSON.stringify(raw));
     })()`);
     await expect(page.getByTestId('recent-card')).toHaveCount(1);
+    // A write from the same page raises no storage event, so the list only re-reads on the window's focus wake.
     await page.evaluate("window.dispatchEvent(new Event('focus'))");
     await expect(page.getByTestId('recent-card')).toHaveCount(2);
   });

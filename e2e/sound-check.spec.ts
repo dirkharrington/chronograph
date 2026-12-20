@@ -91,6 +91,8 @@ test.describe('sound check on an iPhone', () => {
   test('lists the background caution then the volume hint, and Settings repeats them', async ({
     page,
   }) => {
+    // Defining audioSession makes this iPhone look like one that has the API, so no silent-switch line is listed
+    // (the next test is the positive control without it).
     await page.addInitScript({ content: "navigator.audioSession = { type: 'auto' };" });
     await startAndWait(page);
     expect(await checks(page)).toEqual(['mobile-background', 'apple-volume-hint']);

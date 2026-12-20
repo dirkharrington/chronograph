@@ -114,6 +114,8 @@ test.describe('timer flow', () => {
   test('a ring that came due while the page was closed shows "Ended at" after a reload', async ({
     page,
   }) => {
+    // About 4 min late at boot (5 at NOW): past LATE_RING_THRESHOLD_MS (60 s), so "Ended at" shows, and inside
+    // RESTORE_RING_WINDOW_MS (60 min), so the restored timer rings instead of becoming a missed note.
     await openApp(page, { seed: activeRunning('tea', 240, -300_000) });
     await expect(page.getByTestId('times-up')).toBeVisible();
     await expect(page.getByText('Ended at 13:56')).toBeVisible();
@@ -122,6 +124,7 @@ test.describe('timer flow', () => {
   test('a timer missed more than an hour ago shows a note that Dismiss clears', async ({
     page,
   }) => {
+    // Two hours late is beyond RESTORE_RING_WINDOW_MS (60 min), so boot restores to idle with a missed note.
     await openApp(page, { seed: activeRunning('tea', 240, -7_200_000) });
     const note = page.getByTestId('missed-note');
     await expect(note).toBeVisible();
