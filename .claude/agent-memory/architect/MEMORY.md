@@ -2,4 +2,11 @@
 - [Worktree paths](feedback_worktree_paths.md) — write only under the root the task names; never a builder's worktree; guard checks neither
 - [Follow-ups may not land](project_followups_may_not_land.md) — section-11 bullet follow-ups lack checks; grep main before relying on them
 - [Negative checks need a positive control](feedback_negative_checks_positive_control.md) — "X never happens" checks must prove X could happen (F21 setContent Medium)
+- [Plan rows location](project_plan_rows_location.md) — "add tasks to PLAN.md" means design §11; PLAN.md is outside write scope
+- [CI user agent is Linux](project_ci_linux_user_agent.md) — UA-dependent features (B8 altDigitsTaken) need a pinned UA in e2e
+- [origin/main without git](reference_origin_main_without_git.md) — no Bash: compare .git ref files to confirm the tree is origin/main
+- [E2E no screenshots](project_e2e_no_screenshots.md) — e2e rows must say no screenshots in specs; grep with photo-contrast as control
 - [Workflow lint tools](project_workflow_lint_tools.md) — no actionlint in checks (can't parse `uses: $/`); use zizmor, shellcheck, yq
+- [WebKit HTTPS harness](project_webkit_https_harness.md) — B29: WebKit e2e over HTTPS with per-run CA; Linux WebKit trust unverified
+- [BACKLOG.md out of scope](project_backlog_out_of_scope.md) — hook blocks BACKLOG.md and .claude/diagrams; hand exact edits to coordinator
+- [Contract union rows](project_contract_union_rows.md) — new ShortcutAction variant / required field: type and all callers in one §11 row
