@@ -15,6 +15,7 @@ describe('MEDIA', () => {
 
   it('agrees with BREAKPOINTS_PX', () => {
     const { tablet, desktop } = BREAKPOINTS_PX;
+    // A sanctioned upper bound is the next layout's start minus 0.02 (design 7.1).
     const below = (n: number): string => (n - 0.02).toFixed(2);
     expect(MEDIA.desktop).toBe(`(min-width: ${desktop}px)`);
     expect(MEDIA.phone).toBe(`(max-width: ${below(tablet)}px)`);

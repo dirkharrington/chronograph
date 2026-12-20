@@ -2,6 +2,7 @@ import type { ThemeSetting } from '../settings/settingsStore';
 import { applyTheme, resolveTheme, type ResolvedTheme } from './theme';
 
 const SETTINGS_KEY = 'chronograph.settings';
+// The same cap as the storage layer (ADR 0003): an oversized value is discarded before it is parsed.
 const MAX_STORED_LENGTH = 65_536;
 
 function isThemeSetting(value: unknown): value is ThemeSetting {

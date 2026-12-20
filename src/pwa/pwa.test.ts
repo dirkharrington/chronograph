@@ -8,6 +8,7 @@ type Options = {
   onRegisteredSW?: (url: string, r: ServiceWorkerRegistration | undefined) => void;
 };
 
+// Hoisted with the vi.mock call below, so the factory can use these safely whenever it runs.
 const sw = vi.hoisted(() => ({
   options: undefined as Options | undefined,
   setOfflineReady: vi.fn(),
@@ -31,6 +32,7 @@ const reload = vi.fn();
 beforeEach(() => {
   sw.updateServiceWorker.mockClear();
   reload.mockClear();
+  // Replaces location so a reload can be observed instead of navigating.
   vi.stubGlobal('location', { reload });
 });
 

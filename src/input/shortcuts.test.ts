@@ -124,6 +124,7 @@ describe('Escape', () => {
 
 describe('Alt+digit', () => {
   const alt = (code: string, extra: Partial<KeyLike> = {}) =>
+    // The key value is what Option+1 types on a US Mac; matching is on code, so it must not matter.
     key('¡', { code, altKey: true, ...extra });
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8, 9])('Alt+%i restarts recent %i', (n) => {
@@ -177,6 +178,7 @@ describe('Alt+Shift+digit (B8)', () => {
     key(k, { code, altKey: true, shiftKey: true, ...extra });
   const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
+  // One physical key, four key values: US Shift, US Mac Option+Shift, AZERTY with Shift and AZERTY without.
   it.each(['!', '\u2044', '1', '&'])(
     'restarts card N for key %s, any target, status, altDigits',
     (k) => {
@@ -230,6 +232,7 @@ describe('focus view (B9)', () => {
     key(k, { code: 'KeyF', altKey: true, shiftKey: true, ...extra });
 
   it('Alt+Shift+KeyF toggles for every target, status, key value and focusView', () => {
+    // Ï is what Option+Shift+F types on a US Mac.
     for (const k of ['F', 'f', 'Ï'])
       for (const target of targets)
         for (const status of statuses)

@@ -30,6 +30,7 @@ export function createFullscreenPort(
     request() {
       if (!available()) return Promise.resolve(false);
       try {
+        // The whole document, so the background photo, toasts and top-layer dialogs stay inside the fullscreen view.
         return doc.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(
           () => true,
           () => false,

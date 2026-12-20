@@ -1,6 +1,7 @@
 import { initTheme } from './initTheme';
 
 function run(getItem: (key: string) => string | null, prefersDark = false) {
+  // A detached root, so the test never touches the real document element.
   const root = document.createElement('html');
   const theme = initTheme({ getItem, prefersDark: () => prefersDark, root });
   return { theme, root };
@@ -26,6 +27,7 @@ describe('initTheme', () => {
 
   it('ignores a stored string over 65 536 chars, but reads one at the limit', () => {
     const json = '{"theme":"dark"}';
+    // Space padding keeps the JSON valid, so only the length can decide the result.
     const padded = (length: number) => json + ' '.repeat(length - json.length);
     expect(run(() => padded(65_537), false).theme).toBe('light');
     expect(run(() => padded(65_536), false).theme).toBe('dark');

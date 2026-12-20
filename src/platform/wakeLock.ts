@@ -35,6 +35,8 @@ function safeRelease(sentinel: Sentinel): Promise<void> {
 export function createWakeLockPort(nav: {
   readonly wakeLock?: { request(type: 'screen'): Promise<Sentinel> };
 }): WakeLockPort {
+  // `pending` shares one in-flight request between callers. `wanted` is the latest intent, so a release() that lands
+  // while a request is pending is honoured when it fulfils (design 3.15.2, item 4).
   let sentinel: Sentinel | null = null;
   let pending: Promise<boolean> | null = null;
   let wanted = false;
@@ -63,6 +65,7 @@ export function createWakeLockPort(nav: {
             sentinel = granted;
             return true;
           }
+          // Released while the request was pending: hand the lock straight back so none stays held after leaving.
           void safeRelease(granted);
           return false;
         },
@@ -77,6 +80,7 @@ export function createWakeLockPort(nav: {
       wanted = false;
       const kept = sentinel;
       sentinel = null;
+      // The browser releases the lock itself when the tab is hidden, so a released sentinel needs no second call.
       if (kept === null || kept.released) return Promise.resolve();
       return safeRelease(kept);
     },

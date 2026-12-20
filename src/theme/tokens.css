@@ -3,6 +3,8 @@
   --color-bg: #f4f5f0;
   --color-surface: #ffffff;
   --color-surface-glass: rgb(255 255 255 / 0.72);
+  /* Border marks the edge of a control, so it must reach 3:1 on both the page and a surface (WCAG 1.4.11, checked
+     by the contrast test). Divider is decorative and never the only thing that shows where a control ends. */
   --color-border: #7a8270;
   --color-divider: #d5d9cf;
   --color-text: #1b1f17;
@@ -14,6 +16,8 @@
   --color-focus: #2f5d23;
   --color-danger: #a3332b;
   --color-on-danger: #ffffff;
+  /* Laid over a background photo so the on-photo text stays at AA; the photo's tone in the manifest picks which one
+     (design 2.1). */
   --scrim-on-light-photo: linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.55));
   --scrim-on-dark-photo: linear-gradient(rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.45));
   color-scheme: light;
@@ -67,6 +71,8 @@
   --z-toast: 40;
 }
 
+/* The dark values appear twice: here for the system preference (unless the user chose light) and in the explicit
+   dark block below. A test asserts the two stay identical. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --color-bg: #111410;
@@ -124,6 +130,8 @@
   --color-fill-direct: var(--color-text-on-photo);
 }
 
+/* Zeroing the tokens stills everything that uses them; the photo crossfade also has its own reduced-motion rule in
+   the Background styles (design 2.1). */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-fast: 0ms;

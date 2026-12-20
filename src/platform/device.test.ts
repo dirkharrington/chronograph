@@ -17,6 +17,7 @@ describe('detectDevice', () => {
   it.each([
     ['iPhone Safari', IPHONE_SAFARI, 'iPhone', 5, { appleTouch: true, mobile: true }],
     ['iPhone Chrome', IPHONE_CHROME, 'iPhone', 5, { appleTouch: true, mobile: true }],
+    // iPadOS Safari sends a Macintosh user agent here; only the touch points tell it from a Mac.
     ['iPadOS desktop mode', MAC, 'MacIntel', 5, { appleTouch: true, mobile: true }],
     ['a Mac (positive control)', MAC, 'MacIntel', 0, { appleTouch: false, mobile: false }],
     ['Android Chrome', ANDROID, 'Linux armv81', 5, { appleTouch: false, mobile: true }],
@@ -55,6 +56,7 @@ describe('detectDevice', () => {
     ['macOS Safari', MAC],
     ['iPhone Safari', IPHONE_SAFARI],
     [
+      // The match is case-sensitive, so jsdom's own lower-case linux user agent never counts as Linux.
       'jsdom lower-case linux',
       'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/22.0',
     ],

@@ -26,9 +26,11 @@ export function watchForUpdates(registration: UpdateTarget, env: UpdateEnv): () 
   const onVisibility = (): void => {
     if (env.doc.visibilityState === 'visible') check();
   };
+  // Only a bfcache restore needs a check here: a normal load already gets the browser's own check.
   const onPageShow = (event: Event): void => {
     if ((event as PageTransitionEvent).persisted) check();
   };
+  // Through onVisibility, so a hidden tab never polls.
   const timer = env.setInterval(onVisibility, UPDATE_CHECK_INTERVAL_MS);
   env.doc.addEventListener('visibilitychange', onVisibility);
   env.win.addEventListener('pageshow', onPageShow);

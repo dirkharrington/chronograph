@@ -19,6 +19,7 @@ export type Layout = 'phone' | 'tablet' | 'desktop';
 
 function subscribe(listener: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
+  // Two lists are enough: tablet is whatever is neither phone nor desktop.
   const lists = [window.matchMedia(MEDIA.phone), window.matchMedia(MEDIA.desktop)];
   for (const mql of lists) mql.addEventListener('change', listener);
   return () => {

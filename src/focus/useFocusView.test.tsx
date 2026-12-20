@@ -20,6 +20,7 @@ describe('useFocusView', () => {
     expect(result.current.on).toBe(true);
     act(() => result.current.leave());
     expect(result.current.on).toBe(false);
+    // Announcements belong to App (design 3.14); the hook alone must announce nothing.
     expect(screen.getByTestId('live-announcer').textContent).toBe('');
   });
 });
