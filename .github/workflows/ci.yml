@@ -275,18 +275,18 @@ jobs:
       # and every test still runs; only balance is lost. Derived from local per-test durations (CI=1, Chromium, 4
       # workers) cut into contiguous ranges that minimise the slowest shard; re-derive when specs are added or the slow
       # tests change. Checked: for each project the union of `--shard=i/k --list` with these weights over all shards
-      # equals the unsharded `--list`, with no duplicates (desktop 165 of 165, phone 142 of 142).
+      # equals the unsharded `--list`, with no duplicates (desktop 172 of 172, phone 149 of 149).
       matrix:
         include:
-          - { project: desktop, shard: '1/6', artifact: playwright-report-desktop-1of6, weights: '19:29:37:12:23:45' }
-          - { project: desktop, shard: '2/6', artifact: playwright-report-desktop-2of6, weights: '19:29:37:12:23:45' }
-          - { project: desktop, shard: '3/6', artifact: playwright-report-desktop-3of6, weights: '19:29:37:12:23:45' }
-          - { project: desktop, shard: '4/6', artifact: playwright-report-desktop-4of6, weights: '19:29:37:12:23:45' }
-          - { project: desktop, shard: '5/6', artifact: playwright-report-desktop-5of6, weights: '19:29:37:12:23:45' }
-          - { project: desktop, shard: '6/6', artifact: playwright-report-desktop-6of6, weights: '19:29:37:12:23:45' }
-          - { project: phone, shard: '1/3', artifact: playwright-report-phone-1of3, weights: '25:59:58' }
-          - { project: phone, shard: '2/3', artifact: playwright-report-phone-2of3, weights: '25:59:58' }
-          - { project: phone, shard: '3/3', artifact: playwright-report-phone-3of3, weights: '25:59:58' }
+          - { project: desktop, shard: '1/6', artifact: playwright-report-desktop-1of6, weights: '18:29:41:13:23:48' }
+          - { project: desktop, shard: '2/6', artifact: playwright-report-desktop-2of6, weights: '18:29:41:13:23:48' }
+          - { project: desktop, shard: '3/6', artifact: playwright-report-desktop-3of6, weights: '18:29:41:13:23:48' }
+          - { project: desktop, shard: '4/6', artifact: playwright-report-desktop-4of6, weights: '18:29:41:13:23:48' }
+          - { project: desktop, shard: '5/6', artifact: playwright-report-desktop-5of6, weights: '18:29:41:13:23:48' }
+          - { project: desktop, shard: '6/6', artifact: playwright-report-desktop-6of6, weights: '18:29:41:13:23:48' }
+          - { project: phone, shard: '1/3', artifact: playwright-report-phone-1of3, weights: '26:62:61' }
+          - { project: phone, shard: '2/3', artifact: playwright-report-phone-2of3, weights: '26:62:61' }
+          - { project: phone, shard: '3/3', artifact: playwright-report-phone-3of3, weights: '26:62:61' }
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
