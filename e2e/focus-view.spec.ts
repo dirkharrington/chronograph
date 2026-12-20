@@ -69,11 +69,13 @@ test.describe('focus view', () => {
     await expect.poll(() => fullscreenIsRoot(page)).toBe(true);
     await page.evaluate('document.exitFullscreen()');
     await expect(page.getByRole('banner')).toBeVisible();
-    // Half a second is inside FOCUS_VIEW_ESC_GRACE_MS (1000 ms), so this Esc only leaves focus view (design 3.14).
+    // Half a second is inside FOCUS_VIEW_ESC_GRACE_MS (1000 ms): this Esc does nothing, as focus view has already gone
+    // (design 3.14).
     await page.clock.runFor(500);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { level: 1, name: 'tea' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    // 500 ms + 1000 ms is past the grace window, so this Esc is a normal one and stops the timer.
     await page.clock.runFor(1000);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { level: 1, name: 'Ready' })).toBeVisible();
@@ -111,7 +113,6 @@ test.describe('focus view', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('banner')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
-    // 500 ms + 1000 ms is past the grace window, so this Esc is a normal one and stops the timer.
     await page.clock.runFor(1000);
     await expect(digits(page)).not.toHaveText('0:00');
   });
