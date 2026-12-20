@@ -162,11 +162,13 @@ export function createSettingsStore(deps: {
 
   /** Keeps the snapshot reference when nothing changed. */
   const adopt = (next: Settings): void => {
+    // useSyncExternalStore compares snapshots by identity, so an equal value must not become a new object.
     if (same(snapshot, next)) return;
     snapshot = next;
     for (const listener of [...listeners]) listener();
   };
 
+  // Each key arrives as its own storage event and replaces only its half; the other half stays as it is now.
   storage.onExternalChange(settingsKey, (value) => {
     adopt({ ...repairStored(value), ...pickDisplay(snapshot) });
   });

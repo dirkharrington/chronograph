@@ -8,6 +8,7 @@ export const DEFAULT_ROTATION_INTERVAL_MINUTES = 15;
 
 const MS_PER_MINUTE = 60_000;
 
+// Unlike %, the result is never negative, so a clock set earlier than the anchor still selects a valid photo.
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
 /** Ids of m.backgrounds in manifest order. Plain is not a manifest background, so it is never included. */
@@ -23,6 +24,7 @@ export function shownBackgroundId(
 ): string {
   const { rotation } = settings;
   if (rotation === null || photoIds.length === 0) return settings.backgroundId;
+  // An unknown start id gives indexOf -1, which becomes the first photo.
   const start = Math.max(0, photoIds.indexOf(rotation.startBackgroundId));
   const k = Math.floor((now - rotation.anchorAtMs) / (rotation.intervalMinutes * MS_PER_MINUTE));
   return photoIds[mod(start + k, photoIds.length)] as string;

@@ -30,6 +30,7 @@ export interface PresetsStore {
 
 const snapshotOf = (items: readonly SavedTimer[]): PresetsSnapshot => ({
   items,
+  // Identity, not content: storage hands back the fallback object itself when the key is absent or invalid.
   isDefault: items === DEFAULT_PRESETS,
 });
 

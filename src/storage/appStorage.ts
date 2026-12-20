@@ -108,6 +108,8 @@ export function createAppStorage(deps: {
     }
   }
 
+  // Boot probe: a backend that exists can still reject writes (quota, storage disabled), which getBackend alone would
+  // not reveal. Writing and removing a key here sends such a browser to memory mode before the first real write.
   try {
     const candidate = deps.getBackend();
     if (candidate === null) {
@@ -170,6 +172,8 @@ export function createAppStorage(deps: {
   }
 
   deps.events.onStorage((changedKey, newValue) => {
+    // A null key is the event for another tab calling localStorage.clear(): every key is gone, so each listener
+    // receives null and decodes to its fallback.
     if (changedKey === null) {
       known.clear();
       for (const entry of [...externalListeners]) notify(entry, null);
