@@ -609,9 +609,12 @@ export interface TimerController extends TimerActions {
  * - A timersKey external change is only a signal: the controller ignores the delivered value and re-reads the key, so a
  *   late event can't roll back a newer write. Every read (a change, an event, a wake) goes through the same steps:
  *   restoreTimers(stored, now, held ids), mergeTimers with the held set, then the start guard.
- * - Start guard: the controller keeps every id it started in the last START_GUARD_MS. On every read, each of those ids
- *   missing from the stored list is added back with the state this tab holds for it now (paused stays paused), and the
- *   result is written; when there is no room (MAX_TIMERS, or `capacity`), refusedStarts + 1 instead and nothing is added.
+ * - Start guard: the controller keeps every id it started in the last START_GUARD_MS ("recent starts"). A stop,
+ *   stopRinging or a capacity-1 replace in this tab removes that id from the recent starts. On every read, in this order,
+ *   for each recent start missing from the stored list: (1) if this tab no longer holds it in memory, drop it from the
+ *   recent starts and do nothing; (2) if there is room (MAX_TIMERS, or `capacity`), add it back with the state this tab
+ *   holds for it now (paused stays paused) and write the result; (3) otherwise refusedStarts + 1 and drop it from the
+ *   recent starts, so each id is refused at most once. Never the state it had at start.
  * - Imports activeKey at boot, on its external change and on wake, only when ownedByNewer(timersKey) is false: if
  *   legacyTimerId(state) is not held and there is room, restore it, add it, write timersKey first, then remove activeKey.
  *   If that id is held, remove activeKey only when the held item has the same TimerSpec; otherwise leave it. Never

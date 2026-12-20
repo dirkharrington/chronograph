@@ -64,10 +64,11 @@ event for the key is only a signal to re-read: its delivered value is never adop
 newer write.
 
 **Start guard.** The gap left is two tabs writing within the few milliseconds a write takes to reach the other process.
-A tab remembers every timer it started in the last 2 s. On every read (a change, an event or a wake), any of them missing
-from the stored list is added back with the state the tab holds for it now, and the list is written. So a tab that
-starts two timers in quick succession over another tab's stale write keeps both. If the list is already full, the
-normal "4 timers" message shows, and the timer is still in the recents.
+A tab remembers every timer it started in the last 2 s, and forgets one as soon as it stops or replaces it itself. On
+every read (a change, an event or a wake), any of them missing from the stored list that the tab still holds is added
+back with the state the tab holds for it now, and the list is written. So a tab that starts two timers in quick
+succession over another tab's stale write keeps both, and a timer the user stopped never comes back. If the list is
+already full, the normal "4 timers" message shows once for that timer, and the timer is still in the recents.
 
 **Newer versions.** `AppStorage` gains `ownedByNewer(key)`. While a newer version owns `chronograph.timers`, this
 version keeps the timers it holds in memory and ignores the stored value, so a future v2 can't silently drop a running
