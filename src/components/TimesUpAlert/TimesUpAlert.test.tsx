@@ -19,6 +19,7 @@ beforeAll(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const SPEC = { label: 'tea', durationSeconds: 60 };
+// Ended 61 s before boot: one second over the 60 s limit past which a ring counts as late (design 3.3).
 const LATE_STORED = {
   status: 'running',
   timer: SPEC,
@@ -206,6 +207,7 @@ describe('TimesUpAlert', () => {
     const temp = screen.getByRole('button', { name: 'Temp' });
     temp.focus();
     ring(h);
+    // The opener leaves the page while the alert is open, so the saved focus target is detached at close.
     rerender(tree(false));
     act(() => h.services.timer.stop());
     expect(screen.getByTestId('times-up')).not.toHaveAttribute('open');

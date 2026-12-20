@@ -181,6 +181,7 @@ describe('CountdownBlock', () => {
     h.services.storage.write(activeKey, {
       status: 'running',
       timer: TEA,
+      // Ended just now: boot restores a stored timer that ended 60 minutes ago or less as ringing (design 3.3).
       endsAtMs: h.clock.now() - 1000,
       segmentMs: 240_000,
     });
@@ -221,6 +222,7 @@ describe('CountdownBlock', () => {
     });
 
     it('hides the missed note and keeps it outside focus view', () => {
+      // 4 000 s is past that 60 minute window, so boot reports a missed timer instead of a ring.
       const endedAtMs = h.clock.now() - 4_000_000;
       h.services.storage.write(activeKey, {
         status: 'running',
@@ -369,6 +371,7 @@ describe('CountdownBlock adjust row (B1)', () => {
     const minus = screen.getByRole('button', { name: MINUS });
     expect(minus).not.toHaveAttribute('aria-disabled');
     expect(minus).not.toBeDisabled();
+    // Focused before it turns off: aria-disabled must not move focus away (unlike the disabled attribute).
     minus.focus();
     act(() => {
       h.scheduler.advance(1_000);

@@ -82,6 +82,7 @@ export function SoundCheckNotice(props: { sectionRef: RefObject<HTMLElement | nu
         aria-label="Dismiss sound check"
         onClick={() => {
           setDismissed((prev) => new Set([...prev, ...shown.map((item) => item.id)]));
+          // The Dismiss button unmounts with the notice, so hand focus to the timer section (design 3.13.3).
           props.sectionRef.current?.focus();
         }}
       >

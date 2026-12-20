@@ -19,8 +19,10 @@ export function CountdownBlock() {
   const view = useTimer();
   const actions = useTimerActions();
   const { settings } = useSettings();
+  // Focus view hides the extras (Clear label, -1/+1 min, missed note) but keeps the timer and its core controls.
   const focus = useFocusView().on;
   useDocumentTitle(view);
+  // Focus target after Clear label and after dismissing the sound check notice, whose buttons unmount.
   const sectionRef = useRef<HTMLElement>(null);
 
   const { state } = view;
@@ -47,6 +49,7 @@ export function CountdownBlock() {
             className={`${styles.button} ${styles.iconButton}`}
             title="Clear label"
             onClick={() => {
+              // The button unmounts on the next render, so focus moves to the section (design 2.1).
               actions.clearLabel();
               sectionRef.current?.focus();
             }}
@@ -72,6 +75,7 @@ export function CountdownBlock() {
           Paused
         </span>
       ) : null}
+      {/* aria-live stays off (design 2.1); spoken updates come from LiveAnnouncer, not from the ticking digits. */}
       <div
         className={`${styles.digits} ${focus ? styles.digitsFocus : ''} ${idle ? styles.dim : ''} ${paused ? styles.reduced : ''}`}
         role="timer"
@@ -117,6 +121,7 @@ export function CountdownBlock() {
                 key={name}
                 type="button"
                 className={styles.button}
+                // aria-disabled, not disabled: a focused button that turns off at 1:00 keeps focus (design 2.1).
                 aria-disabled={enabled ? undefined : true}
                 onClick={() => {
                   if (enabled) actions.adjust(delta);

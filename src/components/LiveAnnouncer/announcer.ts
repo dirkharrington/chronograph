@@ -17,6 +17,7 @@ export function createAnnouncer(): Announcer {
   const listeners = new Set<() => void>();
   let snapshot: AnnouncerState = { text: '', seq: 0 };
   return {
+    // A new seq on every call is what lets LiveAnnouncer remount the span, so a repeated message is spoken again.
     announce(message) {
       snapshot = { text: message, seq: snapshot.seq + 1 };
       for (const listener of [...listeners]) listener();
@@ -40,6 +41,7 @@ export function useMinuteLeftAnnouncement(
   announce: (message: string) => void,
 ): void {
   useEffect(() => {
+    // Re-armed by idle, ringing or more than a minute left (a restart or +1 min), so a later run can announce again.
     let announced = false;
     return timer.subscribe(() => {
       const { state, remainingMs } = timer.getSnapshot();
