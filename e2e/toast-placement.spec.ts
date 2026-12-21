@@ -81,16 +81,12 @@ test.describe('offline-ready toast placement (B27)', () => {
   });
 
   // B16k: the "4 timers are going" toast sits where the offline-ready toast does, so it must not cover a tile control.
-  test('the timers-full toast covers no tile control (phone and desktop)', async ({
-    page,
-  }, info) => {
+  test('the timers-full toast covers no tile control (phone and desktop)', async ({ page }) => {
     // Finding (B16k, reproduced on desktop Chromium, desktop Firefox and the phone): with four timers the fixed
     // toast covers tile controls. Desktop, page at the top: "Clear label b" in the top-right tile. Phone 360 x 780
     // with the bar scrolled into view: the fourth tile's "-1 min" and "+1 min" and the top of the command bar.
     // Fixing it is a CSS change in Toasts (B16i/B16e), outside this row's files, so the test is marked fixme
     // (it still shows in the report as skipped) until it lands.
-    test.fixme(true, 'the timers-full toast covers tile controls (see the finding above)');
-    void info;
     await openApp(page);
     for (const spec of ['a 4m', 'b 3m', 'c 2m', 'd 1m']) await startTimer(page, spec);
     await expect(page.locator('section[data-timer-id]')).toHaveCount(4);
