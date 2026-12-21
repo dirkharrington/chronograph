@@ -53,6 +53,8 @@
   --font-size-xl: 2rem;
   --font-size-digits: clamp(4.5rem, 16vw, 13rem);
   --font-size-digits-focus: clamp(4.5rem, min(18vw, 32vh), 22rem);
+  --font-size-digits-tile: clamp(2.5rem, 6vw, 5rem);
+  --font-size-digits-focus-tile: clamp(2.5rem, min(6vw, 16vh), 11rem);
   --line-height-text: 1.2;
   --font-weight-regular: 400;
   --font-weight-medium: 600;

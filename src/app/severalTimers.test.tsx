@@ -62,7 +62,7 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
     expect(h.services.timer.getSnapshot().timers).toHaveLength(3);
     const sections = document.querySelectorAll('section[data-timer-id]');
     expect(sections).toHaveLength(3);
-    const ids = [...document.querySelectorAll('main h1')].map((el) => el.id);
+    const ids = [...document.querySelectorAll('section[data-timer-id] h2')].map((el) => el.id);
     expect(ids).toEqual(['timer-label', 'timer-label-2', 'timer-label-3']);
     expect(sections[1]!.getAttribute('aria-labelledby')).toBe('timer-label-2');
 
@@ -148,7 +148,7 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
       h.events.emit('chronograph.timers', text);
     });
     expect(screen.getAllByTestId('missed-note')).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss old' }));
     expect(screen.getAllByTestId('missed-note')).toHaveLength(1);
   });
 
