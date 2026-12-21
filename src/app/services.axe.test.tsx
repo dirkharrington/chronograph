@@ -36,7 +36,7 @@ describe('AppServicesProvider accessibility (axe)', () => {
 
 describe('several timers accessibility (axe)', () => {
   const run = async (specs: readonly { label: string; durationSeconds: number }[]) => {
-    const h = createHarness(undefined, { capacity: 4 });
+    const h = createHarness();
     const { container } = render(
       <h.Wrapper>
         <main>

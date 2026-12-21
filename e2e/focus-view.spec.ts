@@ -123,6 +123,7 @@ test.describe('focus view', () => {
     test.skip(isPhone(info.project.name), 'Keys are a desktop keyboard feature (design 2.3)');
     await openApp(page);
     await startTimer(page, 'tea 4m');
+    await page.getByRole('button', { name: 'Stop', exact: true }).click(); // a start adds a tile now (B16)
     await startTimer(page, 'nap 20m');
     await enterButton(page).click();
     await page.keyboard.press('a');
@@ -131,7 +132,10 @@ test.describe('focus view', () => {
     await page.keyboard.press('Space');
     await expect(page.getByTestId('paused-badge')).toHaveCount(0);
     await page.keyboard.press('Alt+Shift+Digit2');
-    await expect(page.getByRole('heading', { level: 1, name: 'tea' })).toBeVisible();
+    // Card 2 is tea: it is added beside nap, and focus view stays on.
+    await expect(page.locator('section[data-timer-id]')).toHaveCount(2);
+    await expect(page.getByRole('heading', { level: 2, name: 'tea' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'nap' })).toBeVisible();
     await expect(leaveButton(page)).toBeVisible();
     await leaveButton(page).click();
     await expect(bar(page)).toHaveValue('');

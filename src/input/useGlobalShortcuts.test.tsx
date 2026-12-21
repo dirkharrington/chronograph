@@ -387,7 +387,7 @@ describe('several timers (B16h)', () => {
   }
 
   function setupMany(count: number) {
-    const h = createHarness(undefined, { capacity: 4 });
+    const h = createHarness();
     render(<Tiles />, { wrapper: h.Wrapper });
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
@@ -469,6 +469,22 @@ describe('several timers (B16h)', () => {
     expect(statusOf(ids[1]!)).toBeUndefined();
   });
 
+  it('a wall clock step back after a drop does not extend the grace (positive control: no step, Esc within 1 s ignored)', () => {
+    const { h, ids, tile, statusOf, esc } = setupMany(2);
+    act(() => {
+      h.services.timer.stop(ids[0]!);
+    });
+    h.clock.advance(300);
+    tile(1).focus();
+    // positive control: within 1 s and no step, the Esc is ignored
+    expect(esc(tile(1)).defaultPrevented).toBe(false);
+    expect(statusOf(ids[1]!)).toBe('running');
+    h.clock.advance(600_000);
+    h.clock.advance(-3_600_000);
+    expect(esc(tile(1)).defaultPrevented).toBe(true);
+    expect(statusOf(ids[1]!)).toBeUndefined();
+  });
+
   it('a start clears the grace', () => {
     const { h, ids, tile, statusOf, esc } = setupMany(2);
     act(() => {
@@ -499,7 +515,6 @@ describe('several timers (B16h)', () => {
       }),
       newId: createFakeUuids('30000000'),
       onRingingChange: () => undefined,
-      capacity: 4,
     });
     other.stop(ids[0]!);
     act(() => {

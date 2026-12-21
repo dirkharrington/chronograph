@@ -132,7 +132,7 @@ describe('CommandBar', () => {
 
   describe('refusal at 4 (B16i)', () => {
     function setupFull() {
-      const h = createHarness(undefined, { capacity: 4 });
+      const h = createHarness();
       render(
         <h.Wrapper>
           <section aria-labelledby="timer-label" tabIndex={-1}>

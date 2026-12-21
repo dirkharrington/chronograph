@@ -3,6 +3,9 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { createHarness, type Harness } from '../../test/fakes/services';
+import { POINTER_START_REPEAT_MS } from '../../recents/pointerStartGuard';
+import { useRecents } from '../../recents/useRecents';
+import { useTimerActions } from '../../timer/useTimer';
 import { RecentsArea } from './RecentsArea';
 
 // The layout hook is stubbed; its own tests (src/theme/breakpoints.test.tsx) cover the media-query plumbing.
@@ -440,5 +443,88 @@ describe('RecentsArea pins (B4)', () => {
     expect(screen.getByRole('button', { name: 'Unpin b, 2 min' })).toHaveFocus();
     const results = await axe.run(container, { rules: { region: { enabled: false } } });
     expect(results.violations).toEqual([]);
+  });
+});
+
+describe('a double click on a card or chip (B16k)', () => {
+  const timers = (h: Harness) => h.services.timer.getSnapshot().timers;
+
+  it('ignores a card start that follows another card start within the double-click window (positive control: one outside it starts)', async () => {
+    const { h } = setup();
+    seed(h, [
+      ['tea', 240],
+      ['rice', 120],
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Restart tea 4 min' }));
+    expect(timers(h)).toHaveLength(1);
+    // The first click moved the cards: the second lands on another one, at the same instant and just inside the window.
+    h.clock.advance(POINTER_START_REPEAT_MS - 1);
+    await userEvent.click(screen.getByRole('button', { name: /^Restart rice/ }));
+    expect(timers(h)).toHaveLength(1);
+    // Positive control: exactly one window after the last start that was allowed, a card starts.
+    h.clock.advance(1);
+    await userEvent.click(screen.getByRole('button', { name: /^Restart rice/ }));
+    expect(timers(h)).toHaveLength(2);
+  });
+
+  it('shares the window between chips and cards, in both orders', async () => {
+    const { h } = setup();
+    seed(h, [['tea', 240]]);
+    await userEvent.click(screen.getByRole('button', { name: '3 min' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart tea 4 min' }));
+    expect(timers(h)).toHaveLength(1);
+    h.clock.advance(POINTER_START_REPEAT_MS);
+    await userEvent.click(screen.getByRole('button', { name: 'Restart tea 4 min' }));
+    expect(timers(h)).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: '5 min' }));
+    expect(timers(h)).toHaveLength(2);
+    h.clock.advance(POINTER_START_REPEAT_MS);
+    await userEvent.click(screen.getByRole('button', { name: '5 min' }));
+    expect(timers(h)).toHaveLength(3);
+  });
+
+  it('does not block after the clock is set back (a negative age), by the wall-clock-safe test', async () => {
+    const { h } = setup();
+    await userEvent.click(screen.getByRole('button', { name: '3 min' }));
+    h.clock.advance(-60_000);
+    await userEvent.click(screen.getByRole('button', { name: '5 min' }));
+    expect(timers(h)).toHaveLength(2);
+  });
+
+  it('leaves the command bar and the Alt keys alone: starts at the same instant all go through (positive control: the card start before them set the window, and a second card start then is ignored)', async () => {
+    const { h } = setup();
+    seed(h, [
+      ['tea', 240],
+      ['rice', 120],
+    ]);
+    function Probe() {
+      const actions = useTimerActions();
+      const recents = useRecents();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => actions.start({ label: 'bar', durationSeconds: 61 })}
+          >
+            bar start
+          </button>
+          <button type="button" onClick={() => recents.restart(1)}>
+            key restart
+          </button>
+        </>
+      );
+    }
+    render(
+      <h.Wrapper>
+        <Probe />
+      </h.Wrapper>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Restart tea 4 min' }));
+    // Same instant: a key restart of the other card (items[1]) and a bar start both start.
+    await userEvent.click(screen.getByRole('button', { name: 'key restart' }));
+    await userEvent.click(screen.getByRole('button', { name: 'bar start' }));
+    expect(timers(h).map((t) => t.state.timer.label)).toEqual(['tea', 'rice', 'bar']);
+    await userEvent.click(screen.getByRole('button', { name: '3 min' }));
+    expect(timers(h)).toHaveLength(3);
   });
 });

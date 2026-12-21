@@ -246,7 +246,7 @@ describe('TimesUpAlert', () => {
         h.scheduler.advance(60_000);
       });
     }
-    const many = () => createHarness(undefined, { capacity: 4 });
+    const many = () => createHarness();
     const ringingCount = (h: Harness) =>
       h.services.timer.getSnapshot().timers.filter((v) => v.state.status === 'ringing').length;
     const rowsOf = () => screen.getAllByTestId('times-up-row');
@@ -280,6 +280,52 @@ describe('TimesUpAlert', () => {
       expect(
         within(rowsOf()[0] as HTMLElement).getByText(/Ended at \d\d:\d\d/),
       ).toBeInTheDocument();
+    });
+
+    it('a name that changes while ringing is announced with the current name (positive control: other names unchanged)', () => {
+      const h = many();
+      render(setup(h));
+      act(() => {
+        h.services.timer.start({ label: 'tea', durationSeconds: 60 });
+        h.services.timer.start({ label: 'tea', durationSeconds: 61 });
+        h.scheduler.advance(61_000);
+      });
+      const live = dialog().querySelector('[aria-live="polite"]');
+      expect(stopOf('tea (2)')).toBeInTheDocument();
+      fireEvent.click(stopOf('tea'));
+      // the remaining row was "tea (2)" and is now "tea"
+      expect(live).toHaveTextContent('tea stopped. tea still ringing.');
+      expect(live).not.toHaveTextContent('tea (2)');
+      // positive control: names that did not change are announced as before
+      act(() => {
+        h.services.timer.start({ label: 'rice', durationSeconds: 30 });
+        h.scheduler.advance(30_000);
+      });
+      fireEvent.click(stopOf('rice'));
+      expect(live).toHaveTextContent('rice stopped. tea still ringing.');
+    });
+
+    it('a join announced with a suffixed name is re-spoken with the current name when the earlier tea stops, ids unchanged', () => {
+      const h = many();
+      render(setup(h));
+      act(() => {
+        h.services.timer.start({ label: 'tea', durationSeconds: 600 });
+        h.services.timer.start({ label: 'tea', durationSeconds: 61 });
+        h.services.timer.start({ label: 'rice', durationSeconds: 30 });
+        h.scheduler.advance(30_000);
+      });
+      act(() => {
+        h.scheduler.advance(31_000);
+      });
+      const live = dialog().querySelector('[aria-live="polite"]');
+      // rice rang first, then the second tea joined as "tea (2)" because the first tea is still running
+      expect(live).toHaveTextContent("tea (2): time's up. 2 timers finished.");
+      act(() => {
+        h.services.timer.stop(h.services.timer.getSnapshot().timers[0]!.id);
+      });
+      // the rows are the same two, but the second tea is now just "tea"
+      expect(live).toHaveTextContent("tea: time's up. 2 timers finished.");
+      expect(live).not.toHaveTextContent('tea (2)');
     });
 
     it('(3) a join appends a row, keeps focus and is spoken; a stop is spoken', () => {

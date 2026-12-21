@@ -46,8 +46,6 @@ export function createHarness(
   options: {
     readonly device?: DeviceTraits;
     readonly fullscreen?: FakeFullscreen;
-    /** Until B16j: 1 (the default here) keeps 1.21.0's replace-on-start; 4 is the several-timers behaviour. */
-    readonly capacity?: 1 | 4;
     /** Written to chronograph.timers before the controller exists, like a reloaded page. */
     readonly timers?: TimerSet;
   } = {},
@@ -110,7 +108,6 @@ export function createHarness(
     storage,
     newId: createFakeUuids(),
     onRingingChange: (ringing) => alarm.update(ringing),
-    capacity: options.capacity ?? 1,
   });
   const fullscreen = options.fullscreen ?? createFakeFullscreen();
   const services: AppServices = {

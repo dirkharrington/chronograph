@@ -25,7 +25,7 @@ afterEach(() => {
 
 const TAKEN = { appleTouch: false, mobile: false, audioSession: false, altDigitsTaken: true };
 const TEXT =
-  "This removes every recent timer that isn't pinned, in all open Chronograph tabs. Pinned timers, presets and a running timer stay. You can't undo this.";
+  "This removes every recent timer that isn't pinned, in all open Chronograph tabs. Pinned timers, presets and running timers stay. You can't undo this.";
 
 function setup(specs: [string | null, number][], pinCount = 0, phone = false) {
   layout.value = phone ? 'phone' : 'desktop';

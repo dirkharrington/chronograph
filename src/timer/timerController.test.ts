@@ -31,7 +31,6 @@ interface SetupOptions {
   readonly initial?: TimerState;
   /** Written to chronograph.timers before the controller exists. */
   readonly timers?: TimerSet;
-  readonly capacity?: 1 | 4;
   readonly backend?: FakeBackend;
   readonly clock?: FakeClock;
   readonly newId?: () => string;
@@ -57,7 +56,6 @@ function setup(options: SetupOptions = {}) {
     storage,
     newId: options.newId ?? createFakeUuids(options.idHead),
     onRingingChange,
-    capacity: options.capacity ?? 1,
   });
   return {
     clock,
@@ -246,10 +244,11 @@ describe('createTimerController', () => {
     t.controller.stop(id);
     expect(t.onRingingChange).toHaveBeenCalledTimes(4);
     expect(t.onRingingChange).toHaveBeenLastCalledWith([]);
-    // A start over a ringing timer ends the ring (capacity 1 replaces).
-    t.controller.start(SPEC);
+    // A later start rings in its own right and is stopped by id.
+    const again = startId(t.controller, SPEC);
     t.scheduler.advance(10_000);
-    t.controller.start(SPEC);
+    expect(t.onRingingChange).toHaveBeenLastCalledWith([{ id: again, timer: SPEC }]);
+    t.controller.stop(again);
     expect(t.onRingingChange).toHaveBeenLastCalledWith([]);
   });
 
@@ -632,7 +631,10 @@ describe('createTimerController: lateRing (3.3)', () => {
     expect(r.controller.getSnapshot().timers).toEqual([]);
     const q = seeded(RING(T0 - 120_000));
     q.controller.start(SPEC);
-    expect(only(q.controller).lateRing).toBeNull();
+    // The new timer has no late ring; the one that already rang keeps its own.
+    expect(q.controller.getSnapshot().timers).toHaveLength(2);
+    expect(q.controller.getSnapshot().timers[1]!.lateRing).toBeNull();
+    expect(q.controller.getSnapshot().timers[0]!.lateRing).not.toBeNull();
     const p = seeded(RING(T0 - 120_000));
     p.controller.addMinute(ID_X);
     expect(view(p.controller).lateRing).toBeNull();
@@ -790,7 +792,7 @@ describe('createTimerController: clearLabel (B22)', () => {
 // ---------------------------------------------------------------------------------------------------------------------
 describe('B16d (1) one deadline for the whole set', () => {
   it('arms one timeout at the earliest end and the next one after it rings', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     t.visibility.setVisible(false); // no display ticks: every pending timeout is the deadline
     const setSpy = vi.spyOn(t.scheduler, 'setTimeout');
     startId(t.controller, { label: 'a', durationSeconds: 30 });
@@ -819,7 +821,7 @@ describe('B16d (1) one deadline for the whole set', () => {
 
 describe('B16d (2) one display timeout, per-tile re-render', () => {
   it('arms one display timeout at the nearest boundary and keeps the views of unchanged timers', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const setSpy = vi.spyOn(t.scheduler, 'setTimeout');
     startId(t.controller, { label: 'a', durationSeconds: 10 });
     t.scheduler.advance(300);
@@ -841,7 +843,7 @@ describe('B16d (2) one display timeout, per-tile re-render', () => {
 
 describe('B16d (3) every action re-reads', () => {
   it('keeps a value written behind its back when another timer is paused', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const a = startId(t.controller, { label: 'a', durationSeconds: 100 });
     const b = startId(t.controller, { label: 'b', durationSeconds: 200 });
     const stored = t.storage.read(timersKey);
@@ -857,7 +859,7 @@ describe('B16d (3) every action re-reads', () => {
   });
 
   it('positive control: the same controller without the foreign write holds two', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const a = startId(t.controller, { label: 'a', durationSeconds: 100 });
     startId(t.controller, { label: 'b', durationSeconds: 200 });
     t.controller.pause(a);
@@ -941,7 +943,7 @@ describe('B16d (4) import of chronograph.active', () => {
   });
 
   it('an active equal to the timer already held is removed and the held timer is kept as it is', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     otherTabWritesActive(t, OLD);
     const held = only(t.controller);
     t.backend.data.set('chronograph.active', JSON.stringify(activeKey.encode(OLD)));
@@ -1011,7 +1013,7 @@ describe('B16d (5) start guard', () => {
 
   function guardSetup() {
     const backend = new FakeBackend();
-    const a = setup({ capacity: 4, backend, timers: L0 });
+    const a = setup({ backend, timers: L0 });
     return { a, backend };
   }
 
@@ -1080,8 +1082,8 @@ describe('B16d (5) start guard', () => {
   it('two controllers starting in the same tick end with both timers in both and in storage', () => {
     const backend = new FakeBackend();
     const clock = new FakeClock(T0);
-    const a = setup({ capacity: 4, backend, clock, idHead: '40000000' });
-    const b = setup({ capacity: 4, backend, clock, idHead: '50000000' });
+    const a = setup({ backend, clock, idHead: '40000000' });
+    const b = setup({ backend, clock, idHead: '50000000' });
     const ia = startId(a.controller, { label: 'a', durationSeconds: 60 });
     const ib = startId(b.controller, { label: 'b', durationSeconds: 60 });
     a.events.emit('chronograph.timers', null);
@@ -1091,26 +1093,15 @@ describe('B16d (5) start guard', () => {
     expect(a.storage.read(timersKey).map((i) => i.id)).toEqual([ia, ib]);
   });
 
-  it('(a) under capacity 1 a double start replaces: refusedStarts stays 0 and the first is not re-added', () => {
-    const t = setup({ capacity: 1 });
-    startId(t.controller, { label: 'x', durationSeconds: 60 });
-    t.clock.advance(100);
-    const y = startId(t.controller, { label: 'y', durationSeconds: 90 });
-    t.events.emit('chronograph.timers', null);
-    expect(t.controller.getSnapshot().refusedStarts).toBe(0);
-    expect(t.controller.getSnapshot().timers.map((v) => v.id)).toEqual([y]);
-    expect(t.storage.read(timersKey).map((i) => i.id)).toEqual([y]);
-  });
-
   it('(b) a timer started and stopped within 2 s does not come back (positive control without the stop)', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const z = startId(t.controller, { label: 'z', durationSeconds: 60 });
     t.controller.stop(z);
     t.backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(L0)));
     t.events.emit('chronograph.timers', null);
     expect(t.controller.getSnapshot().timers.map((v) => v.id)).toEqual([ID_X]);
     // control: the same read without the stop re-adds it
-    const u = setup({ capacity: 4 });
+    const u = setup();
     const z2 = startId(u.controller, { label: 'z', durationSeconds: 60 });
     u.backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(L0)));
     u.events.emit('chronograph.timers', null);
@@ -1118,7 +1109,7 @@ describe('B16d (5) start guard', () => {
   });
 
   it('(c) with 4 stored by another controller and this start missing, two reads count one refusal', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     startId(t.controller, { label: 'w', durationSeconds: 60 });
     const four = [1, 2, 3, 4].map((n) =>
       item(
@@ -1135,7 +1126,7 @@ describe('B16d (5) start guard', () => {
   });
 
   it('forgets a recent start that this tab no longer holds', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const y = startId(t.controller, { label: 'y', durationSeconds: 60 });
     // Another tab replaced the list without y: the first read drops it from memory and nothing re-adds it later.
     t.backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(L0)));
@@ -1149,7 +1140,7 @@ describe('B16d (5) start guard', () => {
   });
 
   it('drops a recent start that is no longer held without a refusal', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     startId(t.controller, { label: 'y', durationSeconds: 60 });
     // Another tab stops y (an empty list). The first read drops it from memory; a later list does not bring it back.
     t.backend.data.delete('chronograph.timers');
@@ -1166,7 +1157,7 @@ describe('B16d (5) start guard', () => {
 
 describe('B16d (6) an event with an older value', () => {
   it('shows the stored list and ignores the delivered value', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const a = startId(t.controller, { label: 'a', durationSeconds: 100 });
     t.events.emit('chronograph.timers', JSON.stringify({ version: 1, items: [] }));
     expect(t.controller.getSnapshot().timers.map((v) => v.id)).toEqual([a]);
@@ -1177,7 +1168,7 @@ describe('B16d (6) an event with an older value', () => {
 
 describe('B16d (7) ownedByNewer', () => {
   it('keeps timers in memory only, ignores events, and says so; a removed v2 value ends it and saves the timers', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const v2 = JSON.stringify({ version: 2, items: [{ id: 'x' }] });
     t.backend.data.set('chronograph.timers', v2);
     const a = startId(t.controller, { label: 'a', durationSeconds: 100 });
@@ -1204,7 +1195,7 @@ describe('B16d (7) ownedByNewer', () => {
   });
 
   it('when the stored list already holds the timers kept meanwhile, nothing is added twice', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     t.backend.data.set('chronograph.timers', JSON.stringify({ version: 2, items: [] }));
     const a = startId(t.controller, { label: 'a', durationSeconds: 100 });
     otherTabWrites(t, [item(a, view(t.controller).state)]);
@@ -1217,7 +1208,7 @@ describe('B16d (8) the missed rule', () => {
   const late = running(SPEC, T0 - 4_000_000);
 
   it('a held running timer read back more than 60 min past its end rings, with no missed entry', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     t.visibility.setVisible(false);
     const id = startId(t.controller, SPEC);
     t.clock.advance(4_000_000);
@@ -1228,7 +1219,7 @@ describe('B16d (8) the missed rule', () => {
   });
 
   it('the same stored value in a fresh controller that does not hold it gives a missed entry', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     t.clock.advance(4_000_000);
     otherTabWrites(t, [item(ID_X, late)]);
     expect(t.controller.getSnapshot().timers).toEqual([]);
@@ -1239,27 +1230,24 @@ describe('B16d (8) the missed rule', () => {
   });
 });
 
-describe('B16d (9) capacity', () => {
-  it('capacity 1 replaces on start, has no duplicate rule, and refuses with two held', () => {
-    const t = setup({ capacity: 1 });
-    const first = startId(t.controller, SPEC);
-    const second = t.controller.start(SPEC);
-    expect(second.status).toBe('started');
-    expect(t.controller.getSnapshot().timers).toHaveLength(1);
-    expect(view(t.controller).id).not.toBe(first);
-    t.clock.advance(START_GUARD_MS);
-    otherTabWrites(t, [
-      item(ID_X, running(SPEC, T0 + 5000 + START_GUARD_MS)),
-      item(ID_Y, running(SPEC, T0 + 6000 + START_GUARD_MS)),
-    ]);
-    expect(t.controller.getSnapshot().timers).toHaveLength(2);
-    const full = t.controller.start(SPEC);
-    expect(full).toEqual({ status: 'full' });
+describe('B16d (9) the limit of four', () => {
+  it('a start beyond the held timers is never re-added by the guard: one refusal', () => {
+    const t = setup();
+    const own = startId(t.controller, { label: 'own', durationSeconds: 60 });
+    const others = [
+      ID_X,
+      ID_Y,
+      '20000000-0000-4000-8000-0000000000cc',
+      '20000000-0000-4000-8000-0000000000dd',
+    ].map((id, n) => item(id, running({ label: `o${n}`, durationSeconds: 60 }, T0 + 60_000 + n)));
+    t.backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(others)));
+    t.events.emit('chronograph.timers', null);
+    expect(t.controller.getSnapshot().timers).toHaveLength(4);
+    expect(t.controller.getSnapshot().timers.map((v) => v.id)).not.toContain(own);
     expect(t.controller.getSnapshot().refusedStarts).toBe(1);
-    expect(t.controller.getSnapshot().timers).toHaveLength(2);
   });
 
-  it('capacity 1 adopts 3 stored items (2 ringing), holds them all and never re-adds a fourth', () => {
+  it('adopts 3 stored items (2 ringing) and holds them all', () => {
     const items: TimerSet = [
       item(ID_X, {
         status: 'ringing',
@@ -1276,24 +1264,16 @@ describe('B16d (9) capacity', () => {
         running({ label: 'z', durationSeconds: 60 }, T0 + 60_000),
       ),
     ];
-    const t = setup({ capacity: 1, timers: items });
+    const t = setup({ timers: items });
     expect(t.controller.getSnapshot().timers).toHaveLength(3);
     expect(t.onRingingChange).toHaveBeenLastCalledWith([
       { id: ID_X, timer: { label: 'x', durationSeconds: 5 } },
       { id: ID_Y, timer: { label: 'y', durationSeconds: 5 } },
     ]);
-    // The guard's own start beyond capacity: nothing is re-added, one refusal.
-    const four = setup({ capacity: 1 });
-    const own = startId(four.controller, { label: 'own', durationSeconds: 60 });
-    four.backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(items)));
-    four.events.emit('chronograph.timers', null);
-    expect(four.controller.getSnapshot().timers).toHaveLength(3);
-    expect(four.controller.getSnapshot().timers.map((v) => v.id)).not.toContain(own);
-    expect(four.controller.getSnapshot().refusedStarts).toBe(1);
   });
 
-  it('capacity 4 refuses a fifth start and counts it', () => {
-    const t = setup({ capacity: 4 });
+  it('a fifth start is refused and counts it', () => {
+    const t = setup();
     for (let n = 0; n < 4; n += 1)
       startId(t.controller, { label: `t${n}`, durationSeconds: 60 + n });
     const refused = t.controller.start({ label: 'fifth', durationSeconds: 99 });
@@ -1305,7 +1285,7 @@ describe('B16d (9) capacity', () => {
 
 describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
   it('a repeat of the same timer within 1 s is a duplicate that restarts the window', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const id = startId(t.controller, SPEC);
     t.clock.advance(DUPLICATE_START_MS - 1);
     const again: StartResult = t.controller.start({ label: 'tea', durationSeconds: 10 });
@@ -1317,20 +1297,30 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
     expect(t.controller.getSnapshot().timers).toHaveLength(2);
   });
 
+  it('a wall clock step back is not a duplicate (positive control: 100 ms later, no step, it is)', () => {
+    const t = setup();
+    const id = startId(t.controller, SPEC);
+    t.clock.advance(100);
+    expect(t.controller.start(SPEC)).toEqual({ status: 'duplicate', id });
+    t.clock.advance(-3_600_000);
+    expect(t.controller.start(SPEC).status).toBe('started');
+    expect(t.controller.getSnapshot().timers).toHaveLength(2);
+  });
+
   it('is not a duplicate when the first timer is gone or the spec differs', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const id = startId(t.controller, SPEC);
     expect(t.controller.start({ label: 'other', durationSeconds: 10 }).status).toBe('started');
     t.controller.stop(id);
     expect(t.controller.start({ label: 'other', durationSeconds: 10 }).status).toBe('duplicate');
-    const u = setup({ capacity: 4 });
+    const u = setup();
     const first = startId(u.controller, SPEC);
     u.controller.stop(first);
     expect(u.controller.start(SPEC).status).toBe('started');
   });
 
   it('a refused start forgets the previous attempt', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     for (let n = 0; n < 4; n += 1)
       startId(t.controller, { label: `t${n}`, durationSeconds: 60 + n });
     expect(t.controller.start(SPEC).status).toBe('full');
@@ -1339,7 +1329,7 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
   });
 
   it('lastDropAtMs is set by a stop, an adopted shorter list, and cleared by a start', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const a = startId(t.controller, { label: 'a', durationSeconds: 60 });
     const b = startId(t.controller, { label: 'b', durationSeconds: 70 });
     expect(t.controller.getSnapshot().lastDropAtMs).toBeNull();
@@ -1356,7 +1346,7 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
   });
 
   it('stopRinging stops only the ringing timers named, in one write', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const a = startId(t.controller, { label: 'a', durationSeconds: 10 });
     const b = startId(t.controller, { label: 'b', durationSeconds: 10 });
     const c = startId(t.controller, { label: 'c', durationSeconds: 300 });
@@ -1372,7 +1362,7 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
   });
 
   it('reset keeps the timer in its place', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     const a = startId(t.controller, { label: 'a', durationSeconds: 60 });
     const b = startId(t.controller, { label: 'b', durationSeconds: 70 });
     t.controller.reset(a);
@@ -1381,7 +1371,7 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
   });
 
   it('a wake with nothing due re-reads without writing', () => {
-    const t = setup({ capacity: 4 });
+    const t = setup();
     startId(t.controller, SPEC);
     t.writeSpy.mockClear();
     t.visibility.wake();

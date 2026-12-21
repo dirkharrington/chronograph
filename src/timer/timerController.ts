@@ -115,11 +115,8 @@ export function createTimerController(deps: {
   storage: AppStorage;
   newId: IdFactory;
   onRingingChange: (ringing: readonly RingingTimer[]) => void;
-  /** Temporary (B16d to B16j): 1 keeps the replace-on-start behaviour of 1.21.0. */
-  capacity?: 1 | 4;
 }): TimerController {
   const { clock, scheduler, visibility, storage } = deps;
-  const capacity = deps.capacity ?? MAX_TIMERS;
   const listeners = new Set<() => void>();
   let deadlineHandle: number | null = null;
   let displayHandle: number | null = null;
@@ -339,7 +336,7 @@ export function createTimerController(deps: {
       // Every recent start is held: a stop, Stop all or a replace in this tab removes it from the recent starts first,
       // and a read either re-adds it or refuses it, so the held set always has it here.
       const mine = held.find((item) => item.id === id) as ActiveTimer;
-      if (base.length < capacity) {
+      if (base.length < MAX_TIMERS) {
         base = [...base, mine];
         guardAdded = true;
       } else {
@@ -453,9 +450,10 @@ export function createTimerController(deps: {
       process((base, now) => {
         const key = recentKey(timer);
         if (
-          capacity !== 1 &&
           lastStart !== null &&
           lastStart.key === key &&
+          // A negative age (the wall clock stepped back) never counts as a duplicate.
+          now - lastStartAtMs >= 0 &&
           now - lastStartAtMs < DUPLICATE_START_MS &&
           base.some((item) => item.id === lastStart!.id)
         ) {
@@ -463,21 +461,19 @@ export function createTimerController(deps: {
           result = { status: 'duplicate', id: lastStart.id };
           return base;
         }
-        const replace = capacity === 1 && base.length === 1;
-        if (capacity === 1 ? base.length >= 2 : base.length >= MAX_TIMERS) {
+        if (base.length >= MAX_TIMERS) {
           refusedStarts += 1;
           lastStart = null;
           return base;
         }
         const id = deps.newId().toLowerCase();
-        if (replace) recentStarts.delete(base[0]!.id);
         recentStarts.set(id, now);
         lastStart = { key, id };
         lastStartAtMs = now;
         missed = NO_MISSED;
         starting = true;
         result = { status: 'started', id };
-        return addTimer(replace ? [] : base, id, timer, now);
+        return addTimer(base, id, timer, now);
       });
       return result;
     },
