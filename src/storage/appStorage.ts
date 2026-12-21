@@ -7,14 +7,18 @@ export type StorageStatus = 'ok' | 'unavailable';
  * parameter to PersistedKey<unknown>.
  */
 export interface PersistedKey<T> {
-  /** 1.12.0: 'chronograph.display' added (ADR 0007). 1.13.0: 'chronograph.pins' (B4) and 'chronograph.presets' (B7), ADR 0009. */
+  /**
+   * 1.12.0: 'chronograph.display' added (ADR 0007). 1.13.0: 'chronograph.pins' (B4) and 'chronograph.presets' (B7), ADR 0009.
+   * 2.0.0: 'chronograph.timers' (B16, ADR 0012).
+   */
   readonly key:
     | 'chronograph.settings'
     | 'chronograph.display'
     | 'chronograph.recents'
     | 'chronograph.pins'
     | 'chronograph.presets'
-    | 'chronograph.active';
+    | 'chronograph.active'
+    | 'chronograph.timers';
   readonly currentVersion: number;
   /** vN -> vN+1, keyed by N. Empty for v1. */
   readonly migrations: Readonly<Record<number, (old: unknown) => unknown>>;
@@ -39,6 +43,8 @@ export interface AppStorage {
   remove<T>(key: PersistedKey<T>): void;
   /** Never throws. Removes without the version gate. Only for the explicit "Reset saved data" action. */
   forceRemove<T>(key: PersistedKey<T>): void;
+  /** 2.0.0. Never throws. True when the value stored right now has a version above currentVersion (the lazy gate as a question). */
+  ownedByNewer<T>(key: PersistedKey<T>): boolean;
   /** Another tab changed the key; delivers the decoded value (fallback if removed, invalid or newer). */
   onExternalChange<T>(key: PersistedKey<T>, listener: (value: T) => void): () => void;
   subscribeStatus(listener: () => void): () => void;
@@ -53,6 +59,7 @@ const KEY_NAMES: ReadonlySet<string> = new Set([
   'chronograph.pins',
   'chronograph.presets',
   'chronograph.active',
+  'chronograph.timers',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -223,6 +230,9 @@ export function createAppStorage(deps: {
     },
     forceRemove(key) {
       removeFromStore(key.key);
+    },
+    ownedByNewer(key) {
+      return ownedByNewerVersion(key);
     },
     onExternalChange(key, listener) {
       const entry: ExternalListener = {

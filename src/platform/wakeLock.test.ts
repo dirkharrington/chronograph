@@ -6,7 +6,10 @@ function makeSentinel(release: () => Promise<void> = () => Promise.resolve()) {
 }
 
 function makeNav() {
-  const resolvers: Array<{ ok: (s: ReturnType<typeof makeSentinel>) => void; fail: (e: unknown) => void }> = [];
+  const resolvers: Array<{
+    ok: (s: ReturnType<typeof makeSentinel>) => void;
+    fail: (e: unknown) => void;
+  }> = [];
   const request = vi.fn(
     (type: 'screen') =>
       new Promise<ReturnType<typeof makeSentinel>>((ok, fail) => {

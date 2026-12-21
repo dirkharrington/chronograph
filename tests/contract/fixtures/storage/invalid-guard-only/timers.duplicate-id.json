@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f",
+      "timer": {
+        "label": "tea",
+        "durationSeconds": 240
+      },
+      "state": {
+        "status": "running",
+        "endsAtMs": 1796904240000,
+        "segmentMs": 240000
+      }
+    },
+    {
+      "id": "6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f",
+      "timer": {
+        "label": "eggs",
+        "durationSeconds": 300
+      },
+      "state": {
+        "status": "running",
+        "endsAtMs": 1796904240000,
+        "segmentMs": 300000
+      }
+    }
+  ]
+}

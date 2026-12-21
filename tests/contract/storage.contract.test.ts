@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PRESETS } from '../../src/domain/presets';
+import { legacyTimerId } from '../../src/domain/timerSet';
 import type { PersistedKey } from '../../src/storage/appStorage';
 import {
   activeKey,
@@ -12,6 +13,7 @@ import {
   presetsKey,
   recentsKey,
   settingsKey,
+  timersKey,
 } from '../../src/storage/keys';
 
 /**
@@ -43,6 +45,7 @@ const KEYS = {
   pins: { key: pinsKey, name: 'chronograph.pins', def: 'PinsV1' },
   presets: { key: presetsKey, name: 'chronograph.presets', def: 'PresetsV1' },
   active: { key: activeKey, name: 'chronograph.active', def: 'ActiveTimerV1' },
+  timers: { key: timersKey, name: 'chronograph.timers', def: 'TimersV1' },
 } as const;
 type KeyId = keyof typeof KEYS;
 
@@ -89,6 +92,8 @@ const DEDUPED: Readonly<Record<string, readonly string[]>> = {
     '10000001-1e2f-4a3b-8c9d-0e1f2a3b4c5d',
     '10000003-1e2f-4a3b-8c9d-0e1f2a3b4c5d',
   ],
+  'timers.duplicate-id.json': ['6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f'],
+  'timers.duplicate-id-mixed-case.json': ['6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f'],
   'presets.duplicate-merge-key.json': [
     '10000001-1e2f-4a3b-8c9d-0e1f2a3b4c5d',
     '10000003-1e2f-4a3b-8c9d-0e1f2a3b4c5d',
@@ -102,7 +107,7 @@ describe('storage contract: fixtures', () => {
       expect(invalid.some((f) => f.id === id)).toBe(true);
     }
     // settings and display have no rule beyond their schema, so only recents and active have guard-only fixtures
-    for (const id of ['recents', 'pins', 'presets', 'active'])
+    for (const id of ['recents', 'pins', 'presets', 'active', 'timers'])
       expect(guardOnly.some((f) => f.id === id)).toBe(true);
     expect(invalid.map((f) => f.file)).toEqual(
       expect.arrayContaining([
@@ -116,6 +121,8 @@ describe('storage contract: fixtures', () => {
         'presets.proto-key.json',
         'active.constructor-in-timer.json',
         'active.proto-state.json',
+        'timers.proto-key.json',
+        'timers.constructor-in-item.json',
       ]),
     );
   });
@@ -161,6 +168,37 @@ describe('storage contract: fixtures', () => {
       });
       expect(pinsKey.decode(pinsKey.encode(decoded))).toEqual(decoded);
     }
+  });
+
+  it('decodes timers fixtures to new items with lower-case ids that survive encode then decode', () => {
+    const files = valid.filter((f) => f.id === 'timers');
+    expect(files.length).toBe(5);
+    for (const { payload } of files) {
+      const decoded = timersKey.decode(payload) ?? [];
+      const items = (payload as { items: { id: string }[] }).items;
+      expect(decoded.length).toBe(items.length);
+      decoded.forEach((d, i) => {
+        expect(d).not.toBe(items[i]);
+        expect(d.id).toBe(d.id.toLowerCase());
+      });
+      expect(timersKey.decode(timersKey.encode(decoded))).toEqual(decoded);
+    }
+  });
+
+  it('timers.legacy-id.json carries the id legacyTimerId makes for its state', () => {
+    const payload = valid.find((f) => f.file === 'timers.legacy-id.json')?.payload;
+    const [only] = timersKey.decode(payload) ?? [];
+    expect(only).toBeDefined();
+    expect(only?.id).toBe(legacyTimerId(only!.state));
+  });
+
+  it('timers.duplicate-id-mixed-case.json has one id in two cases before the guard lower-cases it', () => {
+    const payload = guardOnly.find(
+      (f) => f.file === 'timers.duplicate-id-mixed-case.json',
+    )?.payload;
+    const ids = (payload as { items: { id: string }[] }).items.map((i) => i.id);
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(ids[0]?.toLowerCase()).toBe(ids[1]);
   });
 
   it('keeps the prototype keys as own properties after JSON.parse', () => {
@@ -219,6 +257,7 @@ describe('storage contract: schema examples', () => {
     ['pins', 'PinsV1'],
     ['presets', 'PresetsV1'],
     ['active', 'ActiveTimerV1'],
+    ['timers', 'TimersV1'],
   ] as const)('every %s example validates and passes the guard', (id, def) => {
     const examples = schema.$defs[def]?.examples ?? [];
     expect(examples.length).toBeGreaterThan(0);

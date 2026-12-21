@@ -73,7 +73,10 @@ describe('startKeepAwake', () => {
   it('(5) a wake while the tab reports hidden acquires nothing', () => {
     const wakeLock = createFakeWakeLock();
     let wake = (): void => undefined;
-    const focusView = createFocusViewStore({ fullscreen: createFakeFullscreen(false), clock: { now: () => 0 } });
+    const focusView = createFocusViewStore({
+      fullscreen: createFakeFullscreen(false),
+      clock: { now: () => 0 },
+    });
     startKeepAwake({
       focusView,
       wakeLock,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { timersKey } from '../storage/keys';
 import {
   CLOCK_SKEW_TOLERANCE_MS,
   RESTORE_RING_WINDOW_MS,
@@ -354,16 +355,14 @@ describe('property: random action sequences (check 9)', () => {
     };
   }
 
-  function validShape(state: ActiveTimerState): boolean {
-    if (state.timer.durationSeconds <= 0) return false;
-    switch (state.status) {
-      case 'running':
-        return Number.isFinite(state.endsAtMs) && state.segmentMs > 0;
-      case 'paused':
-        return state.remainingMs >= 0 && state.remainingMs <= state.segmentMs;
-      case 'ringing':
-        return Number.isFinite(state.endedAtMs);
-    }
+  /** The B16a guard is the shape check: every set the reducers produce must be accepted by timersKey. */
+  function acceptedByGuard(set: TimerSet): boolean {
+    if (set.length === 0) return true;
+    const items = set.map((t, i) => ({
+      id: `1000000${String(i)}-1e2f-4a3b-8c9d-0e1f2a3b4c5d`,
+      state: t.state,
+    }));
+    return timersKey.decode(JSON.parse(JSON.stringify(timersKey.encode(items)))) !== null;
   }
 
   it('keeps at most 4 unique, well-formed items over 200 sequences', () => {
@@ -399,7 +398,7 @@ describe('property: random action sequences (check 9)', () => {
           );
         expect(set.length).toBeLessThanOrEqual(MAX_TIMERS);
         expect(new Set(set.map((t) => t.id)).size).toBe(set.length);
-        expect(set.every((t) => validShape(t.state))).toBe(true);
+        expect(acceptedByGuard(set)).toBe(true);
       }
     }
   });

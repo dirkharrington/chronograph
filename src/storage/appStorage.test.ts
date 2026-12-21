@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { KeyValueBackend } from '../platform/types';
 import { FakeBackend, FakeStorageEvents } from '../test/fakes/fakeStorage';
-import { displayKey } from './keys';
+import { displayKey, timersKey } from './keys';
 import { createAppStorage, type PersistedKey } from './appStorage';
 
 interface Counter {
@@ -736,5 +736,75 @@ describe('chronograph.display (1.12.0)', () => {
       rotation: null,
     });
     expect(dkey().key).toBe('chronograph.display');
+  });
+});
+
+describe('ownedByNewer and chronograph.timers (2.0.0)', () => {
+  const oneTimer = [
+    {
+      id: '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f',
+      state: {
+        status: 'running' as const,
+        timer: { label: 'tea', durationSeconds: 240 },
+        endsAtMs: 5000,
+        segmentMs: 240_000,
+      },
+    },
+  ];
+
+  it('is true for a stored version 2 and write stays a no-op there (positive control)', () => {
+    const { backend, storage } = setup();
+    const v2 = '{"version":2,"items":[]}';
+    backend.data.set('chronograph.timers', v2);
+    expect(storage.ownedByNewer(timersKey)).toBe(true);
+    storage.write(timersKey, oneTimer);
+    storage.remove(timersKey);
+    expect(backend.data.get('chronograph.timers')).toBe(v2);
+    expect(storage.read(timersKey)).toEqual([]);
+  });
+
+  it.each<[string, string | null]>([
+    ['absent', null],
+    ['version 1', '{"version":1,"items":[]}'],
+    ['oversize', `{"version":2,"pad":"${'x'.repeat(70_000)}"}`],
+    ['unparsable', '{"version":2,'],
+    ['version-less', '{"items":[]}'],
+  ])('is false for %s', (_name, raw) => {
+    const { backend, storage } = setup();
+    if (raw !== null) backend.data.set('chronograph.timers', raw);
+    expect(storage.ownedByNewer(timersKey)).toBe(false);
+  });
+
+  it('in memory mode follows the last value seen, from a write or a storage event', () => {
+    const events = new FakeStorageEvents();
+    const memory = createAppStorage({ getBackend: () => null, events });
+    expect(memory.ownedByNewer(timersKey)).toBe(false);
+    memory.write(timersKey, oneTimer);
+    expect(memory.ownedByNewer(timersKey)).toBe(false);
+    events.emit('chronograph.timers', '{"version":2}');
+    expect(memory.ownedByNewer(timersKey)).toBe(true);
+    events.emit('chronograph.timers', null);
+    expect(memory.ownedByNewer(timersKey)).toBe(false);
+  });
+
+  it('drops the write of an empty set (the encoder throws) and keeps what was stored', () => {
+    const { backend, storage } = setup();
+    storage.write(timersKey, oneTimer);
+    const before = backend.data.get('chronograph.timers');
+    expect(before).toBeDefined();
+    storage.write(timersKey, []);
+    expect(backend.data.get('chronograph.timers')).toBe(before);
+    expect(storage.status).toBe('ok');
+  });
+
+  it('delivers a storage event for chronograph.timers, and [] for a null-key event', () => {
+    const { events, storage } = setup();
+    const listener = vi.fn();
+    storage.onExternalChange(timersKey, listener);
+    events.emit('chronograph.timers', JSON.stringify(timersKey.encode(oneTimer)));
+    expect(listener).toHaveBeenLastCalledWith(oneTimer);
+    events.emit(null, null);
+    expect(listener).toHaveBeenLastCalledWith([]);
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });
