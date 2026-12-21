@@ -387,7 +387,7 @@ describe('several timers (B16h)', () => {
   }
 
   function setupMany(count: number) {
-    const h = createHarness(undefined, { capacity: 4 });
+    const h = createHarness();
     render(<Tiles />, { wrapper: h.Wrapper });
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
@@ -499,7 +499,6 @@ describe('several timers (B16h)', () => {
       }),
       newId: createFakeUuids('30000000'),
       onRingingChange: () => undefined,
-      capacity: 4,
     });
     other.stop(ids[0]!);
     act(() => {

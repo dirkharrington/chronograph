@@ -246,7 +246,7 @@ describe('TimesUpAlert', () => {
         h.scheduler.advance(60_000);
       });
     }
-    const many = () => createHarness(undefined, { capacity: 4 });
+    const many = () => createHarness();
     const ringingCount = (h: Harness) =>
       h.services.timer.getSnapshot().timers.filter((v) => v.state.status === 'ringing').length;
     const rowsOf = () => screen.getAllByTestId('times-up-row');
