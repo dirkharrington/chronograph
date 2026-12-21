@@ -32,6 +32,9 @@
 #   job's "Headless shell integrity and install" step fails closed. Re-pin all five by hand as the comment above the
 #   e2e job describes: URL, revision and version from playwright-core's browsers.json, the zip sha256 from Google's
 #   Chrome-for-Testing listing (or a verified download), the tree hash only once every leg printed the same value.
+#   Nor does it see the job container image of e2e-cross-browser.yml's WebKit job (mcr.microsoft.com/playwright, tag
+#   and digest, with PW_IMAGE_VERSION): after a @playwright/test bump, "Playwright version and WebKit build match the
+#   image" fails closed until the tag, digest and PW_IMAGE_VERSION are re-pinned by hand to the new version.
 # - Labels: the defaults (`dependencies` plus the ecosystem label), which Dependabot creates if missing. A custom
 #   label that doesn't exist in the repository is dropped silently, so none is set here.
 version: 2

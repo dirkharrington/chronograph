@@ -12,14 +12,16 @@
 #   localhost.key   its key (mode 600)
 #   untrusted.crt   a self-signed localhost leaf that nothing trusts: the probe's negative control
 #   untrusted.key   its key (mode 600)
-# and trusts ca.crt in the runner's system store (update-ca-certificates). The runner is ephemeral, so the trust ends
-# with the job; the name constraints keep it to localhost while the job runs.
+# and trusts ca.crt in the system store (update-ca-certificates) of the WebKit job's container (Microsoft's Playwright
+# image). The container and its runner are ephemeral, so the trust ends with the job; the name constraints keep it to
+# localhost while the job runs.
 #
 # Consumers (e2e-cross-browser.yml): CHRONOGRAPH_E2E_TLS_CERT=localhost.crt and CHRONOGRAPH_E2E_TLS_KEY=localhost.key
 # for webkit-tls-probe.mjs and the WebKit step, NODE_EXTRA_CA_CERTS=ca.crt for the WebKit step only.
 #
 # Never prints a key: the log shows certificate fields, verify results and file names only. No `set -x`.
-# Needs RUNNER_TEMP (absolute, outside GITHUB_WORKSPACE), openssl and sudo (GitHub-hosted Ubuntu runner).
+# Needs RUNNER_TEMP (absolute, outside GITHUB_WORKSPACE), openssl, update-ca-certificates, and root (the Playwright
+# container runs as root and has no sudo) or sudo (a GitHub-hosted Ubuntu runner).
 
 set -euo pipefail
 # Set before any key is written, so no key is ever readable by another user, not even briefly.
@@ -144,11 +146,20 @@ for key in localhost.key untrusted.key; do
 done
 echo "e2e-tls: localhost.key and untrusted.key are mode 600"
 
-# Trust the CA in the runner's system store for the rest of this (ephemeral) job.
-# install -m, not cp: the umask above left ca.crt at mode 600, and a root-owned copy of that would be unreadable to the
-# job's own user.
-sudo install -m 0644 ca.crt /usr/local/share/ca-certificates/chronograph-e2e-ca.crt
-sudo update-ca-certificates
+# Runs a command as root: directly when the script already is root, through sudo otherwise.
+as_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
+# Trust the CA in the system store for the rest of this (ephemeral) job.
+# install -m, not cp: the umask above left ca.crt at mode 600, and a root-owned copy of that would be unreadable to a
+# job that runs as another user.
+as_root install -m 0644 ca.crt /usr/local/share/ca-certificates/chronograph-e2e-ca.crt
+as_root update-ca-certificates
 openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt -purpose sslserver -verify_hostname localhost localhost.crt
 if openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt untrusted.crt >/dev/null 2>&1; then
   fail "untrusted.crt verifies against the system store"
