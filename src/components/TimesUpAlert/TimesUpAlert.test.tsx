@@ -305,6 +305,30 @@ describe('TimesUpAlert', () => {
       expect(live).toHaveTextContent('rice stopped. tea still ringing.');
     });
 
+    it('a join announced with a suffixed name is re-spoken with the current name when the earlier tea stops, ids unchanged', () => {
+      const h = many();
+      render(setup(h));
+      let first = '';
+      act(() => {
+        first = h.services.timer.start({ label: 'tea', durationSeconds: 600 }).id;
+        h.services.timer.start({ label: 'tea', durationSeconds: 61 });
+        h.services.timer.start({ label: 'rice', durationSeconds: 30 });
+        h.scheduler.advance(30_000);
+      });
+      act(() => {
+        h.scheduler.advance(31_000);
+      });
+      const live = dialog().querySelector('[aria-live="polite"]');
+      // rice rang first, then the second tea joined as "tea (2)" because the first tea is still running
+      expect(live).toHaveTextContent("tea (2): time's up. 2 timers finished.");
+      act(() => {
+        h.services.timer.stop(first);
+      });
+      // the rows are the same two, but the second tea is now just "tea"
+      expect(live).toHaveTextContent("tea: time's up. 2 timers finished.");
+      expect(live).not.toHaveTextContent('tea (2)');
+    });
+
     it('(3) a join appends a row, keeps focus and is spoken; a stop is spoken', () => {
       const h = many();
       render(setup(h));
