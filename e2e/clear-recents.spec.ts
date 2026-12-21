@@ -8,11 +8,19 @@ const trigger = (page: Page) => page.getByRole('button', { name: 'Clear recent t
 const stored = (page: Page, key: string) =>
   page.evaluate<string | null, string>((k) => localStorage.getItem(k), key);
 
+/** Stops the one running timer, if any: a start now adds a tile instead of replacing it (B16). */
+async function stopRunning(page: Page): Promise<void> {
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  if ((await stop.count()) > 0) await stop.click();
+}
+
 /** coffee, then rice, then tea (running): three recents; rice is pinned. */
 async function seedThree(page: Page) {
   await openApp(page);
   await startTimer(page, 'rice 15m');
+  await stopRunning(page);
   await startTimer(page, 'coffee 3m');
+  await stopRunning(page);
   await startTimer(page, 'tea 4m');
   await showRecents(page);
   await page.getByRole('button', { name: 'Pin rice, 15 min' }).click();
@@ -100,6 +108,7 @@ test.describe('clear all recents', () => {
     test.skip(info.project.name === 'phone', 'Alt+Shift digits are a keyboard shortcut');
     await openApp(page);
     await startTimer(page, 'coffee 3m');
+    await stopRunning(page);
     await startTimer(page, 'tea 4m');
     await page
       .getByRole('button', { name: 'Reset' })
@@ -110,9 +119,13 @@ test.describe('clear all recents', () => {
     await expect(page.locator('#timer-label')).toHaveText('tea');
     await page.keyboard.press('Alt+Shift+Digit2');
     await expect(page.locator('#timer-label')).toHaveText('tea');
+    await expect(page.locator('section[data-timer-id]')).toHaveCount(1);
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+    // Positive control: with the dialog closed the same key adds coffee beside tea.
     await page.keyboard.press('Alt+Shift+Digit2');
-    await expect(page.locator('#timer-label')).toHaveText('coffee');
+    await expect(page.locator('section[data-timer-id]')).toHaveCount(2);
+    await expect(page.getByRole('heading', { level: 2, name: 'coffee' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'tea' })).toBeVisible();
   });
 
   test('a tab that missed the storage event re-reads on focus', async ({ page }) => {
