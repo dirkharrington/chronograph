@@ -1,7 +1,12 @@
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
+import { createTimerController } from '../timer/timerController';
+import { createAppStorage } from '../storage/appStorage';
+import { createFakeUuids } from '../test/fakes/fakeIds';
+import { ManualScheduler } from '../test/fakes/manualScheduler';
+import { FakeVisibility } from '../test/fakes/fakeVisibility';
 import { createFakeFullscreen } from '../test/fakes/fullscreen';
 import { createHarness, type Harness } from '../test/fakes/services';
 import { useTimerActions, useTimers } from '../timer/useTimer';
@@ -350,5 +355,163 @@ describe('focus view keys (B9)', () => {
     expect(seen).toEqual([false]);
     window.removeEventListener('keydown', spy);
     seen.length = 0;
+  });
+});
+
+describe('several timers (B16h)', () => {
+  function Tiles() {
+    useGlobalShortcuts();
+    const { timers } = useTimers();
+    const actions = useTimerActions();
+    return (
+      <div>
+        <p data-testid="outside">outside</p>
+        {timers.length > 1 ? (
+          <h1 id="timers-heading" tabIndex={-1}>
+            {timers.length} timers
+          </h1>
+        ) : null}
+        {timers.map((view) => (
+          <section key={view.id} data-timer-id={view.id} tabIndex={-1} aria-label={view.id}>
+            <p data-testid={`status-${view.id}`}>{view.state.status}</p>
+            <button type="button" aria-label={`Pause ${view.id}`}>
+              Pause
+            </button>
+            <button type="button" onClick={() => actions.stop(view.id)}>
+              Stop {view.id}
+            </button>
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  function setupMany(count: number) {
+    const h = createHarness(undefined, { capacity: 4 });
+    render(<Tiles />, { wrapper: h.Wrapper });
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      act(() => {
+        const r = h.services.timer.start({ label: `t${i + 1}`, durationSeconds: 600 + i });
+        if (r.status !== 'started') throw new Error('not started');
+        ids.push(r.id);
+      });
+      h.clock.advance(1_500); // past the repeated-start guard
+    }
+    const tile = (n: number) => document.querySelector<HTMLElement>(`[data-timer-id="${ids[n]}"]`)!;
+    const statusOf = (id: string) =>
+      h.services.timer.getSnapshot().timers.find((v) => v.id === id)?.state.status;
+    const esc = (target: HTMLElement) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+    return { h, ids, tile, statusOf, esc };
+  }
+
+  it('Space on tile 2 toggles only tile 2', async () => {
+    const user = userEvent.setup();
+    const { ids, tile, statusOf } = setupMany(3);
+    tile(1).focus();
+    await user.keyboard(' ');
+    expect([0, 1, 2].map((i) => statusOf(ids[i]!))).toEqual(['running', 'paused', 'running']);
+  });
+
+  it('Esc on tile 2 Pause stops only tile 2, focus is on the heading, a second Esc stops nothing', () => {
+    const { h, ids, tile, statusOf, esc } = setupMany(3);
+    const pause = tile(1).querySelector('button')!;
+    pause.focus();
+    expect(esc(pause).defaultPrevented).toBe(true);
+    expect(statusOf(ids[1]!)).toBeUndefined();
+    expect(statusOf(ids[0]!)).toBe('running');
+    expect(statusOf(ids[2]!)).toBe('running');
+    expect(document.getElementById('timers-heading')).toHaveFocus();
+    expect(esc(document.activeElement as HTMLElement).defaultPrevented).toBe(false);
+    tile(0).focus();
+    h.clock.advance(100);
+    expect(esc(tile(0)).defaultPrevented).toBe(false);
+    expect(statusOf(ids[0]!)).toBe('running');
+    // positive control: after the grace, Esc on a tile stops it
+    h.clock.advance(1_000);
+    expect(esc(tile(0)).defaultPrevented).toBe(true);
+    expect(statusOf(ids[0]!)).toBeUndefined();
+  });
+
+  it('Esc on body with several does nothing and is not prevented; with one timer it stops', () => {
+    const many = setupMany(2);
+    const e = many.esc(document.body);
+    expect(e.defaultPrevented).toBe(false);
+    expect(many.statusOf(many.ids[0]!)).toBe('running');
+    expect(many.statusOf(many.ids[1]!)).toBe('running');
+    cleanup();
+    const one = setupMany(1);
+    expect(one.esc(document.body).defaultPrevented).toBe(true);
+    expect(one.statusOf(one.ids[0]!)).toBeUndefined();
+  });
+
+  it('grace: stop tile 1 of 2, Esc at +500 ms does nothing, at +1000 ms stops', () => {
+    const { h, ids, tile, statusOf, esc } = setupMany(2);
+    act(() => {
+      h.services.timer.stop(ids[0]!);
+    });
+    h.clock.advance(500);
+    tile(1).focus();
+    expect(esc(tile(1)).defaultPrevented).toBe(false);
+    expect(statusOf(ids[1]!)).toBe('running');
+    h.clock.advance(500);
+    expect(esc(tile(1)).defaultPrevented).toBe(true);
+    expect(statusOf(ids[1]!)).toBeUndefined();
+  });
+
+  it('a start clears the grace', () => {
+    const { h, ids, tile, statusOf, esc } = setupMany(2);
+    act(() => {
+      h.services.timer.stop(ids[0]!);
+    });
+    expect(h.services.timer.getSnapshot().lastDropAtMs).not.toBeNull();
+    act(() => {
+      h.services.timer.start({ label: 'n', durationSeconds: 60 });
+    });
+    // no time has passed since the drop, yet the start cleared the grace, so Esc stops at once
+    expect(h.services.timer.getSnapshot().lastDropAtMs).toBeNull();
+    expect(esc(tile(1)).defaultPrevented).toBe(true);
+    expect(statusOf(ids[1]!)).toBeUndefined();
+  });
+
+  it('grace after another tab stops the timer holding focus', () => {
+    const { h, ids, tile, statusOf, esc } = setupMany(2);
+    const pauseX = tile(0).querySelector('button')!;
+    pauseX.focus();
+    // a second controller on the same backend stops X and delivers the storage event
+    const other = createTimerController({
+      clock: h.clock,
+      scheduler: new ManualScheduler(h.clock),
+      visibility: new FakeVisibility(),
+      storage: createAppStorage({
+        getBackend: () => h.backend,
+        events: { onStorage: () => () => undefined },
+      }),
+      newId: createFakeUuids('30000000'),
+      onRingingChange: () => undefined,
+      capacity: 4,
+    });
+    other.stop(ids[0]!);
+    act(() => {
+      h.events.emit('chronograph.timers', null);
+    });
+    expect(document.querySelector(`[data-timer-id="${ids[0]!}"]`)).toBeNull();
+    expect(document.body).toHaveFocus();
+    h.clock.advance(500);
+    expect(esc(document.body).defaultPrevented).toBe(false);
+    expect(statusOf(ids[1]!)).toBe('running');
+    h.clock.advance(500);
+    expect(esc(document.body).defaultPrevented).toBe(true);
+    expect(statusOf(ids[1]!)).toBeUndefined();
   });
 });
