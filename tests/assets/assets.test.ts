@@ -323,7 +323,7 @@ describe('enforcement against fixtures', () => {
       'unsupported unevaluatedProperties value',
     ],
   ])('fails closed on %s', (_name, sub, expected) => {
-    expect(schemaErrors({}, false, sub as Obj).join('\n')).toContain(expected);
+    expect(schemaErrors({}, false, sub).join('\n')).toContain(expected);
   });
 
   it('does not treat inherited properties as present', () => {
