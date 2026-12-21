@@ -175,12 +175,13 @@ export function createBrowserServices(
     scheduler,
     visibility,
     storage,
-    // Until the 2.0.0 controller (B16d) the 1.21.0 callbacks feed the alarm one timer at a time.
-    onRingStart: (timer) => alarm.update([{ id: 'only', timer }]),
-    onRingStop: () => alarm.update([]),
+    newId: () => win.crypto.randomUUID(),
+    onRingingChange: (ringing) => alarm.update(ringing),
+    // Until B16j turns it on, a start replaces the one timer exactly as in 1.21.0.
+    capacity: 1,
   });
   // Runs synchronously from the timer change, so a Start click's activation is still live (design 3.13.2).
-  const syncArmed = (): void => audio.setArmed(controller.getSnapshot().state.status !== 'idle');
+  const syncArmed = (): void => audio.setArmed(controller.getSnapshot().timers.length > 0);
   syncArmed();
   // Runs for the page's life, like keep-awake (design 3.16).
   startTabIndicator({

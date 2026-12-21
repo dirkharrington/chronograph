@@ -2,7 +2,8 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useServices } from '../../app/services';
 import { toDisplayLabel } from '../../domain/duration';
-import { useTimer, useTimerActions } from '../../timer/useTimer';
+import { ringingTimers, timerNames } from '../../domain/timerSet';
+import { useTimerActions, useTimers } from '../../timer/useTimer';
 import styles from './TimesUpAlert.module.css';
 
 function pad(n: number): string {
@@ -16,17 +17,22 @@ export function formatClockTime(ms: number): string {
 }
 
 /**
- * Modal alert shown while the timer is ringing. Esc (the dialog's cancel event) means Stop, never a bare close.
+ * Modal alert shown while any timer is ringing. Esc (the dialog's cancel event) means Stop, never a bare close: with one
+ * row it stops that timer, with several only the row that has focus.
  * "Ended at" appears exactly when the controller reports a late ring (view.lateRing, contract 1.7.0): a ring that
  * started more than 60 s after its end (reload, device sleep, adopted from another tab). Never inferred here.
+ * One row looks exactly as it always did; several list each timer with its own Stop and +1 min (design 3.17.8).
  */
 export function TimesUpAlert() {
-  const { state, lateRing } = useTimer();
+  const { timers } = useTimers();
   const { stop, addMinute } = useTimerActions();
   const { audio, timer } = useServices();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
 
-  const ringing = state.status === 'ringing';
+  const rows = ringingTimers(timers);
+  const names = timerNames(timers);
+  const ringing = rows.length > 0;
+  const several = rows.length > 1;
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const stopRef = useRef<HTMLButtonElement>(null);
@@ -48,7 +54,15 @@ export function TimesUpAlert() {
     if (back instanceof HTMLElement && back.isConnected) back.focus();
   }, [ringing]);
 
-  const label = state.status === 'ringing' ? toDisplayLabel(state.timer.label) : null;
+  // A row that leaves takes its focused button with it; keep focus in the alert, on the first Stop.
+  const rowKey = rows.map((row) => row.id).join(',');
+  useEffect(() => {
+    const dialog = dialogRef.current as HTMLDialogElement;
+    if (rowKey !== '' && !dialog.contains(document.activeElement)) stopRef.current?.focus();
+  }, [rowKey]);
+
+  const first = rows[0];
+  const label = first === undefined ? null : toDisplayLabel(first.state.timer.label);
 
   return (
     <dialog
@@ -60,43 +74,114 @@ export function TimesUpAlert() {
       data-testid="times-up"
       onClose={() => {
         // Closed by something other than Stop/+1 min while still ringing: reopen so Stop stays reachable.
-        if (timer.getSnapshot().state.status === 'ringing') {
+        if (timer.getSnapshot().timers.some((view) => view.state.status === 'ringing')) {
           dialogRef.current?.showModal();
           stopRef.current?.focus();
         }
       }}
       onCancel={(event) => {
         event.preventDefault();
-        stop();
+        if (!several) {
+          if (first !== undefined) stop(first.id);
+          return;
+        }
+        // With several rows Esc stops only the one that has focus, so one Esc never silences everything.
+        const row = rows.find((item) =>
+          document.activeElement?.closest('[data-timer-id]')?.getAttribute('data-timer-id') === item.id,
+        );
+        if (row !== undefined) stop(row.id);
       }}
     >
-      {ringing ? (
+      {first === undefined ? null : (
         <div className={styles['body']}>
           <span className={styles['ring']} aria-hidden="true" />
           <h2 id="times-up-title" className={styles['title']}>
             Time&apos;s up
           </h2>
-          <div id="times-up-details" className={styles['details']}>
-            {label === null ? null : <p className={styles['label']}>{label}</p>}
-            {lateRing === null ? null : (
-              <p className={styles['ended']}>Ended at {formatClockTime(lateRing.endedAtMs)}</p>
-            )}
-          </div>
+          {several ? (
+            <p id="times-up-details" className={styles['label']}>
+              {rows.length} timers finished
+            </p>
+          ) : (
+            <div id="times-up-details" className={styles['details']}>
+              {label === null ? null : <p className={styles['label']}>{label}</p>}
+              {first.lateRing === null ? null : (
+                <p className={styles['ended']}>Ended at {formatClockTime(first.lateRing.endedAtMs)}</p>
+              )}
+            </div>
+          )}
           {audioStatus === 'locked' ? (
             <p className={styles['hint']} data-testid="audio-locked-hint">
               Click anywhere to turn on sound
             </p>
           ) : null}
-          <div className={styles['actions']}>
-            <button ref={stopRef} type="button" className={styles['primary']} onClick={stop}>
-              Stop
-            </button>
-            <button type="button" className={styles['secondary']} onClick={addMinute}>
-              +1 min
-            </button>
-          </div>
+          {several ? (
+            <ul className={styles['rows']}>
+              {rows.map((row, index) => {
+                const name = names.get(row.id) ?? 'Timer';
+                return (
+                  <li
+                    key={row.id}
+                    className={styles['row']}
+                    data-testid="times-up-row"
+                    data-timer-id={row.id}
+                  >
+                    <span className={styles['rowName']}>{name}</span>
+                    {row.lateRing === null ? null : (
+                      <span className={styles['ended']}>
+                        Ended at {formatClockTime(row.lateRing.endedAtMs)}
+                      </span>
+                    )}
+                    <span className={styles['actions']}>
+                      <button
+                        ref={index === 0 ? stopRef : undefined}
+                        type="button"
+                        className={styles['primary']}
+                        onClick={() => {
+                          stop(row.id);
+                        }}
+                      >
+                        Stop<span className={styles['srOnly']}> {name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={styles['secondary']}
+                        onClick={() => {
+                          addMinute(row.id);
+                        }}
+                      >
+                        +1 min<span className={styles['srOnly']}> {name}</span>
+                      </button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className={styles['actions']}>
+              <button
+                ref={stopRef}
+                type="button"
+                className={styles['primary']}
+                onClick={() => {
+                  stop(first.id);
+                }}
+              >
+                Stop
+              </button>
+              <button
+                type="button"
+                className={styles['secondary']}
+                onClick={() => {
+                  addMinute(first.id);
+                }}
+              >
+                +1 min
+              </button>
+            </div>
+          )}
         </div>
-      ) : null}
+      )}
     </dialog>
   );
 }

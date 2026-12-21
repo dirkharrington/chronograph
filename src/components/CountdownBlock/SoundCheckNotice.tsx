@@ -1,21 +1,23 @@
 /* eslint-disable @typescript-eslint/unbound-method -- store and service methods are closures that never use `this`; useSyncExternalStore needs the stable references */
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useServices } from '../../app/services';
 import { SOUND_CHECK_DELAY_MS, soundCheck, type SoundCheckId } from '../../audio/soundCheck';
 import { useSettings } from '../../settings/useSettings';
-import { useTimer } from '../../timer/useTimer';
+import { focusTimer } from '../../timer/focusTimer';
+import { useTimers } from '../../timer/useTimer';
 import styles from './CountdownBlock.module.css';
 
 /**
  * Plain statements about what could keep the alarm silent, next to the timer (design 3.13.3). It appears 1 s after a
  * timer starts, re-evaluates live, and stays dismissed per id until the page reloads (nothing is stored).
  */
-export function SoundCheckNotice(props: { sectionRef: RefObject<HTMLElement | null> }) {
+export function SoundCheckNotice() {
   const { audio, device, notifier, scheduler, announce } = useServices();
   const { settings } = useSettings();
-  const { state } = useTimer();
+  const { timers } = useTimers();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
-  const active = state.status === 'running' || state.status === 'paused';
+  // One notice for the page, shown while any timer runs or is paused (design 3.17.7).
+  const active = timers.some(({ state }) => state.status === 'running' || state.status === 'paused');
   const [ready, setReady] = useState(false);
   const [dismissed, setDismissed] = useState<ReadonlySet<SoundCheckId>>(new Set());
   const announced = useRef<readonly SoundCheckId[]>([]);
@@ -83,7 +85,7 @@ export function SoundCheckNotice(props: { sectionRef: RefObject<HTMLElement | nu
         onClick={() => {
           setDismissed((prev) => new Set([...prev, ...shown.map((item) => item.id)]));
           // The Dismiss button unmounts with the notice, so hand focus to the timer section (design 3.13.3).
-          props.sectionRef.current?.focus();
+          focusTimer();
         }}
       >
         Dismiss

@@ -15,7 +15,7 @@ import { activeKey } from '../../storage/keys';
 import { createTimerController } from '../../timer/timerController';
 import { createFakeFullscreen, type FakeFullscreen } from './fullscreen';
 import { FakeClock } from './fakeClock';
-import { createFakeIds } from './fakeIds';
+import { createFakeIds, createFakeUuids } from './fakeIds';
 import { FakeBackend, FakeStorageEvents } from './fakeStorage';
 import { FakeVisibility } from './fakeVisibility';
 import { ManualScheduler } from './manualScheduler';
@@ -38,7 +38,12 @@ export interface Harness {
 /** Real stores and controller over fake clock, scheduler and storage; recording audio and notifier. */
 export function createHarness(
   stored?: TimerState,
-  options: { readonly device?: DeviceTraits; readonly fullscreen?: FakeFullscreen } = {},
+  options: {
+    readonly device?: DeviceTraits;
+    readonly fullscreen?: FakeFullscreen;
+    /** Until B16j: 1 (the default here) keeps 1.21.0's replace-on-start; 4 is the several-timers behaviour. */
+    readonly capacity?: 1 | 4;
+  } = {},
 ): Harness {
   const clock = new FakeClock(1_000_000);
   const scheduler = new ManualScheduler(clock);
@@ -95,8 +100,9 @@ export function createHarness(
     scheduler,
     visibility,
     storage,
-    onRingStart: (t) => alarm.update([{ id: 'only', timer: t }]),
-    onRingStop: () => alarm.update([]),
+    newId: createFakeUuids(),
+    onRingingChange: (ringing) => alarm.update(ringing),
+    capacity: options.capacity ?? 1,
   });
   const fullscreen = options.fullscreen ?? createFakeFullscreen();
   const services: AppServices = {

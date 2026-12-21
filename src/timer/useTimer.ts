@@ -3,10 +3,10 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { useServices } from '../app/services';
 import { formatDuration } from '../domain/duration';
 import type { TimerSpec } from '../domain/timerMachine';
-import type { TimerActions, TimerView } from './timerController';
+import type { TimerActions, TimersSnapshot } from './timerController';
 
-/** The current view, re-rendering at most once per displayed second. */
-export function useTimer(): TimerView {
+/** The current set of timers, re-rendering when something in it changes (at most once per displayed second). */
+export function useTimers(): TimersSnapshot {
   const { timer } = useServices();
   return useSyncExternalStore(timer.subscribe, timer.getSnapshot);
 }
@@ -20,50 +20,57 @@ function adjustAnnouncement(deltaMs: number): string {
   return `${verb} ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
 }
 
-/** Actions announce through the polite live region; start() records the timer in recents first. */
+/**
+ * Actions announce through the polite live region; start() records the timer in recents only when it started.
+ * Announcements are as in 1.21.0 (the names for several timers come with B16g).
+ */
 export function useTimerActions(): TimerActions {
   const { timer, recents, announce } = useServices();
   return useMemo<TimerActions>(
     () => ({
       start(spec: TimerSpec) {
-        recents.add(spec);
-        timer.start(spec);
-        const length = formatDuration(spec.durationSeconds);
-        announce(`${spec.label === null ? length : `${spec.label}, ${length}`}, started`);
+        const result = timer.start(spec);
+        if (result.status === 'started') {
+          recents.add(spec);
+          const length = formatDuration(spec.durationSeconds);
+          announce(`${spec.label === null ? length : `${spec.label}, ${length}`}, started`);
+        }
+        return result;
       },
-      pause() {
-        timer.pause();
+      pause(id: string) {
+        timer.pause(id);
         announce('Paused');
       },
-      resume() {
-        timer.resume();
+      resume(id: string) {
+        timer.resume(id);
         announce('Resumed');
       },
-      togglePause() {
-        const wasRunning = timer.getSnapshot().state.status === 'running';
-        timer.togglePause();
+      togglePause(id: string) {
+        const wasRunning = timer.getSnapshot().timers.find((view) => view.id === id)?.state.status === 'running';
+        timer.togglePause(id);
         announce(wasRunning ? 'Paused' : 'Resumed');
       },
-      reset() {
-        timer.reset();
+      reset(id: string) {
+        timer.reset(id);
         announce('Reset');
       },
-      stop() {
-        timer.stop();
+      stop(id: string) {
+        timer.stop(id);
         announce('Stopped');
       },
-      addMinute: () => timer.addMinute(),
-      adjust(deltaMs: number) {
-        const changed = timer.adjust(deltaMs);
+      stopRinging: (ids) => timer.stopRinging(ids),
+      addMinute: (id) => timer.addMinute(id),
+      adjust(id: string, deltaMs: number) {
+        const changed = timer.adjust(id, deltaMs);
         if (changed) announce(adjustAnnouncement(deltaMs));
         return changed;
       },
-      clearLabel() {
-        const changed = timer.clearLabel();
+      clearLabel(id: string) {
+        const changed = timer.clearLabel(id);
         if (changed) announce('Label cleared');
         return changed;
       },
-      dismissMissed: () => timer.dismissMissed(),
+      dismissMissed: (id) => timer.dismissMissed(id),
     }),
     [timer, recents, announce],
   );

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import {
   useId,
   useMemo,
@@ -7,6 +8,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { MAX_INPUT_CODE_UNITS, parseDuration, type ParseResult } from '../../domain/duration';
+import { focusTimer } from '../../timer/focusTimer';
 import { useTimerActions } from '../../timer/useTimer';
 import styles from './CommandBar.module.css';
 import { ParsePreview, PREVIEW_ID } from './ParsePreview';
@@ -37,10 +39,15 @@ export function CommandBar() {
       setInvalid(true);
       return;
     }
-    actions.start({ label: result.label, durationSeconds: result.seconds });
+    // flushSync, so the new timer's section is on the page when focus goes to it (design 3.17.6).
+    const started = flushSync(() =>
+      actions.start({ label: result.label, durationSeconds: result.seconds }),
+    );
+    // A refused start ('full') keeps the text and the focus; the message for it comes with B16i.
+    if (started.status === 'full') return;
     setText('');
     setInvalid(false);
-    document.querySelector<HTMLElement>('section[aria-labelledby="timer-label"]')?.focus();
+    focusTimer(started.id);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {

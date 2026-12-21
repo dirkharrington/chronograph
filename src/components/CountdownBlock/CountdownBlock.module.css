@@ -1,3 +1,10 @@
+/* One block per timer until the grid (B16e); with none or one it only holds the block and the notices. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 /* The block has no surface of its own: its text sits on the page or photo, hence the -direct tokens. */
 .block {
   display: flex;
