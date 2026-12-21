@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, isPhone, openApp, showRecents, startTimer, test, WINDOWS_UA } from './fixtures';
 
 test.use({ userAgent: WINDOWS_UA }); // the Alt tests need a user agent with a free Alt+digit
@@ -19,6 +19,12 @@ const WORDS = [
 ];
 const UUID = (n: number) => `${String(10_000_000 + n)}-1e2f-4a3b-8c9d-0e1f2a3b4c5d`;
 
+/** Stops the one running timer, if any: a start now adds a tile instead of replacing it (B16). */
+async function stopRunning(page: Page): Promise<void> {
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  if ((await stop.count()) > 0) await stop.click();
+}
+
 const restartName = (cards: Locator) => cards.first().getByRole('button').first();
 
 test.describe('pinned timers', () => {
@@ -32,7 +38,10 @@ test.describe('pinned timers', () => {
     await page.getByRole('button', { name: 'Pin tea, 4 min' }).click();
     const unpin = page.getByRole('button', { name: 'Unpin tea, 4 min' });
     await expect(unpin).toBeFocused();
-    for (const word of WORDS) await startTimer(page, `${word} 1m`);
+    for (const word of WORDS) {
+      await stopRunning(page);
+      await startTimer(page, `${word} 1m`);
+    }
     await showRecents(page);
     const cards = page.getByTestId('recent-card');
     await expect(cards).toHaveCount(10);
@@ -58,7 +67,10 @@ test.describe('pinned timers', () => {
   test('without the pin the oldest card drops (positive control)', async ({ page }) => {
     await openApp(page);
     await startTimer(page, 'tea 4m');
-    for (const word of WORDS) await startTimer(page, `${word} 1m`);
+    for (const word of WORDS) {
+      await stopRunning(page);
+      await startTimer(page, `${word} 1m`);
+    }
     await showRecents(page);
     await expect(page.getByRole('button', { name: /^Restart tea/ })).toHaveCount(0);
   });
@@ -67,10 +79,13 @@ test.describe('pinned timers', () => {
     test.skip(isPhone(info.project.name), 'Alt+digit shortcuts are a desktop keyboard feature');
     await openApp(page);
     await startTimer(page, 'tea 4m');
+    await stopRunning(page);
     await startTimer(page, 'nap 20m');
     await showRecents(page);
     await page.getByRole('button', { name: 'Pin tea, 4 min' }).click();
+    await stopRunning(page);
     await startTimer(page, 'nap 20m');
+    await stopRunning(page);
     await page.keyboard.press('Alt+Digit1');
     await expect(page.getByRole('heading', { level: 1, name: 'tea' })).toBeVisible();
     const cards = page.getByTestId('recent-card');

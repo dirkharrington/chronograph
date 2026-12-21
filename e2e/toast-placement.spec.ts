@@ -57,9 +57,7 @@ test.describe('offline-ready toast placement (B27)', () => {
     expect(t.y + t.height).toBeGreaterThan((viewport?.height ?? 0) / 2);
   });
 
-  test('phone, focus view: at the bottom, clear of the timer and Leave', async ({
-    page,
-  }, info) => {
+  test('phone, focus view: at the bottom, clear of the timer and Leave', async ({ page }, info) => {
     test.skip(!isPhone(info.project.name), 'Phone layout only');
     await page.goto('./');
     await startTimer(page, 'tea 4m');

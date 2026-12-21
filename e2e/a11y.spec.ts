@@ -63,7 +63,9 @@ test.describe('axe in each state', () => {
       // Focus view shows at once but fullscreen is granted a moment later and resizes the viewport; scan only after
       // it has settled (focus-view.spec.ts polls the same), so axe never runs against a page that is still resizing.
       await expect
-        .poll(() => page.evaluate<boolean>('document.fullscreenElement === document.documentElement'))
+        .poll(() =>
+          page.evaluate<boolean>('document.fullscreenElement === document.documentElement'),
+        )
         .toBe(true);
       await expectNoAxeViolations(page);
     });
