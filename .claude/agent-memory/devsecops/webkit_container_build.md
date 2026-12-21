@@ -17,6 +17,11 @@ azure Ubuntu mirror stall to timeout) and "E2E WebKit" is a required check.
   run blocks export the TLS paths from `$RUNNER_TEMP` instead.
 - Proof plan: DEBUG=pw:webserver logs vite preview's `Local: https://localhost:4173/` with a [WebServer] prefix;
   `--project=desktop-webkit` exists only when the TLS pair is set (playwright.config.ts).
+- **Container localhost split** (run 50853283173): Node `listen('localhost')` binds ::1 (no hints), but Node's
+  client (and GLib/WebKit) resolve with AI_ADDRCONFIG and get only 127.0.0.1 -> ECONNREFUSED. Fixed at 405076c: probe
+  binds 127.0.0.1; WebKit e2e step sets NODE_OPTIONS=--dns-result-order=ipv4first so vite preview binds 127.0.0.1
+  (vite then prints Local: https://127.0.0.1:4173/). Playwright's webServer readiness is dual-stack, so it hides this.
+  02b20d2 blamed Node 26.14 wrongly; setup-node kept for the patched Node 26.15.0.
 - Required checks note: a job skipped via `needs:` reports success, so never gate a required job on a lint job.
 
 **How to apply:** when reviewing this branch, confirm the CI log lines (Initialize containers digest, no apt step,
