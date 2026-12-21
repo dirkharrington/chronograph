@@ -109,6 +109,17 @@ describe('createFocusViewStore', () => {
     expect(store.keysInFocusView()).toBe(false);
   });
 
+  it('a clock step back after an exit ends the grace instead of extending it', async () => {
+    const { fs, clock, store } = setup();
+    store.enter();
+    await fs.settle(true);
+    fs.active = false;
+    fs.emitChange();
+    expect(store.keysInFocusView()).toBe(true);
+    clock.advance(-60_000);
+    expect(store.keysInFocusView()).toBe(false);
+  });
+
   it('leave() starts no grace, and entering again clears one', async () => {
     const { fs, store } = setup();
     store.enter();
