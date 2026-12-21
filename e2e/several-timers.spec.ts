@@ -221,11 +221,11 @@ test.describe('several timers (B16k)', () => {
     await startTimer(page, 'tea 4m');
     await stopTimer(page, 'tea');
     await showRecents(page);
-    // Two clicks on the same element, as a double click is, but without the pointer: the first click adds a tile and
+    // Two clicks on the same element, as a double click is, sent to it directly: the first click adds a tile and
     // moves the recents down the page, so a real pointer's second click would land on a preset chip instead.
-    await page
-      .getByRole('button', { name: 'Restart tea 4 min' })
-      .evaluate('el => { el.click(); el.click(); }');
+    const card = page.getByRole('button', { name: 'Restart tea 4 min' });
+    await card.dispatchEvent('click');
+    await card.dispatchEvent('click');
     await expect(tiles(page)).toHaveCount(1);
 
     await page.clock.runFor(1500);

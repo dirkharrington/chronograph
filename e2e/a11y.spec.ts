@@ -305,4 +305,42 @@ test.describe('axe in each state', () => {
       await expectNoAxeViolations(page);
     });
   }
+
+  // B16k: several timers. Seeded theme, so the page is in it from the first paint.
+  const themed = (theme: 'light' | 'dark') => ({
+    'chronograph.settings': {
+      version: 1,
+      soundId: 'chime',
+      volume: 70,
+      backgroundId: 'plain',
+      theme,
+      notificationsEnabled: false,
+    },
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    for (const specs of [
+      ['tea 4m', 'rice 2m'],
+      ['tea 4m', 'rice 2m', 'egg 6m', 'soup 5m'],
+    ] as const) {
+      test(`${String(specs.length)} timers running (${theme})`, async ({ page }) => {
+        await openApp(page, { seed: themed(theme) });
+        for (const spec of specs) await startTimer(page, spec);
+        await expect(page.locator('section[data-timer-id]')).toHaveCount(specs.length);
+        await expect(page.locator('h1#timers-heading')).toHaveText(
+          `${String(specs.length)} timers`,
+        );
+        await expectNoAxeViolations(page);
+      });
+    }
+
+    test(`the alert with two rows (${theme})`, async ({ page }) => {
+      await openApp(page, { seed: themed(theme) });
+      await startTimer(page, 'tea 1m');
+      await startTimer(page, 'rice 2m');
+      await page.clock.runFor(120_000);
+      await expect(page.getByTestId('times-up-row')).toHaveCount(2);
+      await expectNoAxeViolations(page);
+    });
+  }
 });

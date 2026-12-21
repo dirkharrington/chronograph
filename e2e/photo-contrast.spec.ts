@@ -146,6 +146,50 @@ test.describe('text on photo backgrounds', () => {
     }
   }
 
+  // B16k: four tiles. Each tile's heading and digits against the photo behind them, in both themes.
+  for (const photo of PHOTOS) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`four tiles on ${photo.id} (${photo.tone}) in the ${theme} theme`, async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await openApp(page, {
+          seed: {
+            'chronograph.settings': {
+              version: 1,
+              soundId: 'chime',
+              volume: 70,
+              backgroundId: photo.id,
+              theme,
+              notificationsEnabled: false,
+            },
+          },
+        });
+        await expect(page.getByTestId('background-photo')).toBeVisible();
+        await page.waitForFunction(
+          `getComputedStyle(document.querySelector('[data-testid="background-photo"]')).backgroundImage !== 'none'`,
+        );
+        for (const spec of ['tea 5m', 'rice 4m', 'egg 6m', 'soup 3m']) await startTimer(page, spec);
+        await expect(page.locator('section[data-timer-id]')).toHaveCount(4);
+        await page.evaluate('document.fonts.ready');
+        await page.waitForTimeout(300);
+        const ratios: number[] = [];
+        for (const n of [1, 2, 3, 4]) {
+          const tile = `section[data-timer-id]:nth-of-type(${String(n)})`;
+          ratios.push(
+            await worstRatio(page, `${tile} h2`),
+            await worstRatio(page, `${tile} [data-testid="countdown-digits"]`),
+          );
+        }
+        test
+          .info()
+          .annotations.push({
+            type: 'ratios',
+            description: ratios.map((r) => r.toFixed(2)).join(', '),
+          });
+        for (const ratio of ratios) expect(ratio, 'tile text >= 3').toBeGreaterThanOrEqual(3);
+      });
+    }
+  }
+
   test("the Clear button keeps the cards' opaque surface and text colour on a photo", async ({
     page,
   }) => {

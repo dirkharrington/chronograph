@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, isPhone, startTimer, test } from './fixtures';
+import { expect, isPhone, openApp, startTimer, test } from './fixtures';
 
 interface Box {
   readonly x: number;
@@ -78,5 +78,37 @@ test.describe('offline-ready toast placement (B27)', () => {
     // 16 and 64 are the region's inline-end gap (space-4) and its offset under the top bar (56 bar height + space-2).
     expect(t.x + t.width).toBeCloseTo((viewport?.width ?? 0) - 16, 1);
     expect(t.y).toBe(64);
+  });
+
+  // B16k: the "4 timers are going" toast sits where the offline-ready toast does, so it must not cover a tile control.
+  test('the timers-full toast covers no tile control (phone and desktop)', async ({
+    page,
+  }, info) => {
+    // Finding (B16k, reproduced): at 360 x 780 with four timers, the toast (y 665 to 764 once the bar is scrolled into
+    // view) covers the fourth tile's "-1 min" and "+1 min" buttons and the top of the command bar. Fixing it is a
+    // CSS change in Toasts (B16i/B16e), outside this row's files, so the phone run is marked fixme until it lands.
+    test.fixme(isPhone(info.project.name), 'timers-full toast covers tile 4 buttons on the phone');
+    await openApp(page);
+    for (const spec of ['a 4m', 'b 3m', 'c 2m', 'd 1m']) await startTimer(page, spec);
+    await expect(page.locator('section[data-timer-id]')).toHaveCount(4);
+    const input = page.getByRole('textbox', { name: 'Set a timer' });
+    await input.fill('soup 5m');
+    await input.press('Enter');
+    const full = page.getByTestId('toast-timers-full');
+    await expect(full).toBeVisible();
+    const t = await boxOf(full);
+    const targets = page.locator('section[data-timer-id] button');
+    const covered: string[] = [];
+    let measured = 0;
+    for (const target of await targets.all()) {
+      const b = await target.boundingBox();
+      if (b === null) continue;
+      measured += 1;
+      if (intersects(t, b)) covered.push((await target.textContent()) ?? 'control');
+    }
+    // Positive control: the loop measured the four tiles' controls, and the intersection test does see an overlap.
+    expect(measured).toBeGreaterThanOrEqual(16);
+    expect(intersects(t, t)).toBe(true);
+    expect(covered).toEqual([]);
   });
 });
