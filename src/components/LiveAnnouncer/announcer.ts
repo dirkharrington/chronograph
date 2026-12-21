@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { timerNames } from '../../domain/timerSet';
 import type { TimerController } from '../../timer/timerController';
 
 export interface AnnouncerState {
@@ -35,7 +36,7 @@ export function createAnnouncer(): Announcer {
 const ONE_MINUTE_MS = 60_000;
 const LONG_TIMER_MS = 120_000;
 
-/** Says "1 minute left" once per run of each timer longer than 2 minutes (design 2.1). */
+/** Says "1 minute left" (naming the timers when several are set) once per run of each timer longer than 2 minutes (design 2.1). */
 export function useMinuteLeftAnnouncement(
   timer: Pick<TimerController, 'subscribe' | 'getSnapshot'>,
   announce: (message: string) => void,
@@ -49,6 +50,7 @@ export function useMinuteLeftAnnouncement(
       for (const id of announced) {
         if (!timers.some((view) => view.id === id)) announced.delete(id);
       }
+      const crossed: string[] = [];
       for (const { id, state, remainingMs } of timers) {
         if (state.status === 'ringing' || remainingMs > ONE_MINUTE_MS) {
           announced.delete(id);
@@ -58,9 +60,17 @@ export function useMinuteLeftAnnouncement(
           state.segmentMs > LONG_TIMER_MS
         ) {
           announced.add(id);
-          announce('1 minute left');
+          crossed.push(id);
         }
       }
+      if (crossed.length === 0) return;
+      // One message per tick: timers crossing together share it (contract 2.0.0); with one timer set the text is as ever.
+      const names = timerNames(timers);
+      announce(
+        timers.length > 1
+          ? `1 minute left: ${crossed.map((id) => names.get(id)).join(', ')}`
+          : '1 minute left',
+      );
     });
   }, [timer, announce]);
 }

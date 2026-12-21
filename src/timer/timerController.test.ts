@@ -1055,6 +1055,28 @@ describe('B16d (5) start guard', () => {
     expect(a.controller.getSnapshot().timers.map((v) => v.id)).toEqual([ID_X]);
   });
 
+  it("a clock step back after a start expires the guard, so another tab's stop stands (T23)", () => {
+    const { a, backend } = guardSetup();
+    const y1 = startId(a.controller, { label: 'y1', durationSeconds: 100 });
+    backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(L0)));
+    a.clock.advance(-3_600_000);
+    a.events.emit('chronograph.timers', null);
+    expect(a.controller.getSnapshot().timers.map((v) => v.id)).toEqual([ID_X]);
+    // Later reads still leave it out.
+    a.clock.advance(500);
+    a.events.emit('chronograph.timers', null);
+    expect(a.controller.getSnapshot().timers.map((v) => v.id)).not.toContain(y1);
+  });
+
+  it('positive control for the step back: without it the guard re-adds the timer inside 2 s', () => {
+    const { a, backend } = guardSetup();
+    const y1 = startId(a.controller, { label: 'y1', durationSeconds: 100 });
+    backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(L0)));
+    a.clock.advance(500);
+    a.events.emit('chronograph.timers', null);
+    expect(a.controller.getSnapshot().timers.map((v) => v.id)).toContain(y1);
+  });
+
   it('two controllers starting in the same tick end with both timers in both and in storage', () => {
     const backend = new FakeBackend();
     const clock = new FakeClock(T0);

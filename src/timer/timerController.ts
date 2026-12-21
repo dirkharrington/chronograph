@@ -330,7 +330,8 @@ export function createTimerController(deps: {
       }
     }
     for (const [id, startedAt] of [...recentStarts]) {
-      if (now - startedAt >= START_GUARD_MS) {
+      // Expired after the window, or when the wall clock stepped back past the start (a negative age never ends).
+      if (now < startedAt || now - startedAt >= START_GUARD_MS) {
         recentStarts.delete(id);
         continue;
       }
