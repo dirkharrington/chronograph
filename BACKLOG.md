@@ -30,7 +30,7 @@ Draft of 2026-12-13, written against main `1b1da61`. Every item has to respect t
 | B24                        | Done (design PR #40, build PR #41)                                                          |
 | B25                        | Done (PR #40, #41; on-sound shipped in PR #43 after the iPhone checklist passed 2026-12-14) |
 | B13                        | Accepted, not started; reopens the "alarm at a clock time" non-goal                         |
-| B16                        | Agreed 2026-12-20 (design PR #123, contract 2.0.0, ADR 0012); build not started             |
+| B16                        | Done (PR #126, #127, #128; clock rule PR #129)                                              |
 | B26                        | Done (design PR #61, build PR #65; real-device checks WL1-WL5 passed 2026-12-15)            |
 | B27                        | Done (PR #67)                                                                               |
 | B28                        | Done (PR #68)                                                                               |
@@ -57,7 +57,7 @@ The gaps when this was drafted, and what closed each one:
 - **The screen can sleep** during a timer. Closed for focus view by B26; elsewhere it stays (B2 discarded).
 - **The alarm never stops on its own.** Stays as it is (B3 discarded).
 - **No progress outside the tab title.** Closed by B6.
-- **Only Chromium is tested end to end.** Closed by B5 and B29; Firefox and WebKit run without blocking a merge.
+- **Only Chromium is tested end to end.** Closed by B5 and B29; Firefox and WebKit are required checks since PR #122.
 - **No working recents shortcut on Linux.** Closed by B8.
 
 ## Ranked features
@@ -163,7 +163,7 @@ As a user working in other tabs, I want the tab icon to show time left.
 - **CSP:** static icons, no CSP change (user 2026-12-17; ADR 0011).
 - **Colours:** they come from theme tokens, and the icon is legible on light and dark browser chrome.
 
-### B16: Several timers at once (designed, build not started)
+### B16: Several timers at once (done, PR #126, #127, #128)
 
 As someone cooking several things, I want more than one timer running, so that I don't have to choose which one to track.
 
@@ -173,6 +173,19 @@ The user's choices (2026-12-20):
 - **Layout:** an equal grid, every timer the same size with its own controls.
 - **Limit:** up to 4. A fifth start shows a message asking to stop one first.
 - **Ringing:** one alert lists every finished timer, each with Stop and +1 min, plus Stop all. The sound is continuous until the last one is stopped.
+- **Shipped** in three stages:
+  - PR #126: a new engine, still running one timer.
+  - PR #127: everything several timers need, built and tested.
+  - PR #128: several timers turned on.
+  - Design PR #123 and #124 came first; contract 2.0.0, ADR 0012.
+- **Real-browser checklist** (results in PR #128):
+  - MT3 passes in Chromium.
+  - MT1 was run only in part: the agent's browser couldn't hide the tab.
+  - Still to run on the user's own devices: MT1 in Chrome, MT2 on an iPhone, MT3 in Safari and Firefox, and MT4 with VoiceOver.
+  - MT5 (NVDA) and MT6 (Android) are not run: there is no such device (user, 2026-12-20).
+- **Follow-ups (Low):**
+  - On a first visit, the 6 s "Ready to work offline" toast can cover the last tile's −1 and +1 min buttons on a phone with four timers.
+  - Whether VoiceOver announces the "4 timers" toast, whose live region uses `display: contents`, is unverified. MT4 checks it.
 
 ### B18: Rotate backgrounds automatically (done, PR #25, #30)
 
@@ -266,8 +279,7 @@ As someone listening to music or a podcast, I want Chronograph to leave my audio
 
 ## Release groupings
 
-- **Done:** B1, B4, B5, B6, B7, B8, B9, B10, B12, B18 to B30.
-- **Agreed, build not started:** B16.
+- **Done:** B1, B4, B5, B6, B7, B8, B9, B10, B12, B16, B18 to B30.
 - **Next:** B13 (accepted; reopens a non-goal and needs its own design).
 - **Discarded:** B2, B3, B11, B14, B15, B17.
 
@@ -277,14 +289,16 @@ Other work shipped outside the backlog:
 - **Tests:** Firefox Clear dialog (PR #56), focus view (PR #58), the a11y focus view settle (PR #78), command-safe WebKit trust probe output (PR #77).
 - **Speed:** CI run 272 s to 68-75 s and local test:ci 19.3 s to about 6 s (PR #80, #81, #84, #85, #87, #88, #95, #97, #98, #100).
 - **Dependencies:** all Dependabot alerts fixed (PR #121).
+- **Checks:** Firefox and WebKit made required checks (PR #122). A semgrep rule makes wall-clock time windows guard against a negative age (PR #129); it found and fixed a focus-view Esc bug.
 - **Docs:** draw.io diagrams (PR #64) and their generator (PR #120), source comments (PR #105 to #114, #116).
 
 ## Open questions
 
-1. Should the Firefox and WebKit tests (B5) become blocking now that they run on every pull request?
-2. B8's Linux checklist (K1-K10) has not been run, because there is no Linux machine. Run it, or accept the gap?
+1. B8's Linux checklist (K1-K10) has not been run, because there is no Linux machine. Run it, or accept the gap?
 
 Answered:
 
+- B5: Firefox and WebKit tests are blocking, as required checks (user, 2026-12-20; PR #122).
+- B16: MT5 and MT6 are recorded as not run (user, 2026-12-20).
 - B6: static icons only, no CSP change (user, 2026-12-17).
 - B4: pinned timers count toward the 10 (design Q25).
