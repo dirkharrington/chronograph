@@ -258,16 +258,17 @@ jobs:
     timeout-minutes: 20
     env:
       # The lockfile's @playwright/test and playwright version.
-      PW_VERSION: '1.65.2'
-      # PW_VERSION's chromium-headless-shell (playwright-core browsers.json: revision 1255, browserVersion
-      # 159.0.8154.6), from the URL Playwright's installer uses. 131851262 bytes; the sha256 matches Google's
+      PW_VERSION: '1.66.0'
+      # PW_VERSION's chromium-headless-shell (playwright-core browsers.json: revision 1259, browserVersion
+      # 160.0.8195.19), from the URL Playwright's installer uses. 137509322 bytes; the sha256 matches Google's
       # Chrome-for-Testing copy of the same zip.
-      PW_SHELL_URL: 'https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip'
-      PW_SHELL_ZIP_SHA256: '77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458'
-      PW_SHELL_REVISION: '1255'
+      PW_SHELL_URL: 'https://cdn.playwright.dev/builds/cft/160.0.8195.19/linux64/chrome-headless-shell-linux64.zip'
+      PW_SHELL_ZIP_SHA256: '0809928b7d89fff5fbb0f135afd93b950be8d4260631eda83f9ab7bda23e5e2b'
+      PW_SHELL_REVISION: '1259'
       # sha256 over the sorted per-file sha256sum lines of the unpacked chrome-headless-shell-linux64 (see "Headless
-      # shell integrity and install"); every leg printed this same value on the bootstrap run.
-      PW_SHELL_TREE_SHA256: '66b32db18fb207a7c11d6dda4b5897ad5533cc0632d5a51006b7b0e01ec5ee00'
+      # shell integrity and install"). Computed locally from the verified zip with the step's own find | sort | sha256
+      # pipeline, which reproduced the previous pin (66b32db1…) on the 1.65.2 zip; every leg must print the same value.
+      PW_SHELL_TREE_SHA256: 'd355d0822d3ba73bc3137c257463ecdad264e2309e49e4973a9f399e85f20599'
     strategy:
       # Every leg runs to the end, so each failure shows up in its own report.
       fail-fast: false
