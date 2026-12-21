@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ESC_STOP_GRACE_MS,
   resolveShortcut,
   restartKeyShortcuts,
+  shortcutTimer,
   type KeyLike,
   type ShortcutContext,
 } from './shortcuts';
@@ -296,5 +298,26 @@ describe('restartKeyShortcuts', () => {
   });
   it('returns null outside 0..9', () => {
     for (const bad of [-1, 10, 1.5, Number.NaN]) expect(restartKeyShortcuts(bad, true)).toBeNull();
+  });
+});
+
+describe('shortcutTimer (B16h)', () => {
+  const t = (id: string) => ({ id, state: { status: 'idle' } as never });
+  it('none for no timers, whatever has focus', () => {
+    expect(shortcutTimer([], null)).toBeNull();
+    expect(shortcutTimer([], 'a')).toBeNull();
+  });
+  it('one timer is selected with any focus (positive control for the several case)', () => {
+    expect(shortcutTimer([t('a')], null)?.id).toBe('a');
+    expect(shortcutTimer([t('a')], 'zzz')?.id).toBe('a');
+  });
+  it('several: the focused tile, else none', () => {
+    const set = [t('a'), t('b'), t('c')];
+    expect(shortcutTimer(set, 'b')?.id).toBe('b');
+    expect(shortcutTimer(set, null)).toBeNull();
+    expect(shortcutTimer(set, 'zzz')).toBeNull();
+  });
+  it('the grace is one second', () => {
+    expect(ESC_STOP_GRACE_MS).toBe(1_000);
   });
 });
