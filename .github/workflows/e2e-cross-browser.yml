@@ -89,12 +89,12 @@ jobs:
   # WebKit runs in Microsoft's Playwright image, which ships Node, every browser build under /ms-playwright and their
   # system libraries, so this job installs no browser and runs no apt: the two runs that failed before any test did
   # (packages.microsoft.com 403, an Ubuntu mirror stalled until the job timeout) both failed in apt.
-  # Pinned by digest. Tag v1.65.2-noble (the bare v1.65.2 tag points at the same index); multi-arch OCI index
-  # sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 (linux/amd64 manifest
-  # sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c), resolved 2026-12-21 with a HEAD of
-  # https://mcr.microsoft.com/v2/playwright/manifests/v1.65.2-noble (Docker-Content-Digest; the sha256 of the index
-  # body matches). The image config records PLAYWRIGHT_VERSION=1.65.2, NODE_VERSION=26 and
-  # PLAYWRIGHT_BROWSERS_PATH=/ms-playwright, and its WebKit layer holds webkit-2388 (playwright-core 1.65.2's revision).
+  # Pinned by digest. Tag v1.66.0-noble (from 1.66.0 the bare v1.66.0 tag points at a different index, so pin -noble);
+  # multi-arch OCI index sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe (linux/amd64 manifest
+  # sha256:53d5d5e3cd8179ce4918b00797931f5bc2c4ea4963349bef423e6d43628308e9), resolved 2026-12-21 with a HEAD of
+  # https://mcr.microsoft.com/v2/playwright/manifests/v1.66.0-noble (Docker-Content-Digest; the sha256 of the index
+  # body matches). The image labels org.opencontainers.image.version=1.66.0 and sets
+  # PLAYWRIGHT_BROWSERS_PATH=/ms-playwright; playwright-core 1.66.0 expects webkit-2405, which the step below checks.
   # Node comes from setup-node, as in the other jobs, not from the image (see that step).
   # The tag must equal the lockfile's @playwright/test and playwright, and PW_IMAGE_VERSION the tag: "Playwright
   # version and WebKit build match the image" fails otherwise. Dependabot does not see a job container image, so a
@@ -110,10 +110,10 @@ jobs:
     permissions:
       contents: read
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
     env:
       # The Playwright version baked into the image above; keep it equal to the image tag.
-      PW_IMAGE_VERSION: '1.65.2'
+      PW_IMAGE_VERSION: '1.66.0'
       # The image's browsers (the image sets the same value; set here so the job never falls back to ~/.cache).
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     steps:
