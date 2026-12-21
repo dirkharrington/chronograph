@@ -187,11 +187,16 @@ jobs:
 
       # The webServer runs npm run build, then vite preview over https. NODE_EXTRA_CA_CERTS lets its readiness check
       # validate the chain too. DEBUG=pw:webserver passes the server's output to the log with a [WebServer] prefix, so
-      # vite preview's https://localhost URL line shows which scheme the tests ran on.
+      # vite preview's https URL line shows which scheme the tests ran on.
+      # NODE_OPTIONS (this step only): vite preview listens on 'localhost', and Node binds the first address the
+      # resolver returns, ::1 in this container, while WebKit (GLib's resolver, AI_ADDRCONFIG) gets only 127.0.0.1
+      # there; the probe proved the same split for Node's own client (run 50853283173). ipv4first makes Node bind
+      # 127.0.0.1, which localhost always resolves to; vite then prints that address as its Local URL. Loopback only.
       - name: E2E WebKit over https
         shell: bash
         env:
           DEBUG: pw:webserver
+          NODE_OPTIONS: --dns-result-order=ipv4first
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit
         run: |
           export CHRONOGRAPH_E2E_TLS_CERT="$RUNNER_TEMP/e2e-tls/localhost.crt"

@@ -5,7 +5,12 @@
 // Playwright upgrade that changes how WebKit reads the system trust store fails here by name rather than as a
 // service-worker timeout. CI only: WebKit is never installed on a developer machine.
 //
-// Two Node https servers listen on localhost on free ports:
+// Two Node https servers listen on 127.0.0.1 (loopback only) on free ports, and every client reaches them as
+// https://localhost:<port>/. Not listen('localhost'): Node binds the first address the resolver returns, which is ::1
+// in the Playwright container, while Node's client (and GLib's resolver, which WebKit uses) asks with AI_ADDRCONFIG,
+// gets only 127.0.0.1 there and was refused (run 50853283173: "server listens on ::1 ... ECONNREFUSED 127.0.0.1").
+// localhost always resolves to 127.0.0.1, so binding that serves every client; the leaf names both localhost and
+// 127.0.0.1.
 //   trusted    serves the e2e leaf (CHRONOGRAPH_E2E_TLS_CERT and CHRONOGRAPH_E2E_TLS_KEY, absolute paths)
 //   untrusted  serves the self-signed untrusted.crt and untrusted.key from the same folder
 // First Node itself checks that each server answers over TLS for `localhost` (trusted against ca.crt, untrusted
@@ -68,7 +73,7 @@ function startServer(cert, key) {
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, 'localhost', () => {
+    server.listen(0, '127.0.0.1', () => {
       const address = server.address();
       if (address === null || typeof address === 'string') {
         reject(new Error('no port'));
