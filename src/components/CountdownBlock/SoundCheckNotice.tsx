@@ -17,7 +17,9 @@ export function SoundCheckNotice() {
   const { timers } = useTimers();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
   // One notice for the page, shown while any timer runs or is paused (design 3.17.7).
-  const active = timers.some(({ state }) => state.status === 'running' || state.status === 'paused');
+  const active = timers.some(
+    ({ state }) => state.status === 'running' || state.status === 'paused',
+  );
   const [ready, setReady] = useState(false);
   const [dismissed, setDismissed] = useState<ReadonlySet<SoundCheckId>>(new Set());
   const announced = useRef<readonly SoundCheckId[]>([]);

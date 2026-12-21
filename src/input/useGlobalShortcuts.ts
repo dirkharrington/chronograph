@@ -46,7 +46,9 @@ function focusBar(insert: string | null): void {
 function selectedTimer(timers: readonly TimerView[], target: EventTarget | null): TimerView | null {
   if (timers.length === 1) return timers[0]!;
   const id =
-    target instanceof Element ? target.closest<HTMLElement>('[data-timer-id]')?.dataset['timerId'] : undefined;
+    target instanceof Element
+      ? target.closest<HTMLElement>('[data-timer-id]')?.dataset['timerId']
+      : undefined;
   return timers.find((view) => view.id === id) ?? null;
 }
 
@@ -79,8 +81,7 @@ export function useGlobalShortcuts(): void {
           stop(selected!.id);
         });
         focusTimer();
-      }
-      else if (action.type === 'toggleFocusView') {
+      } else if (action.type === 'toggleFocusView') {
         if (!focusView.leave()) focusView.enter();
       } else if (action.type === 'leaveFocusView') focusView.leave();
       else restart(action.index);

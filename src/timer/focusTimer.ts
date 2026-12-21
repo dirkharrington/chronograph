@@ -7,7 +7,8 @@
  */
 export function focusTimer(id?: string): void {
   const sections = [...document.querySelectorAll<HTMLElement>('[data-timer-id]')];
-  const byId = id === undefined ? undefined : sections.find((section) => section.dataset['timerId'] === id);
+  const byId =
+    id === undefined ? undefined : sections.find((section) => section.dataset['timerId'] === id);
   const target =
     byId ??
     (sections.length === 0

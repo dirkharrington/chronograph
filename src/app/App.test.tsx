@@ -231,12 +231,12 @@ describe('Alt+digit shortcuts', () => {
     const h = createHarness();
     mount(h);
     fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', altKey: true });
-    expect(h.services.timer.getSnapshot().state.status).toBe('idle');
+    expect(h.state().status).toBe('idle');
     act(() => {
       h.services.recents.add({ label: 'tea', durationSeconds: 240 });
     });
     fireEvent.keyDown(document.body, { key: '1', code: 'Digit1', altKey: true, shiftKey: true });
-    expect(h.services.timer.getSnapshot().state).toMatchObject({
+    expect(h.state()).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },
     });

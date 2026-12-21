@@ -11,8 +11,9 @@ import { createRecentsStore } from '../../recents/recentsStore';
 import { createSettingsStore } from '../../settings/settingsStore';
 import { createAppStorage } from '../../storage/appStorage';
 import type { TimerState } from '../../domain/timerMachine';
-import { activeKey } from '../../storage/keys';
-import { createTimerController } from '../../timer/timerController';
+import { activeKey, timersKey } from '../../storage/keys';
+import type { TimerSet } from '../../domain/timerSet';
+import { createTimerController, type TimerView } from '../../timer/timerController';
 import { createFakeFullscreen, type FakeFullscreen } from './fullscreen';
 import { FakeClock } from './fakeClock';
 import { createFakeIds, createFakeUuids } from './fakeIds';
@@ -32,6 +33,10 @@ export interface Harness {
   readonly audioCalls: string[];
   /** Sets the fake audio status and tells subscribers (starts 'ready'). */
   readonly setAudioStatus: (status: AudioStatus) => void;
+  /** The first timer's view (fails the test when none is set), for tests that act on the one timer. */
+  readonly first: () => TimerView;
+  /** The first timer's state, or idle when none is set. */
+  readonly state: () => TimerState;
   readonly Wrapper: (props: { children: ReactNode }) => React.JSX.Element;
 }
 
@@ -43,6 +48,8 @@ export function createHarness(
     readonly fullscreen?: FakeFullscreen;
     /** Until B16j: 1 (the default here) keeps 1.21.0's replace-on-start; 4 is the several-timers behaviour. */
     readonly capacity?: 1 | 4;
+    /** Written to chronograph.timers before the controller exists, like a reloaded page. */
+    readonly timers?: TimerSet;
   } = {},
 ): Harness {
   const clock = new FakeClock(1_000_000);
@@ -53,6 +60,7 @@ export function createHarness(
   const storage = createAppStorage({ getBackend: () => backend, events });
   // Written before the controller is created, so the controller restores it at boot like a reloaded page.
   if (stored !== undefined) storage.write(activeKey, stored);
+  if (options.timers !== undefined) storage.write(timersKey, options.timers);
   const settings = createSettingsStore({ storage, manifest });
   const recents = createRecentsStore({ storage, clock, newId: createFakeIds(), visibility });
   let presetSeq = 0;
@@ -143,6 +151,12 @@ export function createHarness(
     alarm,
     fullscreen,
     audioCalls,
+    state: () => timer.getSnapshot().timers[0]?.state ?? { status: 'idle' },
+    first: () => {
+      const found = timer.getSnapshot().timers[0];
+      if (found === undefined) throw new Error('no timer is set');
+      return found;
+    },
     setAudioStatus,
     Wrapper,
   };

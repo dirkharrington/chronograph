@@ -108,7 +108,7 @@ describe('SoundCheckNotice', () => {
     advance(500);
     expect(notice()).toBeNull();
     act(() => {
-      h.services.timer.stop();
+      h.services.timer.stop(h.first().id);
       h.setAudioStatus('locked');
     });
     start();
@@ -129,7 +129,7 @@ describe('SoundCheckNotice', () => {
     expect(notice()).toBeNull();
     expect(screen.getByRole('region')).toHaveFocus();
     act(() => {
-      h.services.timer.stop();
+      h.services.timer.stop(h.first().id);
     });
     start();
     advance(1000);
@@ -196,14 +196,14 @@ describe('SoundCheckNotice', () => {
     await user.click(screen.getByRole('button', { name: 'Resume' }));
     expect(notice()).not.toBeNull();
     act(() => {
-      h.services.timer.stop();
+      h.services.timer.stop(h.first().id);
     });
     expect(notice()).toBeNull();
     start();
     advance(1000);
     expect(notice()).not.toBeNull();
     advance(240_000);
-    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(h.state().status).toBe('ringing');
     expect(notice()).toBeNull();
   });
 
@@ -222,7 +222,7 @@ describe('SoundCheckNotice', () => {
     start();
     advance(240_000);
     act(() => {
-      h.services.timer.addMinute();
+      h.services.timer.addMinute(h.first().id);
     });
     expect(notice()).toBeNull();
     advance(1000);

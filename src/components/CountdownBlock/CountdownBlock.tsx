@@ -126,7 +126,11 @@ const TimerBlock = memo(function TimerBlock(props: {
       >
         {formatClock(view.remainingMs)}
       </div>
-      <ProgressBar value={view.progress} status={state.status} direction={settings.progressDirection} />
+      <ProgressBar
+        value={view.progress}
+        status={state.status}
+        direction={settings.progressDirection}
+      />
       {active ? (
         <div className={styles.controls}>
           <button

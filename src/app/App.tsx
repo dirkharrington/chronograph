@@ -84,7 +84,9 @@ function useFocusViewEffects(on: boolean): void {
     previous.current = on;
     announce(on ? 'Focus view on' : 'Focus view off');
     if (on) {
-      focusTimer(document.activeElement?.closest<HTMLElement>('[data-timer-id]')?.dataset['timerId']);
+      focusTimer(
+        document.activeElement?.closest<HTMLElement>('[data-timer-id]')?.dataset['timerId'],
+      );
     } else if (document.querySelector('dialog[open]') === null) {
       (document.getElementById('focus-view-enter') as HTMLElement).focus();
     }

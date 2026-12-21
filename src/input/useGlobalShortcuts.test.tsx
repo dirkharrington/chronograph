@@ -4,13 +4,13 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { createFakeFullscreen } from '../test/fakes/fullscreen';
 import { createHarness, type Harness } from '../test/fakes/services';
-import { useTimer, useTimerActions } from '../timer/useTimer';
+import { useTimerActions, useTimers } from '../timer/useTimer';
 import { useGlobalShortcuts } from './useGlobalShortcuts';
 
 function Page() {
   useGlobalShortcuts();
   const [value, setValue] = useState('');
-  const status = useTimer().state.status;
+  const status = useTimers().timers[0]?.state.status ?? 'idle';
   return (
     <div>
       <p data-testid="status">{status}</p>
@@ -168,7 +168,7 @@ describe('useGlobalShortcuts', () => {
     });
     expect(event.defaultPrevented).toBe(true);
     expect(bar()).toHaveValue('');
-    expect(h.services.timer.getSnapshot().state).toMatchObject({
+    expect(h.state()).toMatchObject({
       status: 'running',
       timer: { label: 'tea2' },
     });
@@ -177,7 +177,9 @@ describe('useGlobalShortcuts', () => {
   it('Space toggles pause on a non-interactive target, not on a button or an input', async () => {
     const user = userEvent.setup();
     const h = setup();
-    act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 60 });
+    });
     await user.click(screen.getByTestId('plain'));
     await user.keyboard(' ');
     expect(status()).toBe('paused');
@@ -191,7 +193,10 @@ describe('useGlobalShortcuts', () => {
   it('Esc stops from a button, a textarea, another text input and contenteditable, but not in the bar', async () => {
     const user = userEvent.setup();
     const h = setup();
-    const start = () => act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
+    const start = () =>
+      act(() => {
+        h.services.timer.start({ label: null, durationSeconds: 60 });
+      });
     for (const el of [
       screen.getByRole('button', { name: 'Press' }),
       screen.getByRole('textbox', { name: 'Notes' }),
@@ -212,7 +217,9 @@ describe('useGlobalShortcuts', () => {
   it('ignores keys while a modal dialog is open', async () => {
     const user = userEvent.setup();
     const h = setup();
-    act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 60 });
+    });
     // The hook only looks for an open dialog element, so the attribute stands in for opening a modal.
     screen.getByTestId('dialog').setAttribute('open', '');
     await user.click(screen.getByTestId('plain'));
@@ -229,18 +236,22 @@ describe('useGlobalShortcuts', () => {
       },
       { wrapper: h.Wrapper },
     );
-    act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 60 });
+    });
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); // not through document
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); // target is document
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('idle');
+    expect(h.state().status).toBe('idle');
     unmount();
-    act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 60 });
+    });
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expect(h.state().status).toBe('running');
   });
 });
 
@@ -249,7 +260,9 @@ describe('focus view keys (B9)', () => {
     const fs = createFakeFullscreen(true);
     const h = createHarness(undefined, { fullscreen: fs });
     render(<Page />, { wrapper: h.Wrapper });
-    act(() => h.services.timer.start({ label: 'tea', durationSeconds: 240 }));
+    act(() => {
+      h.services.timer.start({ label: 'tea', durationSeconds: 240 });
+    });
     const seen: boolean[] = [];
     const spy = (e: KeyboardEvent) => seen.push(e.defaultPrevented);
     window.addEventListener('keydown', spy);
@@ -261,7 +274,7 @@ describe('focus view keys (B9)', () => {
       });
     const esc = (repeat = false) => press({ key: 'Escape', code: 'Escape', repeat });
     const altShiftF = () => press({ key: 'F', code: 'KeyF', altKey: true, shiftKey: true });
-    const run = () => h.services.timer.getSnapshot().state.status;
+    const run = () => h.state().status;
     return { h, fs, seen, esc, altShiftF, press, run, spy };
   }
 

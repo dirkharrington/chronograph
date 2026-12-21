@@ -81,15 +81,11 @@ export function TimesUpAlert() {
       }}
       onCancel={(event) => {
         event.preventDefault();
-        if (!several) {
-          if (first !== undefined) stop(first.id);
-          return;
-        }
         // With several rows Esc stops only the one that has focus, so one Esc never silences everything.
-        const row = rows.find((item) =>
-          document.activeElement?.closest('[data-timer-id]')?.getAttribute('data-timer-id') === item.id,
-        );
-        if (row !== undefined) stop(row.id);
+        const focused = document.activeElement
+          ?.closest('[data-timer-id]')
+          ?.getAttribute('data-timer-id');
+        for (const row of several ? rows.filter((item) => item.id === focused) : rows) stop(row.id);
       }}
     >
       {first === undefined ? null : (
@@ -106,7 +102,9 @@ export function TimesUpAlert() {
             <div id="times-up-details" className={styles['details']}>
               {label === null ? null : <p className={styles['label']}>{label}</p>}
               {first.lateRing === null ? null : (
-                <p className={styles['ended']}>Ended at {formatClockTime(first.lateRing.endedAtMs)}</p>
+                <p className={styles['ended']}>
+                  Ended at {formatClockTime(first.lateRing.endedAtMs)}
+                </p>
               )}
             </div>
           )}
@@ -118,7 +116,7 @@ export function TimesUpAlert() {
           {several ? (
             <ul className={styles['rows']}>
               {rows.map((row, index) => {
-                const name = names.get(row.id) ?? 'Timer';
+                const name = names.get(row.id)!;
                 return (
                   <li
                     key={row.id}
@@ -141,7 +139,7 @@ export function TimesUpAlert() {
                           stop(row.id);
                         }}
                       >
-                        Stop<span className={styles['srOnly']}> {name}</span>
+                        Stop <span className={styles['srOnly']}>{name}</span>
                       </button>
                       <button
                         type="button"
@@ -150,7 +148,7 @@ export function TimesUpAlert() {
                           addMinute(row.id);
                         }}
                       >
-                        +1 min<span className={styles['srOnly']}> {name}</span>
+                        +1 min <span className={styles['srOnly']}>{name}</span>
                       </button>
                     </span>
                   </li>

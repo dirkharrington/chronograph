@@ -52,7 +52,11 @@ export function useMinuteLeftAnnouncement(
       for (const { id, state, remainingMs } of timers) {
         if (state.status === 'ringing' || remainingMs > ONE_MINUTE_MS) {
           announced.delete(id);
-        } else if (state.status === 'running' && !announced.has(id) && state.segmentMs > LONG_TIMER_MS) {
+        } else if (
+          state.status === 'running' &&
+          !announced.has(id) &&
+          state.segmentMs > LONG_TIMER_MS
+        ) {
           announced.add(id);
           announce('1 minute left');
         }

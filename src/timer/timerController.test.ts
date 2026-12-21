@@ -295,7 +295,11 @@ describe('createTimerController', () => {
 
   it('restores an expired timer inside the ring window as ringing and persists it', () => {
     const r = setup({ timers: [item(ID_X, running(SPEC, T0 - 5000))] });
-    expect(only(r.controller).state).toEqual({ status: 'ringing', timer: SPEC, endedAtMs: T0 - 5000 });
+    expect(only(r.controller).state).toEqual({
+      status: 'ringing',
+      timer: SPEC,
+      endedAtMs: T0 - 5000,
+    });
     expect(r.onRingingChange).toHaveBeenCalledWith([{ id: ID_X, timer: SPEC }]);
     expect(r.storage.read(timersKey)[0]!.state.status).toBe('ringing');
   });
@@ -384,7 +388,8 @@ describe('createTimerController', () => {
     const mem = { timers: [] as TimerSet };
     const stub = {
       status: 'ok',
-      read: (key: { key: string; fallback: unknown }) => (key.key === 'chronograph.timers' ? mem.timers : key.fallback),
+      read: (key: { key: string; fallback: unknown }) =>
+        key.key === 'chronograph.timers' ? mem.timers : key.fallback,
       write: (key: { key: string }, value: TimerSet) => {
         if (key.key === 'chronograph.timers') mem.timers = value;
       },
@@ -538,7 +543,11 @@ describe('running-timer clock bound (T2)', () => {
 // The 60 000 ms boundary is strict: exactly a minute late is not late, one millisecond more is.
 describe('createTimerController: lateRing (3.3)', () => {
   const RUN = (endsAtMs: number) => running(SPEC, endsAtMs);
-  const RING = (endedAtMs: number): ActiveTimerState => ({ status: 'ringing', timer: SPEC, endedAtMs });
+  const RING = (endedAtMs: number): ActiveTimerState => ({
+    status: 'ringing',
+    timer: SPEC,
+    endedAtMs,
+  });
   const seeded = (state: ActiveTimerState) => setup({ timers: [item(ID_X, state)] });
 
   it('is null on an on-time live ring from the deadline', () => {
@@ -659,7 +668,9 @@ describe('createTimerController: adjust (B1)', () => {
 
   it('paused -60 000 returns true and stays paused', () => {
     const t = setup({
-      timers: [item(ID_X, { status: 'paused', timer: LONG, remainingMs: 120_000, segmentMs: 240_000 })],
+      timers: [
+        item(ID_X, { status: 'paused', timer: LONG, remainingMs: 120_000, segmentMs: 240_000 }),
+      ],
     });
     expect(t.controller.adjust(ID_X, -60_000)).toBe(true);
     expect(view(t.controller).state).toEqual({
@@ -674,7 +685,9 @@ describe('createTimerController: adjust (B1)', () => {
   it('unknown id, ringing and an ignored delta return false and write nothing', () => {
     const none = setup();
     expect(none.controller.adjust(ID_X, 60_000)).toBe(false);
-    const ringing = setup({ timers: [item(ID_X, { status: 'ringing', timer: LONG, endedAtMs: T0 })] });
+    const ringing = setup({
+      timers: [item(ID_X, { status: 'ringing', timer: LONG, endedAtMs: T0 })],
+    });
     ringing.writeSpy.mockClear();
     expect(ringing.controller.adjust(ID_X, 60_000)).toBe(false);
     const run = setup();
@@ -731,7 +744,9 @@ describe('createTimerController: clearLabel (B22)', () => {
 
   it('paused: true, still paused, same remainingMs', () => {
     const t = setup({
-      timers: [item(ID_X, { status: 'paused', timer: LONG, remainingMs: 100_000, segmentMs: 240_000 })],
+      timers: [
+        item(ID_X, { status: 'paused', timer: LONG, remainingMs: 100_000, segmentMs: 240_000 }),
+      ],
     });
     expect(t.controller.clearLabel(ID_X)).toBe(true);
     expect(view(t.controller).state).toMatchObject({ status: 'paused', remainingMs: 100_000 });
@@ -739,7 +754,9 @@ describe('createTimerController: clearLabel (B22)', () => {
 
   it('unknown id, ringing and unnamed return false and write nothing; a second clear is false', () => {
     const none = setup();
-    const ringing = setup({ timers: [item(ID_X, { status: 'ringing', timer: LONG, endedAtMs: T0 })] });
+    const ringing = setup({
+      timers: [item(ID_X, { status: 'ringing', timer: LONG, endedAtMs: T0 })],
+    });
     const unnamed = setup();
     const unnamedId = startId(unnamed.controller, { label: null, durationSeconds: 60 });
     for (const x of [none, ringing, unnamed]) x.writeSpy.mockClear();
@@ -895,7 +912,10 @@ describe('B16d (4) import of chronograph.active', () => {
 
   it('with 4 held the key stays', () => {
     const four = [1, 2, 3, 4].map((n) =>
-      item(`30000000-0000-4000-8000-00000000000${n}`, running({ label: `t${n}`, durationSeconds: 60 }, T0 + 60_000)),
+      item(
+        `30000000-0000-4000-8000-00000000000${n}`,
+        running({ label: `t${n}`, durationSeconds: 60 }, T0 + 60_000),
+      ),
     );
     const backend = new FakeBackend();
     backend.data.set('chronograph.active', JSON.stringify(activeKey.encode(OLD)));
@@ -933,7 +953,10 @@ describe('B16d (4) import of chronograph.active', () => {
   it('keeps active when the held timer with the same id has a different spec', () => {
     // Force the id: a held timer whose id equals legacyTimerId(OLD) but whose label differs.
     const legacyId = legacyTimerId(OLD);
-    const differing = item(legacyId, running({ label: 'different', durationSeconds: 10 }, T0 + 5000));
+    const differing = item(
+      legacyId,
+      running({ label: 'different', durationSeconds: 10 }, T0 + 5000),
+    );
     const backend2 = new FakeBackend();
     const t = setup({ timers: [differing], backend: backend2 });
     backend2.data.set('chronograph.active', JSON.stringify(activeKey.encode(OLD)));
@@ -956,7 +979,10 @@ describe('B16d (4) import of chronograph.active', () => {
     const r = setup({ backend });
     expect(r.controller.getSnapshot().timers).toEqual([]);
     expect(r.controller.getSnapshot().missed).toHaveLength(1);
-    expect(r.controller.getSnapshot().missed[0]).toMatchObject({ timer: SPEC, endedAtMs: T0 - 4_000_000 });
+    expect(r.controller.getSnapshot().missed[0]).toMatchObject({
+      timer: SPEC,
+      endedAtMs: T0 - 4_000_000,
+    });
     expect(backend.data.has('chronograph.active')).toBe(false);
   });
 
@@ -1073,7 +1099,10 @@ describe('B16d (5) start guard', () => {
     const t = setup({ capacity: 4 });
     startId(t.controller, { label: 'w', durationSeconds: 60 });
     const four = [1, 2, 3, 4].map((n) =>
-      item(`30000000-0000-4000-8000-00000000000${n}`, running({ label: `t${n}`, durationSeconds: 60 }, T0 + 60_000)),
+      item(
+        `30000000-0000-4000-8000-00000000000${n}`,
+        running({ label: `t${n}`, durationSeconds: 60 }, T0 + 60_000),
+      ),
     );
     t.backend.data.set('chronograph.timers', JSON.stringify(timersKey.encode(four)));
     t.events.emit('chronograph.timers', null);
@@ -1151,6 +1180,15 @@ describe('B16d (7) ownedByNewer', () => {
     expect(t.controller.getSnapshot().timers.map((v) => v.id)).toEqual([a]);
     expect(t.storage.read(timersKey).map((i) => i.id)).toEqual([a]);
   });
+
+  it('when the stored list already holds the timers kept meanwhile, nothing is added twice', () => {
+    const t = setup({ capacity: 4 });
+    t.backend.data.set('chronograph.timers', JSON.stringify({ version: 2, items: [] }));
+    const a = startId(t.controller, { label: 'a', durationSeconds: 100 });
+    otherTabWrites(t, [item(a, view(t.controller).state)]);
+    expect(t.controller.getSnapshot().newerVersionOwnsTimers).toBe(false);
+    expect(t.controller.getSnapshot().timers.map((v) => v.id)).toEqual([a]);
+  });
 });
 
 describe('B16d (8) the missed rule', () => {
@@ -1201,9 +1239,20 @@ describe('B16d (9) capacity', () => {
 
   it('capacity 1 adopts 3 stored items (2 ringing), holds them all and never re-adds a fourth', () => {
     const items: TimerSet = [
-      item(ID_X, { status: 'ringing', timer: { label: 'x', durationSeconds: 5 }, endedAtMs: T0 - 2000 }),
-      item(ID_Y, { status: 'ringing', timer: { label: 'y', durationSeconds: 5 }, endedAtMs: T0 - 1000 }),
-      item('20000000-0000-4000-8000-0000000000cc', running({ label: 'z', durationSeconds: 60 }, T0 + 60_000)),
+      item(ID_X, {
+        status: 'ringing',
+        timer: { label: 'x', durationSeconds: 5 },
+        endedAtMs: T0 - 2000,
+      }),
+      item(ID_Y, {
+        status: 'ringing',
+        timer: { label: 'y', durationSeconds: 5 },
+        endedAtMs: T0 - 1000,
+      }),
+      item(
+        '20000000-0000-4000-8000-0000000000cc',
+        running({ label: 'z', durationSeconds: 60 }, T0 + 60_000),
+      ),
     ];
     const t = setup({ capacity: 1, timers: items });
     expect(t.controller.getSnapshot().timers).toHaveLength(3);
@@ -1223,7 +1272,8 @@ describe('B16d (9) capacity', () => {
 
   it('capacity 4 refuses a fifth start and counts it', () => {
     const t = setup({ capacity: 4 });
-    for (let n = 0; n < 4; n += 1) startId(t.controller, { label: `t${n}`, durationSeconds: 60 + n });
+    for (let n = 0; n < 4; n += 1)
+      startId(t.controller, { label: `t${n}`, durationSeconds: 60 + n });
     const refused = t.controller.start({ label: 'fifth', durationSeconds: 99 });
     expect(refused).toEqual({ status: 'full' });
     expect(t.controller.getSnapshot().refusedStarts).toBe(1);
@@ -1259,7 +1309,8 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
 
   it('a refused start forgets the previous attempt', () => {
     const t = setup({ capacity: 4 });
-    for (let n = 0; n < 4; n += 1) startId(t.controller, { label: `t${n}`, durationSeconds: 60 + n });
+    for (let n = 0; n < 4; n += 1)
+      startId(t.controller, { label: `t${n}`, durationSeconds: 60 + n });
     expect(t.controller.start(SPEC).status).toBe('full');
     expect(t.controller.start(SPEC).status).toBe('full');
     expect(t.controller.getSnapshot().refusedStarts).toBe(2);
@@ -1276,9 +1327,9 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
     t.clock.advance(5);
     startId(t.controller, { label: 'c', durationSeconds: 80 });
     expect(t.controller.getSnapshot().lastDropAtMs).toBeNull();
-    t.clock.advance(5);
+    t.clock.advance(START_GUARD_MS);
     otherTabWrites(t, []);
-    expect(t.controller.getSnapshot().lastDropAtMs).toBe(T0 + 15);
+    expect(t.controller.getSnapshot().lastDropAtMs).toBe(T0 + 10 + START_GUARD_MS);
     expect(b).not.toBe(a);
   });
 
@@ -1293,7 +1344,9 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
     t.controller.stopRinging([a.toUpperCase(), c, ID_X]);
     expect(t.controller.getSnapshot().timers.map((v) => v.id)).toEqual([b, c]);
     expect(t.writeSpy).toHaveBeenCalledTimes(1);
-    expect(t.onRingingChange).toHaveBeenLastCalledWith([{ id: b, timer: { label: 'b', durationSeconds: 10 } }]);
+    expect(t.onRingingChange).toHaveBeenLastCalledWith([
+      { id: b, timer: { label: 'b', durationSeconds: 10 } },
+    ]);
   });
 
   it('reset keeps the timer in its place', () => {

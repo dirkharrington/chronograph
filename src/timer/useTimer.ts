@@ -46,7 +46,8 @@ export function useTimerActions(): TimerActions {
         announce('Resumed');
       },
       togglePause(id: string) {
-        const wasRunning = timer.getSnapshot().timers.find((view) => view.id === id)?.state.status === 'running';
+        const wasRunning =
+          timer.getSnapshot().timers.find((view) => view.id === id)?.state.status === 'running';
         timer.togglePause(id);
         announce(wasRunning ? 'Paused' : 'Resumed');
       },

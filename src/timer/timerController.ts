@@ -11,6 +11,7 @@ import {
 } from '../domain/timerMachine';
 import {
   MAX_TIMERS,
+  type ActiveTimer,
   type MissedEntry,
   type TimerSet,
   addTimer,
@@ -334,10 +335,10 @@ export function createTimerController(deps: {
         continue;
       }
       if (base.some((item) => item.id === id)) continue;
-      const mine = held.find((item) => item.id === id);
-      if (mine === undefined) {
-        recentStarts.delete(id);
-      } else if (base.length < capacity) {
+      // Every recent start is held: a stop, Stop all or a replace in this tab removes it from the recent starts first,
+      // and a read either re-adds it or refuses it, so the held set always has it here.
+      const mine = held.find((item) => item.id === id) as ActiveTimer;
+      if (base.length < capacity) {
         base = [...base, mine];
         guardAdded = true;
       } else {
@@ -396,7 +397,10 @@ export function createTimerController(deps: {
   }
 
   /** Applies one event to the timer with this id, on the freshly read set. An unknown id changes nothing. */
-  function act(id: string, build: (state: ActiveTimerState, now: number) => EventForTimer | null): void {
+  function act(
+    id: string,
+    build: (state: ActiveTimerState, now: number) => EventForTimer | null,
+  ): void {
     const target = id.toLowerCase();
     process((base, now) => {
       const item = base.find((entry) => entry.id === target);

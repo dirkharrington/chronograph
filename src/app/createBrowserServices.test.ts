@@ -250,7 +250,7 @@ describe('createBrowserServices', () => {
     // The default progress direction is 'fill' (B20), so a new timer shows the empty-ring start icon.
     expect(href()).toBe(`${base}icons/favicon-progress-0.svg`);
     expect(setAppBadge).toHaveBeenLastCalledWith(4);
-    services.timer.stop();
+    services.timer.stop(services.timer.getSnapshot().timers[0]!.id);
     expect(href()).toBe(`${base}icons/favicon.svg`);
     link.remove();
     services.timer.dispose();
@@ -267,7 +267,7 @@ describe('createBrowserServices', () => {
     document.title = 'Chronograph';
     services.timer.start({ label: 'tea', durationSeconds: 1 });
     vi.advanceTimersByTime(1_000);
-    expect(services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(services.timer.getSnapshot().timers[0]?.state.status).toBe('ringing');
     expect(document.title).toBe("Time's up: tea");
     services.timer.dispose();
     expect(document.title).toBe('Chronograph');
@@ -280,7 +280,7 @@ describe('createBrowserServices', () => {
     services.timer.start({ label: 'tea', durationSeconds: 1 });
     vi.advanceTimersByTime(1_000);
     expect(document.title).toBe("Time's up: tea");
-    services.timer.stop();
+    services.timer.stop(services.timer.getSnapshot().timers[0]!.id);
     expect(document.title).toBe('Chronograph');
     services.timer.dispose();
   });
@@ -492,7 +492,7 @@ describe('audio session policy wiring', () => {
     expect(state.type).toBe('auto');
     services.timer.start({ label: null, durationSeconds: 1 });
     expect(state.type).toBe('playback');
-    services.timer.stop();
+    services.timer.stop(services.timer.getSnapshot().timers[0]!.id);
     expect(state.type).toBe('auto');
     services.timer.dispose();
   });
@@ -504,7 +504,7 @@ describe('audio session policy wiring', () => {
     expect(state.type).toBe('auto');
     vi.advanceTimersByTime(1_000);
     expect(state.type).toBe('playback');
-    services.timer.stop();
+    services.timer.stop(services.timer.getSnapshot().timers[0]!.id);
     expect(state.type).toBe('auto');
     services.timer.dispose();
   });
