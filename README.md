@@ -21,17 +21,18 @@ keeps your last 10 timers for one-click reuse, and needs no account.
 - **Offline and installable.** Once loaded, it works with no network and can be installed as an app.
 - **Private by design.** There is no backend, no account and no analytics. Settings and recent timers stay in your
   browser's local storage.
+- **Up to four timers at once.** Each has its own tile; a fifth start is refused with a note.
 - **Keyboard first,** and usable on phones down to 360 px wide.
 
 ## Keyboard
 
-| Key                                                       | Action                                                    |
-| --------------------------------------------------------- | --------------------------------------------------------- |
-| Any letter or digit, or <kbd>/</kbd>                      | Focus the command bar                                     |
-| <kbd>Enter</kbd> (in the bar)                             | Start the timer                                           |
-| <kbd>Space</kbd>                                          | Pause or resume                                           |
-| <kbd>Esc</kbd>                                            | Stop the timer, or clear the bar                          |
-| <kbd>Alt</kbd>+<kbd>1</kbd> … <kbd>Alt</kbd>+<kbd>0</kbd> | Restart recent timer 1 to 10 (<kbd>Option</kbd> on a Mac) |
+| Key                                                       | Action                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Any letter or digit, or <kbd>/</kbd>                      | Focus the command bar                                                     |
+| <kbd>Enter</kbd> (in the bar)                             | Start the timer                                                           |
+| <kbd>Space</kbd>                                          | Pause or resume (with several timers, the one you're in)                  |
+| <kbd>Esc</kbd>                                            | Stop the timer (with several, the one you're in), or clear the bar        |
+| <kbd>Alt</kbd>+<kbd>1</kbd> … <kbd>Alt</kbd>+<kbd>0</kbd> | Start recent timer 1 to 10 beside the others (<kbd>Option</kbd> on a Mac) |
 
 On Linux, Chrome and Firefox reserve <kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>Alt</kbd>+<kbd>9</kbd> for switching tabs.
 
