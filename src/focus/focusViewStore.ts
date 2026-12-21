@@ -87,6 +87,9 @@ export function createFocusViewStore(deps: {
       return true;
     },
     keysInFocusView: () =>
-      snapshot.on || (exitedAt !== null && clock.now() - exitedAt < FOCUS_VIEW_ESC_GRACE_MS),
+      snapshot.on ||
+      (exitedAt !== null &&
+        clock.now() >= exitedAt &&
+        clock.now() - exitedAt < FOCUS_VIEW_ESC_GRACE_MS),
   };
 }

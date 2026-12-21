@@ -316,6 +316,10 @@ describe('lateRingAt', () => {
   it('is null on time, at the exact boundary, and for a future end', () => {
     for (const d of [0, 1000, 60_000, -5000]) expect(lateRingAt(ringAt(NOW - d), NOW)).toBeNull();
   });
+  it('is null when now precedes the end, however far back the clock stepped', () => {
+    expect(lateRingAt(ringAt(NOW + 1), NOW)).toBeNull();
+    expect(lateRingAt(ringAt(NOW + 7_200_000), NOW)).toBeNull();
+  });
   it('is set strictly above the threshold', () => {
     expect(lateRingAt(ringAt(NOW - 60_001), NOW)).toEqual({
       endedAtMs: NOW - 60_001,

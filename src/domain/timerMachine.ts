@@ -48,7 +48,9 @@ export interface LateRing {
 
 /** Late-ring rule: ringing and now - endedAtMs strictly greater than the threshold; else null. */
 export function lateRingAt(state: TimerState, now: number): LateRing | null {
-  if (state.status !== 'ringing' || now - state.endedAtMs <= LATE_RING_THRESHOLD_MS) return null;
+  if (state.status !== 'ringing') return null;
+  // A negative age (clock stepped back) means the ring began before the end, so it is not late.
+  if (now < state.endedAtMs || now - state.endedAtMs <= LATE_RING_THRESHOLD_MS) return null;
   return { endedAtMs: state.endedAtMs, ringStartedAtMs: now };
 }
 
