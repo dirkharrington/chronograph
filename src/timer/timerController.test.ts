@@ -1230,7 +1230,7 @@ describe('B16d (8) the missed rule', () => {
   });
 });
 
-describe('B16d (9) capacity', () => {
+describe('B16d (9) the limit of four', () => {
   it('a start beyond the held timers is never re-added by the guard: one refusal', () => {
     const t = setup();
     const own = startId(t.controller, { label: 'own', durationSeconds: 60 });
@@ -1272,7 +1272,7 @@ describe('B16d (9) capacity', () => {
     ]);
   });
 
-  it('capacity 4 refuses a fifth start and counts it', () => {
+  it('a fifth start is refused and counts it', () => {
     const t = setup();
     for (let n = 0; n < 4; n += 1)
       startId(t.controller, { label: `t${n}`, durationSeconds: 60 + n });
