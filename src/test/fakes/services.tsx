@@ -95,8 +95,8 @@ export function createHarness(
     scheduler,
     visibility,
     storage,
-    onRingStart: (t) => alarm.ring(t),
-    onRingStop: () => alarm.silence(),
+    onRingStart: (t) => alarm.update([{ id: 'only', timer: t }]),
+    onRingStop: () => alarm.update([]),
   });
   const fullscreen = options.fullscreen ?? createFakeFullscreen();
   const services: AppServices = {
