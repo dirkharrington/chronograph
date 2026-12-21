@@ -175,8 +175,9 @@ export function createBrowserServices(
     scheduler,
     visibility,
     storage,
-    onRingStart: (timer) => alarm.ring(timer),
-    onRingStop: () => alarm.silence(),
+    // Until the 2.0.0 controller (B16d) the 1.21.0 callbacks feed the alarm one timer at a time.
+    onRingStart: (timer) => alarm.update([{ id: 'only', timer }]),
+    onRingStop: () => alarm.update([]),
   });
   // Runs synchronously from the timer change, so a Start click's activation is still live (design 3.13.2).
   const syncArmed = (): void => audio.setArmed(controller.getSnapshot().state.status !== 'idle');
@@ -201,7 +202,7 @@ export function createBrowserServices(
     dispose() {
       unsubscribeArmed();
       controller.dispose();
-      alarm.silence();
+      alarm.update([]);
     },
   };
   const focusView = createFocusViewStore({ fullscreen: createFullscreenPort(win.document), clock });

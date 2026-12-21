@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '../settings/settingsStore';
 import type { AudioService } from '../audio/audioService';
-import { createAlarm } from './alarm';
+import { createAlarm, type RingingTimer } from './alarm';
 import type { Notifier } from './notifier';
 import type { TitleFlasher } from './titleFlasher';
 
@@ -20,91 +20,178 @@ function setup(opts: { visible?: boolean; settings?: Partial<Settings> } = {}) {
     volume: 40,
     ...opts.settings,
   };
+  let visible = opts.visible ?? true;
   const alarm = createAlarm({
     audio,
     notifier,
     titleFlasher,
-    visibility: { isVisible: () => opts.visible ?? true, onWake: () => () => undefined },
+    visibility: { isVisible: () => visible, onWake: () => () => undefined },
     getSettings: () => settings,
   });
-  return { alarm, audio, startLoop, notifier, titleFlasher };
+  return {
+    setVisible: (v: boolean) => (visible = v),
+    alarm,
+    audio,
+    startLoop,
+    notifier,
+    titleFlasher,
+  };
 }
 
-describe('createAlarm', () => {
-  it('rings audio with the current sound and volume and flashes the title with a display label', () => {
-    const { alarm, startLoop, titleFlasher, notifier } = setup();
-    alarm.ring({ label: 'tea\u202E', durationSeconds: 60 });
+const item = (id: string, label: string | null, durationSeconds = 60): RingingTimer => ({
+  id,
+  timer: { label, durationSeconds },
+});
+const tea = item('a', 'tea');
+const rice = item('b', 'rice');
+const egg = item('c', 'egg');
+const HIDDEN = { visible: false, settings: { notificationsEnabled: true } } as const;
+
+describe('createAlarm.update', () => {
+  it('(1) [] to [tea]: one loop with the current sound and volume, the title, one notification when hidden', () => {
+    const { alarm, startLoop, titleFlasher, notifier } = setup(HIDDEN);
+    alarm.update([item('a', 'tea\u202E')]);
+    expect(startLoop).toHaveBeenCalledTimes(1);
     expect(startLoop).toHaveBeenCalledWith('beeper', 40);
     expect(titleFlasher.start).toHaveBeenCalledWith('tea');
-    expect(notifier.show).not.toHaveBeenCalled(); // visible
+    expect(notifier.show).toHaveBeenCalledTimes(1);
+    expect(notifier.show).toHaveBeenCalledWith("Time's up", 'tea');
   });
 
-  it('notifies when hidden and enabled, with the display label as body', () => {
-    const { alarm, notifier } = setup({ visible: false, settings: { notificationsEnabled: true } });
-    alarm.ring({ label: 'x'.repeat(60), durationSeconds: 60 });
-    expect(notifier.show).toHaveBeenCalledWith("Time's up", `${'x'.repeat(39)}…`);
+  it('(1) shows nothing when visible or when notifications are off, and names an unlabelled timer by duration', () => {
+    const a = setup();
+    a.alarm.update([tea]);
+    expect(a.notifier.show).not.toHaveBeenCalled();
+    const b = setup({ visible: false });
+    b.alarm.update([tea]);
+    expect(b.notifier.show).not.toHaveBeenCalled();
+    const c = setup(HIDDEN);
+    c.alarm.update([item('a', null, 90)]);
+    expect(c.notifier.show).toHaveBeenCalledWith("Time's up", '1 min 30 s');
+    expect(c.titleFlasher.start).toHaveBeenCalledWith(null);
   });
 
-  it('uses the formatted duration when there is no label', () => {
-    const { alarm, notifier } = setup({ visible: false, settings: { notificationsEnabled: true } });
-    alarm.ring({ label: null, durationSeconds: 90 });
-    expect(notifier.show).toHaveBeenCalledWith("Time's up", '1 min 30 s');
+  it('(2) a join keeps the loop, flashes "2 timers" and shows again with both names', () => {
+    const { alarm, startLoop, audio, titleFlasher, notifier } = setup(HIDDEN);
+    alarm.update([tea]);
+    expect(startLoop).toHaveBeenCalledTimes(1); // positive control: the first ring did start the loop
+    alarm.update([tea, rice]);
+    expect(startLoop).toHaveBeenCalledTimes(1);
+    expect(audio.stop).not.toHaveBeenCalled();
+    expect(titleFlasher.start).toHaveBeenLastCalledWith('2 timers');
+    expect(notifier.show).toHaveBeenCalledTimes(2);
+    expect(notifier.show).toHaveBeenLastCalledWith("Time's up", 'tea, rice');
   });
 
-  it('does not notify when hidden but disabled', () => {
-    const { alarm, notifier } = setup({ visible: false });
-    alarm.ring({ label: null, durationSeconds: 60 });
+  it('(2) a leave while hidden shows the remaining names without touching audio', () => {
+    const { alarm, startLoop, audio, notifier } = setup(HIDDEN);
+    alarm.update([tea, rice]);
+    notifier.show.mockClear();
+    alarm.update([rice]);
+    expect(startLoop).toHaveBeenCalledTimes(1);
+    expect(audio.stop).not.toHaveBeenCalled();
+    expect(notifier.show).toHaveBeenCalledTimes(1);
+    expect(notifier.show).toHaveBeenCalledWith("Time's up", 'rice');
+    expect(notifier.close).not.toHaveBeenCalled();
+  });
+
+  it('(2) a leave while visible closes the notification and shows nothing', () => {
+    const { alarm, notifier, setVisible } = setup(HIDDEN);
+    alarm.update([tea, rice]);
+    notifier.show.mockClear();
+    setVisible(true);
+    alarm.update([rice]);
+    expect(notifier.close).toHaveBeenCalledTimes(1);
     expect(notifier.show).not.toHaveBeenCalled();
   });
 
-  it('keeps the other channels going when audio throws or rejects', () => {
-    const a = setup({ visible: false, settings: { notificationsEnabled: true } });
+  it('(3) one left and one joined in the same update shows once with the new list', () => {
+    const { alarm, notifier } = setup(HIDDEN);
+    alarm.update([tea, rice]);
+    notifier.show.mockClear();
+    alarm.update([rice, egg]);
+    expect(notifier.show).toHaveBeenCalledTimes(1);
+    expect(notifier.show).toHaveBeenCalledWith("Time's up", 'rice, egg');
+    expect(notifier.close).not.toHaveBeenCalled();
+  });
+
+  it('a join while visible shows nothing and closes nothing', () => {
+    const { alarm, notifier } = setup();
+    alarm.update([tea]);
+    alarm.update([tea, rice]);
+    expect(notifier.show).not.toHaveBeenCalled();
+    expect(notifier.close).not.toHaveBeenCalled();
+  });
+
+  it('a changed spec with the same ids refreshes the title only', () => {
+    const { alarm, titleFlasher, notifier } = setup(HIDDEN);
+    alarm.update([tea]);
+    notifier.show.mockClear();
+    alarm.update([item('a', 'green tea')]);
+    expect(titleFlasher.start).toHaveBeenLastCalledWith('green tea');
+    expect(notifier.show).not.toHaveBeenCalled();
+    expect(notifier.close).not.toHaveBeenCalled();
+  });
+
+  it('(4) to [] stops audio, title and notification once; [] to [] calls nothing', () => {
+    const { alarm, audio, titleFlasher, notifier, startLoop } = setup(HIDDEN);
+    alarm.update([]);
+    expect(audio.stop).not.toHaveBeenCalled();
+    expect(titleFlasher.stop).not.toHaveBeenCalled();
+    expect(notifier.close).not.toHaveBeenCalled();
+    expect(startLoop).not.toHaveBeenCalled();
+    alarm.update([tea, rice]);
+    alarm.update([]);
+    expect(audio.stop).toHaveBeenCalledTimes(1);
+    expect(titleFlasher.stop).toHaveBeenCalledTimes(1);
+    expect(notifier.close).toHaveBeenCalledTimes(1);
+    alarm.update([]);
+    expect(audio.stop).toHaveBeenCalledTimes(1);
+    alarm.update([tea]);
+    expect(startLoop).toHaveBeenCalledTimes(2);
+  });
+
+  it('(5) a channel that throws or rejects leaves the others working', () => {
+    const a = setup(HIDDEN);
     a.startLoop.mockImplementation(() => {
       throw new Error('boom');
     });
-    a.alarm.ring({ label: 'a', durationSeconds: 60 });
+    a.alarm.update([tea]);
     expect(a.titleFlasher.start).toHaveBeenCalled();
     expect(a.notifier.show).toHaveBeenCalled();
 
     const b = setup();
     b.startLoop.mockImplementation(() => Promise.reject(new Error('nope')));
-    expect(() => b.alarm.ring({ label: 'a', durationSeconds: 60 })).not.toThrow();
+    expect(() => b.alarm.update([tea])).not.toThrow();
     expect(b.titleFlasher.start).toHaveBeenCalled();
-  });
 
-  it('keeps the other channels going when the title flasher or notifier throws', () => {
-    const a = setup({ visible: false, settings: { notificationsEnabled: true } });
-    a.titleFlasher.start.mockImplementation(() => {
+    const c = setup(HIDDEN);
+    c.titleFlasher.start.mockImplementation(() => {
       throw new Error('title');
     });
-    a.alarm.ring({ label: null, durationSeconds: 60 });
-    expect(a.startLoop).toHaveBeenCalled();
-    expect(a.notifier.show).toHaveBeenCalled();
+    c.alarm.update([tea]);
+    expect(c.startLoop).toHaveBeenCalled();
+    expect(c.notifier.show).toHaveBeenCalled();
 
-    const b = setup({ visible: false, settings: { notificationsEnabled: true } });
-    b.notifier.show.mockImplementation(() => {
+    const d = setup(HIDDEN);
+    d.notifier.show.mockImplementation(() => {
       throw new Error('notify');
     });
-    expect(() => b.alarm.ring({ label: null, durationSeconds: 60 })).not.toThrow();
-    expect(b.startLoop).toHaveBeenCalled();
-    expect(b.titleFlasher.start).toHaveBeenCalled();
+    expect(() => d.alarm.update([tea])).not.toThrow();
+    expect(d.startLoop).toHaveBeenCalled();
+    expect(d.titleFlasher.start).toHaveBeenCalled();
   });
 
-  it('silence stops all three channels, each independently', () => {
-    const { alarm, audio, titleFlasher, notifier } = setup();
-    alarm.silence();
-    expect(audio.stop).toHaveBeenCalled();
-    expect(titleFlasher.stop).toHaveBeenCalled();
-    expect(notifier.close).toHaveBeenCalled();
-
+  it('(5) stopping keeps each channel independent', () => {
     const a = setup();
+    a.alarm.update([tea]);
     (a.audio.stop as ReturnType<typeof vi.fn>).mockImplementation(() => {
       throw new Error('a');
     });
     a.titleFlasher.stop.mockImplementation(() => {
       throw new Error('t');
     });
-    expect(() => a.alarm.silence()).not.toThrow();
+    expect(() => a.alarm.update([])).not.toThrow();
     expect(a.notifier.close).toHaveBeenCalled();
   });
 });
