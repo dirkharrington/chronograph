@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useServices } from '../../app/services';
 import type { usePwaStatus } from '../../pwa/usePwaStatus';
+import { MAX_TIMERS } from '../../domain/timerSet';
 import { useTimers } from '../../timer/useTimer';
 import styles from './Toasts.module.css';
+
+export const TIMERS_FULL_TEXT = `${String(MAX_TIMERS)} timers are going. Stop one to start another.`;
 
 export type PwaStatus = ReturnType<typeof usePwaStatus>;
 
@@ -17,7 +20,12 @@ export const OFFLINE_READY_MS = 6000;
 export function Toasts({ pwa }: { readonly pwa: PwaStatus }) {
   const { scheduler } = useServices();
   // The update toast waits until no timer is set: a reload would drop a running or ringing timer's sound.
-  const idle = useTimers().timers.length === 0;
+  const { timers, refusedStarts } = useTimers();
+  const idle = timers.length === 0;
+  // The refusal count at the last Dismiss or drop below MAX_TIMERS: the toast shows while refusals have grown past it.
+  const [clearedAt, setClearedAt] = useState(0);
+  if (timers.length < MAX_TIMERS && clearedAt !== refusedStarts) setClearedAt(refusedStarts);
+  const showFull = refusedStarts > clearedAt;
   const [offlineSeen, setOfflineSeen] = useState(false);
   const { offlineReady } = pwa;
 
@@ -40,6 +48,24 @@ export function Toasts({ pwa }: { readonly pwa: PwaStatus }) {
         <p className={styles['toast']} data-testid="toast-offline-ready">
           Ready to work offline
         </p>
+      ) : null}
+      {showFull ? (
+        <div className={styles['toast']} data-testid="toast-timers-full">
+          {/* Keyed by the refusal count: a later refusal remounts the text, so it is spoken again. */}
+          <span key={refusedStarts}>{TIMERS_FULL_TEXT}</span>
+          <span className={styles['actions']}>
+            <button
+              type="button"
+              className={styles['secondary']}
+              aria-label="Dismiss timers message"
+              onClick={() => {
+                setClearedAt(refusedStarts);
+              }}
+            >
+              Dismiss
+            </button>
+          </span>
+        </div>
       ) : null}
       {showUpdate ? (
         <div className={styles['toast']} data-testid="toast-update">

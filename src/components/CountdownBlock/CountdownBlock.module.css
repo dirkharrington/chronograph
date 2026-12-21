@@ -1,8 +1,41 @@
-/* One block per timer until the grid (B16e); with none or one it only holds the block and the notices. */
+/* The grid of tiles (or the idle block), then the notices. */
 .stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+/* Equal grid by count (design 3.17.4). One timer is the block as today; desktop is the base layout. */
+.grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.grid[data-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grid[data-count='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.grid[data-count='4'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Three timers on a tablet: two columns, the third tile alone in row 2 at the same width, start-aligned. */
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .grid[data-count='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A phone has one column whatever the count. */
+@media (max-width: 639.98px) {
+  .grid[data-count] {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* The block has no surface of its own: its text sits on the page or photo, hence the -direct tokens. */
@@ -207,4 +240,50 @@
 /* The wording also says it is a problem, so colour is never the only cue (design 3.13.3). */
 .soundCheckProblem {
   border-inline-start-color: var(--color-danger);
+}
+
+/* A tile among several: bordered so tiles read as separate on plain and photo backgrounds; the text keeps the -direct
+   tokens, so contrast is the block's. */
+.tile {
+  min-width: 0;
+  border: var(--border-thin) solid var(--color-track-direct);
+  border-radius: var(--radius-m);
+}
+
+.tile .digits {
+  font-size: var(--font-size-digits-tile);
+}
+
+.tile .digitsFocus {
+  font-size: var(--font-size-digits-focus-tile);
+}
+
+/* Phone, several: the label and the digits share a row (digits at the inline end), so two tiles and the command bar
+   fit a 360 px wide, 780 px tall screen (Q64). */
+@media (max-width: 639.98px) {
+  .tile {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .tile .labelRow {
+    grid-column: 1;
+    grid-row: 1;
+    justify-content: flex-start;
+    text-align: start;
+  }
+
+  .tile .digits {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .tile .badge,
+  .tile .track,
+  .tile .controls {
+    grid-column: 1 / -1;
+  }
 }

@@ -97,6 +97,22 @@ describe('TopBar', () => {
     expect(chip).toHaveAttribute('title', expect.stringContaining('after you close this tab'));
   });
 
+  it('shows Not saving with the newer-version text only while a newer version owns the timers (positive control: the unavailable-storage test above)', () => {
+    setOnline(true);
+    const h = createHarness();
+    render(<TopBar onOpenSettings={() => undefined} />, { wrapper: h.Wrapper });
+    expect(screen.queryByTestId('status-storage')).toBeNull();
+    act(() => {
+      h.backend.data.set('chronograph.timers', JSON.stringify({ version: 2, items: [] }));
+      h.services.timer.start({ label: 'tea', durationSeconds: 60 });
+    });
+    const chip = screen.getByTestId('status-storage');
+    expect(chip).toHaveTextContent('Not saving');
+    expect(chip).toHaveAccessibleDescription(
+      "A newer version of Chronograph is open in another tab. Timers here aren't saved.",
+    );
+  });
+
   it('has no axe violations with both chips shown', async () => {
     setOnline(false);
     const h = createHarness();

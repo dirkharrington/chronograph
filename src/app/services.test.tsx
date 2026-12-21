@@ -1,5 +1,6 @@
 import { act, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { useMinuteLeftAnnouncement } from '../components/LiveAnnouncer/announcer';
 import { useRecents } from '../recents/useRecents';
 import { useSettings } from '../settings/useSettings';
 import { createHarness } from '../test/fakes/services';
@@ -416,5 +417,94 @@ describe('AppServicesProvider', () => {
       h.events.emit('chronograph.recents', null);
     });
     expect(result.current.canClear).toBe(false);
+  });
+});
+
+describe('announcements with several timers (B16g)', () => {
+  function setupTwo() {
+    const h = createHarness(undefined, { capacity: 4 });
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    const text = () => screen.getByTestId('live-announcer').textContent;
+    const idOf = (name: string) =>
+      h.services.timer.getSnapshot().timers.find((v) => v.state.timer.label === name)!.id;
+    act(() => {
+      result.current.start({ label: 'tea', durationSeconds: 300 });
+    });
+    return { h, result, text, idOf };
+  }
+
+  it('(1) with one timer set the texts are the 1.21.0 ones, even at capacity 4', () => {
+    const { result, text, idOf } = setupTwo();
+    act(() => result.current.pause(idOf('tea')));
+    expect(text()).toBe('Paused');
+    act(() => {
+      result.current.adjust(idOf('tea'), 60_000);
+    });
+    expect(text()).toBe('Added 1 minute');
+  });
+
+  it('(2) with two the timer is named, and a start adds the count', () => {
+    const { result, text, idOf } = setupTwo();
+    act(() => {
+      result.current.start({ label: 'rice', durationSeconds: 900 });
+    });
+    expect(text()).toBe('rice, 15 min, started. 2 timers.');
+    act(() => result.current.pause(idOf('tea')));
+    expect(text()).toBe('tea paused');
+    act(() => result.current.resume(idOf('tea')));
+    expect(text()).toBe('tea resumed');
+    act(() => result.current.togglePause(idOf('tea')));
+    expect(text()).toBe('tea paused');
+    act(() => result.current.reset(idOf('tea')));
+    expect(text()).toBe('tea reset');
+    act(() => {
+      result.current.adjust(idOf('tea'), 60_000);
+    });
+    expect(text()).toBe('Added 1 minute to tea');
+    act(() => {
+      result.current.adjust(idOf('tea'), -90_000);
+    });
+    expect(text()).toBe('Removed 1 min 30 s from tea');
+    act(() => {
+      result.current.clearLabel(idOf('tea'));
+    });
+    expect(text()).toBe('tea: label cleared');
+    act(() => result.current.stop(idOf('rice')));
+    expect(text()).toBe('rice stopped');
+  });
+
+  it('an id that is no longer set falls back to the unnamed text', () => {
+    const { result, text } = setupTwo();
+    act(() => {
+      result.current.start({ label: 'rice', durationSeconds: 900 });
+    });
+    act(() => result.current.pause('gone'));
+    expect(text()).toBe('Paused');
+  });
+
+  it('(3) two timers crossing 1:00 in one tick give one message', () => {
+    const h = createHarness(undefined, { capacity: 4 });
+    const spy = vi.fn();
+    renderHook(() => useMinuteLeftAnnouncement(h.services.timer, spy), { wrapper: h.Wrapper });
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    act(() => {
+      result.current.start({ label: 'tea', durationSeconds: 180 });
+      result.current.start({ label: 'rice', durationSeconds: 180 });
+    });
+    act(() => h.scheduler.advance(120_000));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith('1 minute left: tea, rice');
+  });
+
+  it('a lone crossing among several names only that timer', () => {
+    const h = createHarness(undefined, { capacity: 4 });
+    const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    const text = () => screen.getByTestId('live-announcer').textContent;
+    act(() => {
+      result.current.start({ label: 'tea', durationSeconds: 180 });
+      result.current.start({ label: 'rice', durationSeconds: 900 });
+    });
+    act(() => h.scheduler.advance(120_000));
+    expect(text()).toBe('1 minute left: tea');
   });
 });

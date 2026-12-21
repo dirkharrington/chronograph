@@ -324,10 +324,10 @@ describe('CountdownBlock adjust row (B1)', () => {
       h.services.timer.start(TEA);
     });
     const names = () => screen.getAllByRole('button').map((b) => b.textContent);
-    expect(names()).toEqual(['Clear label tea', 'Pause', 'Reset', MINUS, '+1 min']);
+    expect(names()).toEqual(['Clear label tea', 'Pause', 'Reset', 'Stop', MINUS, '+1 min']);
     expect(group()).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Pause' }));
-    expect(names()).toEqual(['Clear label tea', 'Resume', 'Reset', MINUS, '+1 min']);
+    expect(names()).toEqual(['Clear label tea', 'Resume', 'Reset', 'Stop', MINUS, '+1 min']);
   });
 
   it('shows neither button when idle, idle with a missed note, or ringing', () => {

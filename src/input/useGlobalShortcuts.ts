@@ -4,9 +4,13 @@ import { flushSync } from 'react-dom';
 import { useServices } from '../app/services';
 import { useRecents } from '../recents/useRecents';
 import { focusTimer } from '../timer/focusTimer';
-import type { TimerView } from '../timer/timerController';
 import { useTimerActions } from '../timer/useTimer';
-import { resolveShortcut, type ShortcutContext } from './shortcuts';
+import {
+  ESC_STOP_GRACE_MS,
+  resolveShortcut,
+  shortcutTimer,
+  type ShortcutContext,
+} from './shortcuts';
 
 const BAR_INPUT = 'form[aria-label="New timer"] input';
 // Input types that take typed characters. Any other input (checkbox, radio, range) falls through to 'interactive'.
@@ -39,22 +43,15 @@ function focusBar(insert: string | null): void {
   bar.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-/**
- * The timer a key acts on (design 3.17.5): with one timer, that timer whatever has focus; with several, the one whose
- * tile contains the event's target; with focus in no tile, none.
- */
-function selectedTimer(timers: readonly TimerView[], target: EventTarget | null): TimerView | null {
-  if (timers.length === 1) return timers[0]!;
-  const id =
-    target instanceof Element
-      ? target.closest<HTMLElement>('[data-timer-id]')?.dataset['timerId']
-      : undefined;
-  return timers.find((view) => view.id === id) ?? null;
+/** The id of the tile holding the event target, or null when focus is in no tile. */
+function tileId(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  return target.closest<HTMLElement>('[data-timer-id]')?.dataset['timerId'] ?? null;
 }
 
 /** Document-level keyboard shortcuts (design 2.3); `resolveShortcut` decides, this hook acts. */
 export function useGlobalShortcuts(): void {
-  const { timer, device, focusView } = useServices();
+  const { timer, device, focusView, clock } = useServices();
   const altDigits = !device.altDigitsTaken;
   const { restart } = useRecents();
   const { togglePause, stop } = useTimerActions();
@@ -63,7 +60,8 @@ export function useGlobalShortcuts(): void {
     // Timer status and focus view are read inside the listener, never captured at render, so the Esc that leaves focus
     // view still sees it on (design 3.14.3, rule 1).
     const onKeyDown = (event: KeyboardEvent): void => {
-      const selected = selectedTimer(timer.getSnapshot().timers, event.target);
+      const snapshot = timer.getSnapshot();
+      const selected = shortcutTimer(snapshot.timers, tileId(event.target));
       const action = resolveShortcut(event, {
         target: targetKind(event.target),
         modalOpen: document.querySelector('dialog[open]') !== null,
@@ -72,6 +70,14 @@ export function useGlobalShortcuts(): void {
         focusView: focusView.keysInFocusView(),
       });
       if (action === null) return;
+      // Grace after any drop in the timer count: an Esc that would stop is ignored, not prevented (design 3.17.5).
+      if (
+        action.type === 'stop' &&
+        snapshot.lastDropAtMs !== null &&
+        clock.now() - snapshot.lastDropAtMs < ESC_STOP_GRACE_MS
+      ) {
+        return;
+      }
       event.preventDefault();
       if (action.type === 'focusBar') focusBar(action.insert);
       else if (action.type === 'togglePause') togglePause(selected!.id);
@@ -88,5 +94,5 @@ export function useGlobalShortcuts(): void {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [timer, focusView, altDigits, restart, togglePause, stop]);
+  }, [timer, focusView, clock, altDigits, restart, togglePause, stop]);
 }

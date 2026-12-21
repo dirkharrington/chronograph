@@ -8,8 +8,9 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { MAX_INPUT_CODE_UNITS, parseDuration, type ParseResult } from '../../domain/duration';
+import { MAX_TIMERS } from '../../domain/timerSet';
 import { focusTimer } from '../../timer/focusTimer';
-import { useTimerActions } from '../../timer/useTimer';
+import { useTimerActions, useTimers } from '../../timer/useTimer';
 import styles from './CommandBar.module.css';
 import { ParsePreview, PREVIEW_ID } from './ParsePreview';
 
@@ -23,14 +24,19 @@ function parse(text: string): ParseResult {
 /** Entry form: live preview, Enter starts (when valid), Esc clears and blurs. */
 export function CommandBar() {
   const actions = useTimerActions();
+  const { timers } = useTimers();
   const inputId = useId();
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState(false);
+  const [refused, setRefused] = useState(false);
+  // The refusal message ends when a timer stops (and does not come back when the list fills again).
+  if (refused && timers.length < MAX_TIMERS) setRefused(false);
   const result = useMemo(() => parse(text), [text]);
 
   const onChange = (event: ChangeEvent<HTMLInputElement>): void => {
     setText(event.target.value);
     setInvalid(false);
+    setRefused(false);
   };
 
   const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -43,10 +49,14 @@ export function CommandBar() {
     const started = flushSync(() =>
       actions.start({ label: result.label, durationSeconds: result.seconds }),
     );
-    // A refused start ('full') keeps the text and the focus; the message for it comes with B16i.
-    if (started.status === 'full') return;
+    // A refused start ('full') keeps the text and the focus; the preview says why and the toast speaks.
+    if (started.status === 'full') {
+      setRefused(true);
+      return;
+    }
     setText('');
     setInvalid(false);
+    setRefused(false);
     focusTimer(started.id);
   };
 
@@ -55,6 +65,7 @@ export function CommandBar() {
     event.preventDefault();
     setText('');
     setInvalid(false);
+    setRefused(false);
     event.currentTarget.blur();
   };
 
@@ -83,7 +94,7 @@ export function CommandBar() {
           Start timer
         </button>
       </div>
-      <ParsePreview result={result} invalid={invalid} />
+      <ParsePreview result={result} invalid={invalid} full={refused} />
     </form>
   );
 }
