@@ -52,10 +52,9 @@ function mount(h: Harness) {
   );
 }
 
-describe('a capacity-1 build that adopts several stored timers (design 3.17.3 item 10)', () => {
+describe('a build that adopts several stored timers (design 3.17.3 item 10)', () => {
   it('holds all 3, renders 3 blocks with unique heading ids, lists the 2 ringing, and rings until the second Stop', () => {
     const h = createHarness(undefined, {
-      capacity: 1,
       timers: set(ring('tea', 2000), ring('rice', 1000), run('egg', 60_000)),
     });
     mount(h);
@@ -83,7 +82,6 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
 
   it('the alert is axe clean with two rows and names repeated timers apart', async () => {
     const h = createHarness(undefined, {
-      capacity: 1,
       timers: set(ring('tea', 2000), ring('tea', 1000)),
     });
     mount(h);
@@ -95,7 +93,6 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
 
   it('shows a late ring per row and Esc stops only the row that has focus', () => {
     const h = createHarness(undefined, {
-      capacity: 1,
       timers: set(ring('tea', 120_000), ring('rice', 1000), ring('egg', 500)),
     });
     mount(h);
@@ -122,7 +119,6 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
 
   it('+1 min on one row restarts only that timer', () => {
     const h = createHarness(undefined, {
-      capacity: 1,
       timers: set(ring('tea', 2000), ring('rice', 1000)),
     });
     mount(h);
@@ -133,7 +129,7 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
   });
 
   it('shows each missed note and dismisses them one at a time; the sound check shows once', () => {
-    const h = createHarness(undefined, { capacity: 1, timers: set(run('egg', 60_000)) });
+    const h = createHarness(undefined, { timers: set(run('egg', 60_000)) });
     mount(h);
     h.clock.advance(4_000_000);
     const text = JSON.stringify(
@@ -155,7 +151,6 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
   it('Space and Esc act on the timer whose block has focus; elsewhere they do nothing', async () => {
     const user = userEvent.setup();
     const h = createHarness(undefined, {
-      capacity: 1,
       timers: set(run('tea', 60_000), run('rice', 90_000)),
     });
     mount(h);
@@ -193,11 +188,10 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
     expect(h.services.timer.getSnapshot().timers.map((v) => v.id)).toEqual([ID(1)]);
   });
 
-  it('a start is refused with two held: the bar keeps its text, a chip moves no focus, nothing is recorded', async () => {
+  it('a start is refused with four held: the bar keeps its text, a chip moves no focus, nothing is recorded', async () => {
     const user = userEvent.setup();
     const h = createHarness(undefined, {
-      capacity: 1,
-      timers: set(run('tea', 60_000), run('rice', 90_000)),
+      timers: set(run('tea', 60_000), run('rice', 90_000), run('egg', 70_000), run('jam', 80_000)),
     });
     mount(h);
     const input = screen.getByRole('textbox');
@@ -214,7 +208,6 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
 
   it('focus view enters on the block that has focus', () => {
     const h = createHarness(undefined, {
-      capacity: 1,
       timers: set(run('tea', 60_000), run('rice', 90_000)),
     });
     mount(h);
@@ -227,9 +220,9 @@ describe('a capacity-1 build that adopts several stored timers (design 3.17.3 it
   });
 });
 
-describe('capacity 4 minute-left and actions', () => {
+describe('several timers: minute-left and actions', () => {
   it('announces the minute per timer once, forgets a stopped timer, and stopRinging passes through', () => {
-    const h = createHarness(undefined, { capacity: 4 });
+    const h = createHarness();
     mount(h);
     let a = '';
     act(() => {

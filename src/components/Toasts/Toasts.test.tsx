@@ -154,7 +154,7 @@ describe('Toasts', () => {
     const SPEC = { label: 'soup', durationSeconds: 60 };
     /** Four timers set, then one start refused per call (the clock moves past the repeat window each time). */
     function full() {
-      const h = createHarness(undefined, { capacity: 4 });
+      const h = createHarness();
       for (const label of ['a', 'b', 'c', 'd']) {
         act(() => {
           h.services.timer.start({ label, durationSeconds: 600 });

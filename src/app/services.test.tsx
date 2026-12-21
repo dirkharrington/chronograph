@@ -422,7 +422,7 @@ describe('AppServicesProvider', () => {
 
 describe('announcements with several timers (B16g)', () => {
   function setupTwo() {
-    const h = createHarness(undefined, { capacity: 4 });
+    const h = createHarness();
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
     const text = () => screen.getByTestId('live-announcer').textContent;
     const idOf = (name: string) =>
@@ -433,7 +433,7 @@ describe('announcements with several timers (B16g)', () => {
     return { h, result, text, idOf };
   }
 
-  it('(1) with one timer set the texts are the 1.21.0 ones, even at capacity 4', () => {
+  it('(1) with one timer set the texts are the 1.21.0 ones', () => {
     const { result, text, idOf } = setupTwo();
     act(() => result.current.pause(idOf('tea')));
     expect(text()).toBe('Paused');
@@ -483,7 +483,7 @@ describe('announcements with several timers (B16g)', () => {
   });
 
   it('(3) two timers crossing 1:00 in one tick give one message', () => {
-    const h = createHarness(undefined, { capacity: 4 });
+    const h = createHarness();
     const spy = vi.fn();
     renderHook(() => useMinuteLeftAnnouncement(h.services.timer, spy), { wrapper: h.Wrapper });
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
@@ -497,7 +497,7 @@ describe('announcements with several timers (B16g)', () => {
   });
 
   it('a lone crossing among several names only that timer', () => {
-    const h = createHarness(undefined, { capacity: 4 });
+    const h = createHarness();
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
     const text = () => screen.getByTestId('live-announcer').textContent;
     act(() => {

@@ -21,7 +21,7 @@ const NOW = 1_000_000;
 let h: Harness;
 
 function mount(options: { timers?: TimerSet } = {}) {
-  h = createHarness(undefined, { capacity: 4, ...options });
+  h = createHarness(undefined, { ...options });
   return render(
     <h.Wrapper>
       <CountdownBlock />

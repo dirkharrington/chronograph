@@ -16,6 +16,11 @@ export function formatClockTime(ms: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+type Change =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'joined'; readonly id: string }
+  | { readonly kind: 'left'; readonly name: string; readonly action: 'stopped' | 'extended' };
+
 /**
  * Modal alert shown while any timer is ringing. Esc (the dialog's cancel event) means Stop, never a bare close: with one
  * row it stops that timer, with several only the row that has focus.
@@ -38,32 +43,43 @@ export function TimesUpAlert() {
   const stopRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<Element | null>(null);
   // True while the latest Esc keydown was an auto-repeat: the cancel that follows it stops nothing (design 3.17.8).
+  const [lastAction, setLastAction] = useState<'stopped' | 'extended'>('stopped');
   const escRepeatRef = useRef(false);
-  const lastActionRef = useRef<'stopped' | 'extended'>('stopped');
-  const prevRowsRef = useRef<ReadonlyMap<string, string>>(new Map());
-  const [announcement, setAnnouncement] = useState('');
-
-  // The alert's own live region: the page's is inert behind the modal.
-  useEffect(() => {
-    const before = prevRowsRef.current;
+  // The ids at the last render and what changed, kept in state and worked out during render (like the Toasts
+  // `clearedAt`), so the announcement is built from the current names, never from a stale effect closure.
+  const idKey = rows.map((row) => row.id).join(',');
+  const [seen, setSeen] = useState<{
+    readonly key: string;
+    readonly names: ReadonlyMap<string, string>;
+    readonly change: Change;
+  }>({ key: '', names: new Map(), change: { kind: 'none' } });
+  if (seen.key !== idKey) {
+    const before = seen.names;
     const now = new Map(rows.map((row) => [row.id, names.get(row.id) as string]));
-    prevRowsRef.current = now;
-    if (before.size === 0 || now.size === 0) {
-      setAnnouncement('');
-      return;
+    let change: Change = { kind: 'none' };
+    if (before.size > 0 && now.size > 0) {
+      const joined = rows.find((row) => !before.has(row.id));
+      // The ids changed and none joined, so one left.
+      change =
+        joined !== undefined
+          ? { kind: 'joined', id: joined.id }
+          : {
+              kind: 'left',
+              name: [...before].find(([id]) => !now.has(id))![1],
+              action: lastAction,
+            };
     }
-    const joined = [...now].find(([id]) => !before.has(id));
-    if (joined !== undefined) {
-      setAnnouncement(`${joined[1]}: time's up. ${now.size} timers finished.`);
-      return;
-    }
-    // The ids changed and none joined, so one left.
-    const left = [...before].find(([id]) => !now.has(id))!;
-    const rest = now.size === 1 ? [...now.values()][0] : `${now.size} timers`;
-    const what = lastActionRef.current === 'stopped' ? 'stopped' : 'given one more minute';
-    setAnnouncement(`${left[1]} ${what}. ${rest} still ringing.`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the ids; names only change with them
-  }, [rows.map((row) => row.id).join(',')]);
+    setSeen({ key: idKey, names: now, change });
+  }
+  const change = seen.change;
+  let announcement = '';
+  if (change.kind === 'joined' && names.has(change.id)) {
+    announcement = `${names.get(change.id)}: time's up. ${rows.length} timers finished.`;
+  } else if (change.kind === 'left') {
+    const rest = rows.length === 1 ? names.get(rows[0]!.id) : `${rows.length} timers`;
+    const what = change.action === 'stopped' ? 'stopped' : 'given one more minute';
+    announcement = `${change.name} ${what}. ${rest} still ringing.`;
+  }
 
   /** Moves focus to the next row's Stop, else the previous one, before row `id` leaves (the last one just closes). */
   function moveFocusFrom(id: string): void {
@@ -128,7 +144,7 @@ export function TimesUpAlert() {
         const focused = document.activeElement
           ?.closest('[data-timer-id]')
           ?.getAttribute('data-timer-id');
-        lastActionRef.current = 'stopped';
+        setLastAction('stopped');
         for (const row of several ? rows.filter((item) => item.id === focused) : rows) {
           moveFocusFrom(row.id);
           stop(row.id);
@@ -184,7 +200,7 @@ export function TimesUpAlert() {
                           type="button"
                           className={styles['primary']}
                           onClick={() => {
-                            lastActionRef.current = 'stopped';
+                            setLastAction('stopped');
                             moveFocusFrom(row.id);
                             stop(row.id);
                           }}
@@ -195,7 +211,7 @@ export function TimesUpAlert() {
                           type="button"
                           className={styles['secondary']}
                           onClick={() => {
-                            lastActionRef.current = 'extended';
+                            setLastAction('extended');
                             moveFocusFrom(row.id);
                             addMinute(row.id);
                           }}

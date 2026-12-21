@@ -135,6 +135,7 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
         </div>
         <main className={styles['main']}>
           <CountdownBlock />
+          <Toasts pwa={pwa} />
           <div hidden={focusOn}>
             <CommandBar />
           </div>
@@ -151,7 +152,6 @@ export function App({ usePwa }: { readonly usePwa: () => PwaStatus }) {
         returnFocusRef={settingsButtonRef}
       />
       <TimesUpAlert />
-      <Toasts pwa={pwa} />
     </>
   );
 }

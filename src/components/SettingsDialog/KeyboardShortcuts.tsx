@@ -41,12 +41,15 @@ export function KeyboardShortcuts() {
         <dt className={styles['shortcutKeys']}>
           <Kbds keys={['Space']} />
         </dt>
-        <dd className={styles['shortcutAction']}>Pause or resume, when no button has focus.</dd>
+        <dd className={styles['shortcutAction']}>
+          Pause or resume. With several timers, the one you&apos;re in.
+        </dd>
         <dt className={styles['shortcutKeys']}>
           <Kbds keys={['Esc']} />
         </dt>
         <dd className={styles['shortcutAction']}>
-          Stop the timer. In focus view, leave focus view instead.
+          Stop the timer. With several timers, the one you&apos;re in. In focus view, leave focus
+          view instead.
         </dd>
         <dt className={styles['shortcutKeys']}>
           <Kbds keys={['Alt', 'Shift', 'F']} />

@@ -121,7 +121,7 @@ test.describe('keep the screen awake in focus view', () => {
     await startTimer(page, 'tea 5s');
     await page.clock.runFor(1000);
     expect(await log(page)).toEqual([]);
-    await page.getByRole('button', { name: 'Reset' }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click(); // a start adds a tile now (B16)
 
     await startTimer(page, 'tea 5s');
     await enterButton(page).click();

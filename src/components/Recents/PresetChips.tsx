@@ -1,4 +1,5 @@
 import { presetChipText } from '../../domain/presets';
+import { usePointerStartGuard } from '../../recents/pointerStartGuard';
 import { usePresets } from '../../presets/usePresets';
 import { flushSync } from 'react-dom';
 import type { StartResult } from '../../timer/timerController';
@@ -13,6 +14,7 @@ import styles from './Recents.module.css';
 export function PresetChips({ onStarted }: { onStarted: (result: StartResult) => void }) {
   const actions = useTimerActions();
   const { items } = usePresets();
+  const allowStart = usePointerStartGuard();
   if (items.length === 0) return null;
   return (
     <ul className={styles.chips} aria-label="Presets">
@@ -25,6 +27,8 @@ export function PresetChips({ onStarted }: { onStarted: (result: StartResult) =>
               className={styles.chip}
               title={text}
               onClick={() => {
+                // The second click of a double click lands here after the layout moved: ignore it (pointerStartGuard).
+                if (!allowStart()) return;
                 // flushSync, so the new timer's section is on the page when `onStarted` moves focus to it.
                 const result = flushSync(() =>
                   actions.start({ label: preset.label, durationSeconds: preset.durationSeconds }),
