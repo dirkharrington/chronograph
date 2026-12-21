@@ -8,7 +8,8 @@ import {
   type RecentTimer,
   type SavedTimer,
 } from '../domain/recents';
-import type { TimerSpec, TimerState } from '../domain/timerMachine';
+import type { ActiveTimerState, TimerSpec, TimerState } from '../domain/timerMachine';
+import { MAX_TIMERS, type ActiveTimer, type TimerSet } from '../domain/timerSet';
 import type {
   BackgroundRotation,
   DisplayPrefs,
@@ -355,26 +356,29 @@ function decodeActive(value: unknown): TimerState | null {
   return timer === null ? null : decodeState(timer, r['state']);
 }
 
-/** 'idle' has no persisted form (the key is removed), so encoding it throws and `AppStorage.write` drops the call. */
-function encodeActive(state: TimerState): unknown {
-  if (state.status === 'idle') throw new Error('idle is persisted by removing the key');
+/** The `timer` and `state` payload of a timer that exists; field by field, so nothing else can leak into storage. */
+function encodeTimerState(state: ActiveTimerState): { timer: unknown; state: unknown } {
   const timer = { label: state.timer.label, durationSeconds: state.timer.durationSeconds };
   switch (state.status) {
     case 'running':
       return {
-        version: 1,
         timer,
         state: { status: 'running', endsAtMs: state.endsAtMs, segmentMs: state.segmentMs },
       };
     case 'paused':
       return {
-        version: 1,
         timer,
         state: { status: 'paused', remainingMs: state.remainingMs, segmentMs: state.segmentMs },
       };
     case 'ringing':
-      return { version: 1, timer, state: { status: 'ringing', endedAtMs: state.endedAtMs } };
+      return { timer, state: { status: 'ringing', endedAtMs: state.endedAtMs } };
   }
+}
+
+/** 'idle' has no persisted form (the key is removed), so encoding it throws and `AppStorage.write` drops the call. */
+function encodeActive(state: TimerState): unknown {
+  if (state.status === 'idle') throw new Error('idle is persisted by removing the key');
+  return { version: 1, ...encodeTimerState(state) };
 }
 
 export const activeKey: PersistedKey<TimerState> = {
@@ -384,4 +388,53 @@ export const activeKey: PersistedKey<TimerState> = {
   decode: decodeActive,
   encode: encodeActive,
   fallback: { status: 'idle' },
+};
+
+// ---------------------------------------------------------------------------
+// timers (2.0.0, B16, ADR 0012)
+// ---------------------------------------------------------------------------
+function decodeTimerItem(value: unknown): ActiveTimer | null {
+  const r = exactRecord(value, ['id', 'timer', 'state']);
+  if (r === null) return null;
+  const { id } = r;
+  if (typeof id !== 'string' || !UUID.test(id)) return null;
+  const timer = decodeTimerSpec(r['timer']);
+  const state = timer === null ? null : decodeState(timer, r['state']);
+  return state === null ? null : { id: id.toLowerCase(), state: state as ActiveTimerState };
+}
+
+/** 1..MAX_TIMERS items, any invalid item rejects the key; ids are lower-cased and a repeated id keeps the first item. */
+function decodeTimers(value: unknown): TimerSet | null {
+  const r = exactRecord(value, ['version', 'items']);
+  if (r === null || r['version'] !== 1) return null;
+  const raw = r['items'];
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_TIMERS) return null;
+  const items: ActiveTimer[] = [];
+  const ids = new Set<string>();
+  for (const entry of raw as unknown[]) {
+    const item = decodeTimerItem(entry);
+    if (item === null) return null;
+    if (ids.has(item.id)) continue;
+    ids.add(item.id);
+    items.push(item);
+  }
+  return items;
+}
+
+/** An empty set has no persisted form (the key is removed), so encoding it throws and `AppStorage.write` drops the call. */
+function encodeTimers(set: TimerSet): unknown {
+  if (set.length === 0) throw new Error('no timers is persisted by removing the key');
+  return {
+    version: 1,
+    items: set.map((item) => ({ id: item.id, ...encodeTimerState(item.state) })),
+  };
+}
+
+export const timersKey: PersistedKey<TimerSet> = {
+  key: 'chronograph.timers',
+  currentVersion: 1,
+  migrations: {},
+  decode: decodeTimers,
+  encode: encodeTimers,
+  fallback: Object.freeze([]),
 };

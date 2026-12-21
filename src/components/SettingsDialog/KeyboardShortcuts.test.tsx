@@ -28,8 +28,11 @@ describe('KeyboardShortcuts', () => {
       ['Alt+1 to 9, 0', 'The same.'],
       ['/ or start typing', 'Go to the new timer box.'],
       ['Enter', 'Start the timer you typed.'],
-      ['Space', 'Pause or resume, when no button has focus.'],
-      ['Esc', 'Stop the timer. In focus view, leave focus view instead.'],
+      ['Space', "Pause or resume. With several timers, the one you're in."],
+      [
+        'Esc',
+        "Stop the timer. With several timers, the one you're in. In focus view, leave focus view instead.",
+      ],
       [
         'Alt+Shift+F',
         'Focus view: show only the timer and keep the screen on. The same keys leave it.',

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLayout } from '../../theme/breakpoints';
 import { useRecents } from '../../recents/useRecents';
+import { focusTimer } from '../../timer/focusTimer';
 import { CLEAR_BUTTON_ID, ClearRecents, ClearRecentsDialog } from './ClearRecents';
 import { PresetChips } from './PresetChips';
 import { RecentsGrid } from './RecentsGrid';
@@ -54,9 +55,6 @@ export function RecentsArea() {
     headingFocusFrom.current = null;
     if (from !== null && items.length < from) headingRef.current?.focus();
   });
-  const focusTimer = () =>
-    document.querySelector<HTMLElement>('section[aria-labelledby="timer-label"]')?.focus();
-
   const grid = <RecentsGrid focusHeading={focusHeading} />;
   let body;
   if (items.length === 0) {
@@ -95,7 +93,12 @@ export function RecentsArea() {
   }
   return (
     <section aria-labelledby="recents-heading" className={styles.area}>
-      <PresetChips onStarted={focusTimer} />
+      <PresetChips
+        onStarted={(result) => {
+          // A refused start leaves focus where it was; otherwise it goes to the timer's section (design 3.17.6).
+          if (result.status !== 'full') focusTimer(result.id);
+        }}
+      />
       {body}
       {confirming && canClear ? <ClearRecentsDialog onDone={onDialogDone} /> : null}
     </section>

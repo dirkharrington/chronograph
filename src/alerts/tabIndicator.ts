@@ -1,4 +1,5 @@
 import { remainingMs, type TimerState } from '../domain/timerMachine';
+import { leadTimer } from '../domain/timerSet';
 import type { Clock, Scheduler, VisibilitySource } from '../platform/types';
 import type { ProgressDirection, SettingsStore } from '../settings/settingsStore';
 import type { TimerController } from '../timer/timerController';
@@ -95,6 +96,9 @@ export function startTabIndicator(deps: {
   // undefined (not null) so the first apply() always pushes a badge, even null.
   let lastBadge: TabBadge | undefined;
   let lastState: TimerState | null = null;
+  // The state the icon and badge follow (contract 2.0.0): the lead timer's, or one constant idle state with none.
+  const IDLE: TimerState = { status: 'idle' };
+  const leadState = (): TimerState => leadTimer(timer.getSnapshot().timers)?.state ?? IDLE;
   let lastDirection: ProgressDirection | null = null;
   let handle: number | null = null;
 
@@ -104,7 +108,7 @@ export function startTabIndicator(deps: {
   };
   const apply = (): void => {
     disarm();
-    const { state } = timer.getSnapshot();
+    const state = leadState();
     lastState = state;
     lastDirection = settings.getSnapshot().progressDirection;
     const { icon, badge } = tabIndicatorFor(state, clock.now(), lastDirection);
@@ -124,7 +128,7 @@ export function startTabIndicator(deps: {
 
   apply();
   const unsubscribe = timer.subscribe(() => {
-    if (timer.getSnapshot().state !== lastState) apply();
+    if (leadState() !== lastState) apply();
   });
   // Changing the direction in Settings redraws at once; other settings changes are ignored.
   const unsubscribeSettings = settings.subscribe(() => {

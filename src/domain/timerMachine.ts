@@ -30,6 +30,9 @@ export type TimerEvent =
   | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number }
   | { readonly type: 'clearLabel' };
 
+/** The state of a timer that exists; 'idle' means no timers and is never an item of a TimerSet (contract 2.0.0). */
+export type ActiveTimerState = Exclude<TimerState, { status: 'idle' }>;
+
 const IDLE = { status: 'idle' } as const;
 
 /** A running timer may end at most segmentMs + this far from now before it is rebased (T2, ASVS 5.1.4). */
@@ -45,7 +48,9 @@ export interface LateRing {
 
 /** Late-ring rule: ringing and now - endedAtMs strictly greater than the threshold; else null. */
 export function lateRingAt(state: TimerState, now: number): LateRing | null {
-  if (state.status !== 'ringing' || now - state.endedAtMs <= LATE_RING_THRESHOLD_MS) return null;
+  if (state.status !== 'ringing') return null;
+  // A negative age (clock stepped back) means the ring began before the end, so it is not late.
+  if (now < state.endedAtMs || now - state.endedAtMs <= LATE_RING_THRESHOLD_MS) return null;
   return { endedAtMs: state.endedAtMs, ringStartedAtMs: now };
 }
 

@@ -121,6 +121,15 @@ export async function startTimer(page: Page, text: string): Promise<void> {
 }
 
 /**
+ * Stops one running or paused timer from its tile. With several timers every Stop button carries the timer's name
+ * ("Stop tea"); with one it is plain "Stop" (design 3.17.4), so the helper picks by how many tiles are on the page.
+ */
+export async function stopTimer(page: Page, label: string): Promise<void> {
+  const several = (await page.locator('section[data-timer-id]').count()) > 1;
+  await page.getByRole('button', { name: several ? `Stop ${label}` : 'Stop', exact: true }).click();
+}
+
+/**
  * Axe schedules its own timers inside the page, so the fake clock must be running (it hangs while paused).
  * `disabledRules` is for a browser defect only, with the reason at the call site; it is never a way to hide a finding.
  */

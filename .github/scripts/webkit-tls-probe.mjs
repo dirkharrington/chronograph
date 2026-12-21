@@ -5,7 +5,12 @@
 // Playwright upgrade that changes how WebKit reads the system trust store fails here by name rather than as a
 // service-worker timeout. CI only: WebKit is never installed on a developer machine.
 //
-// Two Node https servers listen on localhost on free ports:
+// Two Node https servers listen on 127.0.0.1 (loopback only) on free ports, and every client reaches them as
+// https://localhost:<port>/. Not listen('localhost'): Node binds the first address the resolver returns, which is ::1
+// in the Playwright container, while Node's client (and GLib's resolver, which WebKit uses) asks with AI_ADDRCONFIG,
+// gets only 127.0.0.1 there and was refused (run 50853283173: "server listens on ::1 ... ECONNREFUSED 127.0.0.1").
+// localhost always resolves to 127.0.0.1, so binding that serves every client; the leaf names both localhost and
+// 127.0.0.1.
 //   trusted    serves the e2e leaf (CHRONOGRAPH_E2E_TLS_CERT and CHRONOGRAPH_E2E_TLS_KEY, absolute paths)
 //   untrusted  serves the self-signed untrusted.crt and untrusted.key from the same folder
 // First Node itself checks that each server answers over TLS for `localhost` (trusted against ca.crt, untrusted
@@ -68,18 +73,24 @@ function startServer(cert, key) {
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, 'localhost', () => {
+    server.listen(0, '127.0.0.1', () => {
       const address = server.address();
       if (address === null || typeof address === 'string') {
         reject(new Error('no port'));
         return;
       }
-      resolve({ server, state, url: `https://localhost:${address.port}/` });
+      resolve({
+        server,
+        state,
+        url: `https://localhost:${address.port}/`,
+        address: address.address,
+      });
     });
   });
 }
 
 // Node's own TLS check (OpenSSL): the server answers for localhost with a chain that verifies against `ca`.
+// Resolves to null when it does, or to what went wrong (an Error, or fixed text), for detail() to print.
 function nodeReaches(url, ca) {
   return new Promise((resolve) => {
     const request = get(url, { ca, timeout: TIMEOUT_MS }, (response) => {
@@ -88,12 +99,28 @@ function nodeReaches(url, ca) {
       response.on('data', (chunk) => {
         body += chunk;
       });
-      response.on('end', () => resolve(response.statusCode === 200 && body.includes(MARKER)));
+      response.on('end', () =>
+        resolve(
+          response.statusCode === 200 && body.includes(MARKER)
+            ? null
+            : `status ${String(response.statusCode)} or the marker is missing`,
+        ),
+      );
     });
     // Node only reports the timeout; without destroy() the request would stay open and this promise might never settle.
     request.on('timeout', () => request.destroy(new Error('timeout')));
-    request.on('error', () => resolve(false));
+    request.on('error', (error) => resolve(error));
   });
+}
+
+// One FAIL line per server Node could not reach, then the error through detail() (sanitised: an error message such
+// as "connect ECONNREFUSED 127.0.0.1:41234" or "self-signed certificate", never file contents), with the address
+// the server listens on and Node's version, so a failure names its cause in the log.
+function nodeFailure(name, server, problem) {
+  line(`FAIL ${name}: Node could not reach its probe server over TLS for localhost`);
+  const reason =
+    problem instanceof Error ? `${problem.code ?? 'error'} ${problem.message}` : String(problem);
+  detail(`server listens on ${server.address}; node ${process.version}; ${reason}`);
 }
 
 let exitCode = 0;
@@ -113,7 +140,9 @@ try {
     untrusted.url,
     readFileSync(join(folder, 'untrusted.crt')),
   );
-  if (!nodeTrusted || !nodeUntrusted) {
+  if (nodeTrusted !== null) nodeFailure('trusted', trusted, nodeTrusted);
+  if (nodeUntrusted !== null) nodeFailure('untrusted', untrusted, nodeUntrusted);
+  if (nodeTrusted !== null || nodeUntrusted !== null) {
     line(
       'FAIL a probe server does not answer over TLS for localhost (Node check), so WebKit was not asked',
     );

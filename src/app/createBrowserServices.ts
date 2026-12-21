@@ -175,11 +175,11 @@ export function createBrowserServices(
     scheduler,
     visibility,
     storage,
-    onRingStart: (timer) => alarm.ring(timer),
-    onRingStop: () => alarm.silence(),
+    newId: () => win.crypto.randomUUID(),
+    onRingingChange: (ringing) => alarm.update(ringing),
   });
   // Runs synchronously from the timer change, so a Start click's activation is still live (design 3.13.2).
-  const syncArmed = (): void => audio.setArmed(controller.getSnapshot().state.status !== 'idle');
+  const syncArmed = (): void => audio.setArmed(controller.getSnapshot().timers.length > 0);
   syncArmed();
   // Runs for the page's life, like keep-awake (design 3.16).
   startTabIndicator({
@@ -201,7 +201,7 @@ export function createBrowserServices(
     dispose() {
       unsubscribeArmed();
       controller.dispose();
-      alarm.silence();
+      alarm.update([]);
     },
   };
   const focusView = createFocusViewStore({ fullscreen: createFullscreenPort(win.document), clock });

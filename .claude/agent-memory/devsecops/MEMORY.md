@@ -44,6 +44,7 @@
 - [B29c WebKit offline review](b29c_webkit_offline_review.md) — 377f8ea PASS; shim removal checks; framed.spec route.fetch not a risk
 - [B27 toast placement review](b27_toast_placement_review.md) — 0530b1e PASS WITH NOTES; pointer-events pass-through method; no phone e2e clicks update toast
 - [CI test-speed review](ci_test_speed_review.md) — ed9b3e6 PASS WITH NOTES (bg install before signatures Low, newline Info); both closed at b62c35a PASS; 30a9fd5 3-job split + aggregate check PASS WITH NOTES; 02a8ab0 shards + static/unit split PASS; 2c6191a 6+3 shards PASS; 209cf2b shard-balance PASS; e3b16f3 unit-app/unit-tools split PASS; 435b4e3 weighted shards PASS; 3830c5f phone weights PASS; 2db0ad3 lint-job split PASS WITH NOTES
+- [WebKit container build](webkit_container_build.md) — e4de2f5 built: image has no sudo/shellcheck, runner.temp host-path trap, CI proof lines
 - [Playwright image review](playwright_image_review.md) — f07e31c PASS WITH NOTES, 0607be9 PASS, c5caed7 PASS (Dependabot note); MCR digest HEAD method; ruby YAML diff
 - [B29a probe output review](b29a_probe_output_review.md) — aad24df PASS WITH NOTES (v1 `##[` mid-line Low); closed at 51a472c PASS
 - [Dependabot TS7 ignore review](dependabot_ts7_ignore_review.md) — 22e6ffb PASS; ignore also filters security updates; YAML dict-equality comment-only check

@@ -10,6 +10,11 @@ import {
 } from './fixtures';
 
 const bar = (page: Page) => page.getByRole('textbox', { name: 'Set a timer' });
+/** Stops the one running timer, if any: a start now adds a tile instead of replacing it (B16). */
+async function stopRunning(page: Page): Promise<void> {
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  if ((await stop.count()) > 0) await stop.click();
+}
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 
 async function recordPrevented(page: Page) {
@@ -31,14 +36,19 @@ test.describe('Alt+Shift+digit on Windows', () => {
     test.skip(isPhone(info.project.name), 'Keys are a desktop keyboard feature (design 2.3)');
     await openApp(page);
     await startTimer(page, 'tea 4m');
+    await stopRunning(page);
     await startTimer(page, 'nap 20m');
+    await stopRunning(page);
     await startTimer(page, 'sip 1m');
-    // Order: sip, nap, tea. Alt+Shift+1 restarts the first.
+    await stopRunning(page);
+    // Order: sip, nap, tea. Alt+Shift+2 restarts the second.
     await page.keyboard.press('Alt+Shift+Digit2');
     await expect(heading(page, 'nap')).toBeVisible();
+    await stopRunning(page);
     await page.keyboard.press('Alt+Shift+Digit1');
     await expect(heading(page, 'nap')).toBeVisible(); // nap moved to the front, so card 1 is nap
 
+    await stopRunning(page);
     await bar(page).focus();
     await bar(page).pressSequentially('tea');
     await page.keyboard.press('Alt+Shift+Digit2');
@@ -53,8 +63,11 @@ test.describe('Alt+Shift+digit on Windows', () => {
     test.skip(isPhone(info.project.name), 'Keys are a desktop keyboard feature (design 2.3)');
     await openApp(page);
     await startTimer(page, 'tea 4m');
+    await stopRunning(page);
     await startTimer(page, 'nap 20m');
+    await stopRunning(page);
     await startTimer(page, 'sip 1m');
+    await stopRunning(page);
     await page.getByRole('button', { name: 'Pin tea, 4 min' }).click();
     await page.keyboard.press('Alt+Shift+Digit1');
     await expect(heading(page, 'tea')).toBeVisible();

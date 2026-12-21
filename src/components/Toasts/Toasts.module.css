@@ -1,5 +1,11 @@
-/* Starts below the top bar. The region ignores the pointer so the space around a toast stays clickable. */
+/* No box of its own: it sits in the page grid (App puts it in main), so an empty region adds no gap, and the floating
+   toasts are fixed to the viewport. */
 .region {
+  display: contents;
+}
+
+/* Starts below the top bar. It ignores the pointer so the space around a toast stays clickable. */
+.floating {
   position: fixed;
   inset-block-start: calc(var(--bar-height) + var(--space-2));
   inset-inline-end: var(--space-4);
@@ -24,6 +30,11 @@
   color: var(--color-text);
   font-size: var(--font-size-sm);
   pointer-events: auto;
+}
+
+/* "4 timers are going": in the page flow, so it never covers a tile control (design 3.17.7). */
+.inline {
+  justify-self: start;
 }
 
 .actions {
@@ -60,18 +71,18 @@
 
 @media (max-width: 639.98px) {
   /* Phones: at the bottom, clear of the safe area, so the countdown and controls stay uncovered (B27). */
-  .region {
+  .floating {
     inset-block: auto calc(var(--space-4) + env(safe-area-inset-bottom));
     inset-inline: var(--space-4);
     align-items: stretch;
   }
 
   /* The toast text is not interactive and may sit over the Recent handle: let taps through; the buttons still work. */
-  .toast {
+  .floating .toast {
     pointer-events: none;
   }
 
-  .actions {
+  .floating .actions {
     pointer-events: auto;
   }
 }

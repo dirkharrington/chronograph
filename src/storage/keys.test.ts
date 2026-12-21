@@ -4,7 +4,15 @@ import type { TimerState } from '../domain/timerMachine';
 import type { RecentTimer } from '../domain/recents';
 import type { StoredSettings } from '../settings/settingsStore';
 import { DEFAULT_PRESETS } from '../domain/presets';
-import { activeKey, displayKey, pinsKey, presetsKey, recentsKey, settingsKey } from './keys';
+import {
+  activeKey,
+  displayKey,
+  pinsKey,
+  presetsKey,
+  recentsKey,
+  settingsKey,
+  timersKey,
+} from './keys';
 
 const ID1 = '6f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f';
 const ID2 = '0b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
@@ -516,5 +524,132 @@ describe('presetsKey (1.13.0)', () => {
   it('the built-ins are 1, 3, 5, 10 and 25 min with valid ids', () => {
     expect(DEFAULT_PRESETS.map((p) => p.durationSeconds)).toEqual([60, 180, 300, 600, 1500]);
     expect(presetsKey.decode(presetsKey.encode(DEFAULT_PRESETS))).toEqual(DEFAULT_PRESETS);
+  });
+});
+
+describe('timersKey (2.0.0)', () => {
+  const ID3 = '10000003-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
+  const ID4 = '10000004-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
+  const ID5 = '10000005-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
+  const runningItem = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    timer,
+    state: { status: 'running', endsAtMs: 5000, segmentMs: 240_000 },
+    ...over,
+  });
+  const pausedItem = (id: string) => ({
+    id,
+    timer: { label: null, durationSeconds: 900 },
+    state: { status: 'paused', remainingMs: 600_000, segmentMs: 900_000 },
+  });
+  const ringingItem = (id: string) => ({
+    id,
+    timer,
+    state: { status: 'ringing', endedAtMs: 7 },
+  });
+  const payload = (...items: unknown[]) => ({ version: 1, items });
+
+  it('has the contract shape and a frozen empty fallback', () => {
+    expect(timersKey.key).toBe('chronograph.timers');
+    expect(timersKey.currentVersion).toBe(1);
+    expect(timersKey.migrations).toEqual({});
+    expect(timersKey.fallback).toEqual([]);
+    expect(Object.isFrozen(timersKey.fallback)).toBe(true);
+  });
+
+  it('round-trips running, paused and ringing items in order', () => {
+    const raw = payload(runningItem(ID1), pausedItem(ID2), ringingItem(ID3));
+    const set = timersKey.decode(raw) ?? [];
+    expect(set.map((t) => t.state.status)).toEqual(['running', 'paused', 'ringing']);
+    expect(set[0]?.state.timer).toEqual(timer);
+    expect(timersKey.encode(set)).toEqual(raw);
+  });
+
+  it('accepts 4 items and rejects 5 and none', () => {
+    expect(
+      timersKey.decode(
+        payload(runningItem(ID1), runningItem(ID2), runningItem(ID3), runningItem(ID4)),
+      ),
+    ).toHaveLength(4);
+    expect(
+      timersKey.decode(
+        payload(
+          runningItem(ID1),
+          runningItem(ID2),
+          runningItem(ID3),
+          runningItem(ID4),
+          runningItem(ID5),
+        ),
+      ),
+    ).toBeNull();
+    expect(timersKey.decode(payload())).toBeNull();
+    expect(timersKey.decode({ version: 1, items: 'x' })).toBeNull();
+  });
+
+  it('rejects the whole key for one bad item, an extra key, a wrong version or a non-record', () => {
+    const good = runningItem(ID1);
+    expect(timersKey.decode(payload(good, runningItem('nope')))).toBeNull();
+    expect(timersKey.decode(payload(good, runningItem(ID2, { id: 7 })))).toBeNull();
+    expect(timersKey.decode(payload(good, runningItem(ID2, { pinned: true })))).toBeNull();
+    expect(timersKey.decode(payload(good, { id: ID2, timer }))).toBeNull();
+    expect(
+      timersKey.decode(
+        payload(good, runningItem(ID2, { timer: { label: 'tea', durationSeconds: 0 } })),
+      ),
+    ).toBeNull();
+    expect(
+      timersKey.decode(payload(good, runningItem(ID2, { state: { status: 'idle' } }))),
+    ).toBeNull();
+    expect(
+      timersKey.decode(
+        payload(good, runningItem(ID2, { timer: { label: 'te\u202ea', durationSeconds: 5 } })),
+      ),
+    ).toBeNull();
+    expect(timersKey.decode(payload(good, 'x'))).toBeNull();
+    expect(timersKey.decode({ ...payload(good), extra: 1 })).toBeNull();
+    expect(timersKey.decode({ version: 2, items: [good] })).toBeNull();
+    expect(timersKey.decode(null)).toBeNull();
+  });
+
+  it('applies the activeKey state rules to each item (positive control: the same item with remaining <= segment passes)', () => {
+    const paused = (remainingMs: number) => ({
+      id: ID2,
+      timer,
+      state: { status: 'paused', remainingMs, segmentMs: 240_000 },
+    });
+    expect(timersKey.decode(payload(paused(240_000)))).toHaveLength(1);
+    expect(timersKey.decode(payload(paused(240_001)))).toBeNull();
+  });
+
+  it('lower-cases ids and drops a repeated id, keeping the first item', () => {
+    const set = timersKey.decode(
+      payload(
+        runningItem(ID1.toUpperCase()),
+        runningItem(ID1, { timer: { label: 'eggs', durationSeconds: 300 } }),
+        runningItem(ID2),
+      ),
+    );
+    expect(set?.map((t) => t.id)).toEqual([ID1, ID2]);
+    expect(set?.[0]?.state.timer.label).toBe('tea');
+  });
+
+  it('allows two timers with the same label and duration', () => {
+    expect(timersKey.decode(payload(runningItem(ID1), runningItem(ID2)))).toHaveLength(2);
+  });
+
+  it('encode throws for an empty set and copies only known fields', () => {
+    expect(() => timersKey.encode([])).toThrow();
+    const dirty = {
+      id: ID1,
+      extra: 1,
+      state: {
+        status: 'running',
+        timer: { label: 'tea', durationSeconds: 240, extra: 1 },
+        endsAtMs: 5000,
+        segmentMs: 240_000,
+        extra: 1,
+      },
+    };
+    expect(timersKey.encode([dirty as never])).toEqual(payload(runningItem(ID1)));
   });
 });

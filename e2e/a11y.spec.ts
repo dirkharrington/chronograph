@@ -63,7 +63,9 @@ test.describe('axe in each state', () => {
       // Focus view shows at once but fullscreen is granted a moment later and resizes the viewport; scan only after
       // it has settled (focus-view.spec.ts polls the same), so axe never runs against a page that is still resizing.
       await expect
-        .poll(() => page.evaluate<boolean>('document.fullscreenElement === document.documentElement'))
+        .poll(() =>
+          page.evaluate<boolean>('document.fullscreenElement === document.documentElement'),
+        )
         .toBe(true);
       await expectNoAxeViolations(page);
     });
@@ -300,6 +302,44 @@ test.describe('axe in each state', () => {
       await startTimer(page, 'tea 4m');
       await page.clock.runFor(1000);
       await expect(page.getByTestId('sound-check-notice')).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
+
+  // B16k: several timers. Seeded theme, so the page is in it from the first paint.
+  const themed = (theme: 'light' | 'dark') => ({
+    'chronograph.settings': {
+      version: 1,
+      soundId: 'chime',
+      volume: 70,
+      backgroundId: 'plain',
+      theme,
+      notificationsEnabled: false,
+    },
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    for (const specs of [
+      ['tea 4m', 'rice 2m'],
+      ['tea 4m', 'rice 2m', 'egg 6m', 'soup 5m'],
+    ] as const) {
+      test(`${String(specs.length)} timers running (${theme})`, async ({ page }) => {
+        await openApp(page, { seed: themed(theme) });
+        for (const spec of specs) await startTimer(page, spec);
+        await expect(page.locator('section[data-timer-id]')).toHaveCount(specs.length);
+        await expect(page.locator('h1#timers-heading')).toHaveText(
+          `${String(specs.length)} timers`,
+        );
+        await expectNoAxeViolations(page);
+      });
+    }
+
+    test(`the alert with two rows (${theme})`, async ({ page }) => {
+      await openApp(page, { seed: themed(theme) });
+      await startTimer(page, 'tea 1m');
+      await startTimer(page, 'rice 2m');
+      await page.clock.runFor(120_000);
+      await expect(page.getByTestId('times-up-row')).toHaveCount(2);
       await expectNoAxeViolations(page);
     });
   }

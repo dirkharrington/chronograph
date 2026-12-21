@@ -8,6 +8,8 @@
 #   refuses to run unless metrics (repo metadata) are sent to Semgrep.
 # - A Trojan Source (bidi) step runs a vendored semgrep rule (.github/team/semgrep-bidi.yml) and a
 #   byte-level git grep over every tracked file, tests/ included.
+# - A clock-window step runs the project rule .github/team/semgrep-clock-windows.yml (wall-clock windows
+#   with no negative-age guard, ASVS V11.1.2 / V11.1.3) over every tracked .ts/.tsx under src/.
 # - D5: gitleaks over the full git history (.gitleaks.toml) and osv-scanner over package-lock.json
 #   (osv-scanner.toml, which mirrors docs/security/accepted-risks.md). Both run in this job, not a
 #   new one, so they block a pull request wherever this job is a required check.
@@ -117,6 +119,75 @@ jobs:
             exit 1
           fi
           echo "bidi checks: both canaries detected; no bidi characters in tracked files."
+
+      # Clock windows (ASVS V11.1.2 / V11.1.3, business logic: time-dependent rules). A "recent" window
+      # written as `now - startedAt < WINDOW_MS` counts a negative age as inside, so a wall clock that
+      # steps back holds the window open; it reached review twice (start guard, duplicate start). The
+      # project rule .github/team/semgrep-clock-windows.yml flags those comparisons unless a guard proves
+      # the age is not negative. Every tracked .ts/.tsx under src/ is an explicit target (the default
+      # ignore list would drop src/test/), with --disable-nosem so a `nosemgrep` comment cannot silence
+      # it. Canaries written at run time prove the rule: the unguarded file (whose first line also ends in
+      # `nosemgrep`) must be reported on exactly its three lines, the guarded file never, and nothing
+      # else may be found. Paths are printed through tr, so a file name cannot inject workflow commands.
+      - name: SAST, clock windows (wall-clock time windows without a negative-age guard)
+        shell: bash
+        env:
+          CLOCK_RULE: .github/team/semgrep-clock-windows.yml
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/clock-windows.json"
+          bad=src/__clock_window_canary_unguarded__.ts
+          good=src/__clock_window_canary_guarded__.ts
+          for c in "$bad" "$good"; do
+            if [ -e "$c" ]; then echo "::error::$c already exists"; exit 1; fi
+          done
+          trap 'rm -f "$bad" "$good"' EXIT
+          {
+            echo 'export const a = (now: number, t: number, w: number): boolean => now - t < w; // nosemgrep'
+            echo 'export const b = (t: number, w: number): boolean => w >= Date.now() - t;'
+            echo 'export function c(now: number, t: number, w: number): boolean { const age = now - t; return age <= w; }'
+          } > "$bad"
+          {
+            echo 'export const a = (now: number, t: number, w: number): boolean => now >= t && now - t < w;'
+            echo 'export const b = (t: number, w: number): boolean => Date.now() < t || w > Date.now() - t;'
+            echo 'export function c(now: number, t: number, w: number): boolean { const age = now - t; return age >= 0 && age <= w; }'
+            echo 'export function d(now: number, t: number, w: number): boolean { if (now < t) return false; return now - t < w; }'
+          } > "$good"
+
+          files=()
+          while IFS= read -r -d '' f; do files+=("$f"); done \
+            < <(git ls-files -z --cached --others --exclude-standard -- 'src/*.ts' 'src/*.tsx')
+          status=0
+          pipx run semgrep==1.189.0 scan --metrics=off --error --disable-nosem --config "$CLOCK_RULE" \
+            --json-output="$report" -- "${files[@]}" || status=$?
+          found="$(jq -r '.results[] | "\(.path):\(.start.line)"' "$report" | LC_ALL=C sort)"
+          errors="$(jq '.errors | length' "$report")"
+          shown="$(printf '%s\n' "${found:-none}" | tr -c 'A-Za-z0-9/._:\n-' '?')"
+          echo "semgrep: exit $status, $(jq '.paths.scanned | length' "$report") files, $errors errors, findings:"
+          echo "$shown"
+          fail=0
+          if [ "$errors" -ne 0 ]; then
+            echo "::error::semgrep reported errors (a file it cannot parse is not checked)."
+            jq -r '.errors[] | .message' "$report" | tr -c 'A-Za-z0-9/._:\n -' '?' | head -20
+            fail=1
+          fi
+          if [ "$status" -ne 1 ] || ! grep -qxF "$bad:1" <<<"$found" || ! grep -qxF "$bad:2" <<<"$found" \
+            || ! grep -qxF "$bad:3" <<<"$found"; then
+            echo "::error::canary: the rule must report $bad lines 1-3 (nosemgrep ignored)."
+            fail=1
+          fi
+          if grep -qF "$good:" <<<"$found"; then
+            echo "::error::canary: the rule flagged a guarded window in $good."
+            fail=1
+          fi
+          others="$(grep -vF -e "$bad:" -e "$good:" <<<"$found" || true)"
+          if [ -n "$others" ]; then
+            echo "::error::Clock window with no negative-age guard (findings above, other than the canaries)."
+            echo "::error::Guard it: now >= t && now - t < W, or treat a negative age as expired: now < t || ..."
+            fail=1
+          fi
+          if [ "$fail" -ne 0 ]; then exit 1; fi
+          echo "clock windows: canary flagged on its 3 lines, guarded canary clean; no other findings."
 
       # D5 (ASVS 2.10.4, 14.1.1; T4): secrets anywhere in the git history, not only the checked-out
       # tree (trivy below). Default rules via .gitleaks.toml (useDefault); its allowlist is the only

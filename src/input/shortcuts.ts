@@ -1,3 +1,5 @@
+import type { ActiveTimer } from '../domain/timerSet';
+
 // Same union as TimerState['status'] in contracts/modules.md. Declared here because
 // src/domain/timerMachine.ts (F2) is not merged yet; structural typing keeps them compatible.
 type TimerStatus = 'idle' | 'running' | 'paused' | 'ringing';
@@ -78,3 +80,22 @@ export function restartKeyShortcuts(index: number, altDigits: boolean): string |
   const n = (index + 1) % 10;
   return altDigits ? `Alt+Shift+${n} Alt+${n}` : `Alt+Shift+${n}`;
 }
+
+/**
+ * The timer Space and Esc act on (design 3.17.5). One timer: that timer, whatever has focus. Several: the one whose id
+ * is `focusedId` (the `data-timer-id` of the tile holding the event target), else none. No timers: none.
+ */
+export function shortcutTimer<T extends ActiveTimer>(
+  timers: readonly T[],
+  focusedId: string | null,
+): T | null {
+  if (timers.length === 1) return timers[0]!;
+  if (focusedId === null) return null;
+  return timers.find((timer) => timer.id === focusedId) ?? null;
+}
+
+/**
+ * An Esc that would stop a timer is dropped for this long after the number of timers drops for any reason, so a double
+ * Esc stops one timer and an Esc meant for a timer another tab just stopped never reaches the one left (3.17.5).
+ */
+export const ESC_STOP_GRACE_MS = 1_000;

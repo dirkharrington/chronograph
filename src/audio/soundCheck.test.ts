@@ -7,7 +7,12 @@ import {
   type SoundCheckInput,
 } from './soundCheck';
 
-const DESKTOP: DeviceTraits = { appleTouch: false, mobile: false, audioSession: false, altDigitsTaken: false };
+const DESKTOP: DeviceTraits = {
+  appleTouch: false,
+  mobile: false,
+  audioSession: false,
+  altDigitsTaken: false,
+};
 const CLEAN: SoundCheckInput = Object.freeze({
   audioStatus: 'ready',
   volume: 70,
@@ -44,12 +49,21 @@ describe('soundCheck', () => {
     ['volume-zero', { ...CLEAN, volume: 0 }, { ...CLEAN, volume: 1 }],
     [
       'ios-silent-switch',
-      { ...CLEAN, device: { appleTouch: true, mobile: true, audioSession: false, altDigitsTaken: false } },
-      { ...CLEAN, device: { appleTouch: true, mobile: true, audioSession: true, altDigitsTaken: false } },
+      {
+        ...CLEAN,
+        device: { appleTouch: true, mobile: true, audioSession: false, altDigitsTaken: false },
+      },
+      {
+        ...CLEAN,
+        device: { appleTouch: true, mobile: true, audioSession: true, altDigitsTaken: false },
+      },
     ],
     [
       'mobile-background',
-      { ...CLEAN, device: { appleTouch: false, mobile: true, audioSession: false, altDigitsTaken: false } },
+      {
+        ...CLEAN,
+        device: { appleTouch: false, mobile: true, audioSession: false, altDigitsTaken: false },
+      },
       CLEAN,
     ],
     [
@@ -59,8 +73,14 @@ describe('soundCheck', () => {
     ],
     [
       'apple-volume-hint',
-      { ...CLEAN, device: { appleTouch: true, mobile: true, audioSession: true, altDigitsTaken: false } },
-      { ...CLEAN, device: { appleTouch: true, mobile: true, audioSession: false, altDigitsTaken: false } },
+      {
+        ...CLEAN,
+        device: { appleTouch: true, mobile: true, audioSession: true, altDigitsTaken: false },
+      },
+      {
+        ...CLEAN,
+        device: { appleTouch: true, mobile: true, audioSession: false, altDigitsTaken: false },
+      },
     ],
   ];
 
@@ -115,7 +135,12 @@ describe('soundCheck', () => {
       volume: 0,
       notificationsEnabled: true,
       notifyPermission: 'denied',
-      device: Object.freeze({ appleTouch: true, mobile: true, audioSession: false, altDigitsTaken: false }),
+      device: Object.freeze({
+        appleTouch: true,
+        mobile: true,
+        audioSession: false,
+        altDigitsTaken: false,
+      }),
     });
     expect(ids(input)).toEqual([
       'locked',

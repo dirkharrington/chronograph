@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppServicesProvider } from '../../app/services';
 import { formatClock } from '../../domain/duration';
 import { activeKey } from '../../storage/keys';
+import { createFakeUuids } from '../../test/fakes/fakeIds';
 import { createHarness, type Harness } from '../../test/fakes/services';
 import { createTimerController } from '../../timer/timerController';
 import { CountdownBlock } from './CountdownBlock';
@@ -74,11 +75,11 @@ describe('CountdownBlock', () => {
     expect(document.title).toBe('3:00 · tea · Chronograph');
 
     await user.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(h.services.timer.getSnapshot().state.status).toBe('paused');
+    expect(h.state().status).toBe('paused');
     expect(screen.getByTestId('countdown-digits')).toHaveTextContent('4:00');
 
     act(() => {
-      h.services.timer.stop();
+      h.services.timer.stop(h.first().id);
     });
     expect(document.title).toBe('Chronograph');
     expect(screen.getByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument();
@@ -92,7 +93,7 @@ describe('CountdownBlock', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Timer' })).toBeInTheDocument();
     expect(document.title).toBe('1:30 · Chronograph');
     act(() => {
-      h.services.timer.pause();
+      h.services.timer.pause(h.first().id);
     });
     expect(document.title).toBe('Paused · 1:30');
   });
@@ -126,7 +127,7 @@ describe('CountdownBlock', () => {
     act(() => {
       h.scheduler.advance(5_000);
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(h.state().status).toBe('ringing');
     expect(screen.getByTestId('countdown-digits')).toHaveTextContent('0:00');
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
     expect(screen.queryByRole('button')).toBeNull();
@@ -138,7 +139,7 @@ describe('CountdownBlock', () => {
     expect(document.title).toBe("Time's up: tea");
     // Silence restores the flasher base before the effect runs for the next state.
     act(() => {
-      h.services.timer.stop();
+      h.services.timer.stop(h.first().id);
     });
     expect(document.title).toBe('Chronograph');
   });
@@ -153,9 +154,9 @@ describe('CountdownBlock', () => {
     });
     document.title = "Time's up: tea";
     act(() => {
-      h.services.timer.addMinute();
+      h.services.timer.addMinute(h.first().id);
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expect(h.state().status).toBe('running');
     expect(document.title).toBe('1:00 · tea · Chronograph');
   });
 
@@ -187,8 +188,8 @@ describe('CountdownBlock', () => {
     });
     const timer = createTimerController({
       ...h.services,
-      onRingStart: () => undefined,
-      onRingStop: () => undefined,
+      newId: createFakeUuids(),
+      onRingingChange: () => undefined,
     });
     document.title = 'Flashing';
     render(
@@ -196,7 +197,7 @@ describe('CountdownBlock', () => {
         <CountdownBlock />
       </AppServicesProvider>,
     );
-    expect(timer.getSnapshot().state.status).toBe('ringing');
+    expect(timer.getSnapshot().timers[0]?.state.status).toBe('ringing');
     expect(document.title).toBe('Flashing');
   });
 
@@ -232,8 +233,8 @@ describe('CountdownBlock', () => {
       });
       const timer = createTimerController({
         ...h.services,
-        onRingStart: () => undefined,
-        onRingStop: () => undefined,
+        newId: createFakeUuids(),
+        onRingingChange: () => undefined,
       });
       render(
         <AppServicesProvider services={{ ...h.services, timer }}>
@@ -259,8 +260,8 @@ describe('CountdownBlock', () => {
       });
       const timer = createTimerController({
         ...h.services,
-        onRingStart: () => undefined,
-        onRingStop: () => undefined,
+        newId: createFakeUuids(),
+        onRingingChange: () => undefined,
       });
       return {
         endedAtMs,
@@ -298,8 +299,8 @@ describe('CountdownBlock', () => {
       });
       const timer = createTimerController({
         ...h.services,
-        onRingStart: () => undefined,
-        onRingStop: () => undefined,
+        newId: createFakeUuids(),
+        onRingingChange: () => undefined,
       });
       render(
         <AppServicesProvider services={{ ...h.services, timer }}>
@@ -323,10 +324,10 @@ describe('CountdownBlock adjust row (B1)', () => {
       h.services.timer.start(TEA);
     });
     const names = () => screen.getAllByRole('button').map((b) => b.textContent);
-    expect(names()).toEqual(['Clear label tea', 'Pause', 'Reset', MINUS, '+1 min']);
+    expect(names()).toEqual(['Clear label tea', 'Pause', 'Reset', 'Stop', MINUS, '+1 min']);
     expect(group()).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Pause' }));
-    expect(names()).toEqual(['Clear label tea', 'Resume', 'Reset', MINUS, '+1 min']);
+    expect(names()).toEqual(['Clear label tea', 'Resume', 'Reset', 'Stop', MINUS, '+1 min']);
   });
 
   it('shows neither button when idle, idle with a missed note, or ringing', () => {
@@ -343,7 +344,7 @@ describe('CountdownBlock adjust row (B1)', () => {
     h.services.timer.start({ label: 'x', durationSeconds: 10 });
     h.scheduler.advance(10_000);
     render(ui());
-    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(h.state().status).toBe('ringing');
     none();
   });
 
@@ -356,7 +357,7 @@ describe('CountdownBlock adjust row (B1)', () => {
     const spy = vi.spyOn(h.services.timer, 'adjust');
     await user.click(screen.getByRole('button', { name: '+1 min' }));
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith(60_000);
+    expect(spy).toHaveBeenCalledWith(h.first().id, 60_000);
     expect(digits()).toHaveTextContent('5:00');
     await user.click(screen.getByRole('button', { name: MINUS }));
     expect(digits()).toHaveTextContent('4:00');
@@ -443,7 +444,7 @@ describe('CountdownBlock clear label (B22)', () => {
     render(ui());
     act(() => {
       h.services.timer.start(TEA);
-      h.services.timer.pause();
+      h.services.timer.pause(h.first().id);
     });
     await user.click(screen.getByRole('button', { name: 'Clear label tea' }));
     expect(screen.getByTestId('paused-badge')).toBeInTheDocument();
@@ -465,7 +466,7 @@ describe('CountdownBlock clear label (B22)', () => {
     act(() => {
       h.scheduler.advance(240_000);
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(h.state().status).toBe('ringing');
     expect(clearBtn()).toBeNull();
   });
 
@@ -478,8 +479,8 @@ describe('CountdownBlock clear label (B22)', () => {
     });
     const timer = createTimerController({
       ...h.services,
-      onRingStart: () => undefined,
-      onRingStop: () => undefined,
+      newId: createFakeUuids(),
+      onRingingChange: () => undefined,
     });
     render(
       <AppServicesProvider services={{ ...h.services, timer }}>
@@ -573,8 +574,8 @@ describe('CountdownBlock progress direction (B20)', () => {
     });
     const timer = createTimerController({
       ...h.services,
-      onRingStart: () => undefined,
-      onRingStop: () => undefined,
+      newId: createFakeUuids(),
+      onRingingChange: () => undefined,
     });
     const node = (
       <AppServicesProvider services={{ ...h.services, timer }}>
@@ -596,16 +597,16 @@ describe('CountdownBlock progress direction (B20)', () => {
     act(() => {
       h.services.timer.start(TEA);
       h.scheduler.advance(180_000);
-      h.services.timer.togglePause();
+      h.services.timer.togglePause(h.first().id);
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('paused');
+    expect(h.state().status).toBe('paused');
     expectBar(75, 'Elapsed');
     act(() => {
       h.services.settings.update({ progressDirection: 'drain' });
     });
     expectBar(25, 'Remaining');
     act(() => {
-      h.services.timer.adjust(60_000);
+      h.services.timer.adjust(h.first().id, 60_000);
     });
     expectBar(40, 'Remaining');
     act(() => {
@@ -613,7 +614,7 @@ describe('CountdownBlock progress direction (B20)', () => {
     });
     expectBar(60, 'Elapsed');
     act(() => {
-      h.services.timer.adjust(-60_000);
+      h.services.timer.adjust(h.first().id, -60_000);
     });
     expectBar(75, 'Elapsed');
   });
@@ -630,19 +631,19 @@ describe('CountdownBlock progress direction (B20)', () => {
     });
     expectBar(50, 'Remaining');
     act(() => {
-      h.services.timer.reset();
+      h.services.timer.reset(h.first().id);
     });
     expectBar(100, 'Remaining');
     act(() => {
-      h.services.timer.togglePause();
+      h.services.timer.togglePause(h.first().id);
       h.scheduler.advance(10_000);
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
+    expect(h.state().status).toBe('ringing');
     expectBar(0, 'Remaining');
     act(() => {
-      h.services.timer.addMinute();
+      h.services.timer.addMinute(h.first().id);
     });
-    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expect(h.state().status).toBe('running');
     expectBar(100, 'Remaining');
   });
 
@@ -680,8 +681,8 @@ describe('CountdownBlock accessibility (axe)', () => {
         });
         const timer = createTimerController({
           ...h.services,
-          onRingStart: () => undefined,
-          onRingStop: () => undefined,
+          newId: createFakeUuids(),
+          onRingingChange: () => undefined,
         });
         node = (
           <AppServicesProvider services={{ ...h.services, timer }}>
@@ -693,7 +694,7 @@ describe('CountdownBlock accessibility (axe)', () => {
       if (s === 'running' || s === 'paused') {
         act(() => {
           h.services.timer.start(TEA);
-          if (s === 'paused') h.services.timer.pause();
+          if (s === 'paused') h.services.timer.pause(h.first().id);
         });
       }
       const results = await axe.run(container, {

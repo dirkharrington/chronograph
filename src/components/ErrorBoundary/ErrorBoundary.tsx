@@ -6,6 +6,7 @@ import {
   presetsKey,
   recentsKey,
   settingsKey,
+  timersKey,
 } from '../../storage/keys';
 import type { AppStorage } from '../../storage/appStorage';
 import styles from './ErrorBoundary.module.css';
@@ -24,7 +25,7 @@ interface State {
 
 /**
  * Catches render errors and shows a plain message with Reload and "Reset saved data". No error text or stack reaches
- * the screen (ASVS 7.4.1). Reset clears only the app's own four keys, through `forceRemove` so newer-version data goes
+ * the screen (ASVS 7.4.1). Reset clears only the app's own seven keys, through `forceRemove` so newer-version data goes
  * too (design 3.11), then reloads.
  */
 export class ErrorBoundary extends Component<Props, State> {
@@ -45,6 +46,7 @@ export class ErrorBoundary extends Component<Props, State> {
     storage.forceRemove(recentsKey);
     storage.forceRemove(pinsKey);
     storage.forceRemove(presetsKey);
+    storage.forceRemove(timersKey);
     storage.forceRemove(activeKey);
     reload();
   };

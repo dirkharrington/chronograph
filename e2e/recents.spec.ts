@@ -1,6 +1,13 @@
+import type { Page } from '@playwright/test';
 import { expect, isPhone, openApp, showRecents, startTimer, test, WINDOWS_UA } from './fixtures';
 
 test.use({ userAgent: WINDOWS_UA }); // the Alt tests need a user agent with a free Alt+digit
+
+/** Stops the one running timer, if any: a start now adds a tile instead of replacing it (B16). */
+async function stopRunning(page: Page): Promise<void> {
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  if ((await stop.count()) > 0) await stop.click();
+}
 
 // Eleven words, one more than the ten-card limit, so the first (alpha) falls off the list.
 const WORDS = [
@@ -34,7 +41,10 @@ test.describe('recents', () => {
     page,
   }) => {
     await openApp(page);
-    for (const word of WORDS) await startTimer(page, `${word} 1m`);
+    for (const word of WORDS) {
+      await stopRunning(page);
+      await startTimer(page, `${word} 1m`);
+    }
     await showRecents(page);
 
     const cards = page.getByTestId('recent-card');
@@ -44,6 +54,7 @@ test.describe('recents', () => {
     await expect(page.getByRole('button', { name: /Restart alpha/ })).toHaveCount(0); // the 11th fell off
 
     // Restart the oldest card: it runs again and becomes the first card.
+    await stopRunning(page);
     await page.getByRole('button', { name: 'Restart bravo 1 min' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'bravo' })).toBeVisible();
     await expect(page.getByTestId('countdown-digits')).toHaveText('1:00');
@@ -65,6 +76,7 @@ test.describe('recents', () => {
   test('deleting a card removes it', async ({ page }) => {
     await openApp(page);
     await startTimer(page, 'tea 4m');
+    await stopRunning(page);
     await startTimer(page, 'nap 20m');
     await showRecents(page);
     await page.getByRole('button', { name: 'Delete tea, 4 min' }).click();
@@ -83,15 +95,22 @@ test.describe('recents', () => {
     await page.keyboard.press('Alt+Digit1'); // no cards yet: no-op
     await expect(page.getByRole('heading', { level: 1, name: 'Ready' })).toBeVisible();
 
-    for (const word of WORDS.slice(0, 10)) await startTimer(page, `${word} 1m`);
+    for (const word of WORDS.slice(0, 10)) {
+      await stopRunning(page);
+      await startTimer(page, `${word} 1m`);
+    }
     // Order is now juliet, india, ..., alpha.
+    await stopRunning(page);
     await page.keyboard.press('Alt+Digit0');
     await expect(page.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
+    await stopRunning(page);
     await page.keyboard.press('Alt+Digit2'); // alpha moved to the front, so the second card is juliet
     await expect(page.getByRole('heading', { level: 1, name: 'juliet' })).toBeVisible();
+    await stopRunning(page);
     await page.getByRole('textbox', { name: 'Set a timer' }).focus();
     await page.keyboard.press('Alt+Digit1'); // works inside the bar too
     await expect(page.getByRole('heading', { level: 1, name: 'juliet' })).toBeVisible();
+    await stopRunning(page);
     await page.keyboard.press('Alt+Digit3');
     await expect(page.getByRole('heading', { level: 1, name: 'india' })).toBeVisible();
   });

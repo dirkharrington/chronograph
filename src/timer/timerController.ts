@@ -1,44 +1,83 @@
+import { recentKey } from '../domain/recents';
 import {
+  type ActiveTimerState,
   type LateRing,
-  type MissedTimer,
   type TimerEvent,
   type TimerSpec,
-  type TimerState,
   lateRingAt,
   progress,
   remainingMs,
   restoreTimer,
-  timerReducer,
 } from '../domain/timerMachine';
-import type { Clock, Scheduler, VisibilitySource } from '../platform/types';
+import {
+  MAX_TIMERS,
+  type ActiveTimer,
+  type MissedEntry,
+  type TimerSet,
+  addTimer,
+  legacyTimerId,
+  mergeTimers,
+  nextDeadline,
+  restoreTimers,
+  ringingTimers,
+  tickTimers,
+  updateTimer,
+} from '../domain/timerSet';
+import type { Clock, IdFactory, Scheduler, VisibilitySource } from '../platform/types';
 import type { AppStorage } from '../storage/appStorage';
-import { activeKey } from '../storage/keys';
+import { activeKey, timersKey } from '../storage/keys';
 
+export type { RingingTimer } from '../alerts/alarm';
+import type { RingingTimer } from '../alerts/alarm';
+
+/**
+ * One timer. Referentially stable: the same object until this timer's state, lateRing or displayed second changes,
+ * whatever the other timers do, so a memoised tile renders only for itself (contract 2.0.0).
+ */
 export interface TimerView {
-  readonly state: TimerState;
+  readonly id: string;
+  readonly state: ActiveTimerState;
   readonly remainingMs: number; // updated once per displayed second while visible
   readonly progress: number; // 0..1
-  readonly missed: MissedTimer | null;
   readonly lateRing: LateRing | null; // set with the ringing state; never persisted (design 3.3)
 }
 
+export interface TimersSnapshot {
+  readonly timers: readonly TimerView[];
+  readonly missed: readonly MissedEntry[];
+  readonly refusedStarts: number;
+  readonly lastDropAtMs: number | null;
+  readonly newerVersionOwnsTimers: boolean;
+}
+
+export type StartResult =
+  | { readonly status: 'started'; readonly id: string }
+  | { readonly status: 'duplicate'; readonly id: string }
+  | { readonly status: 'full' };
+
+/** An accidental repeat of a start within this long is ignored (contract 2.0.0). */
+export const DUPLICATE_START_MS = 1_000;
+/** How long after a start a list from another tab without that timer is treated as a lost race (ADR 0012). */
+export const START_GUARD_MS = 2_000;
+
 export interface TimerActions {
-  start(timer: TimerSpec): void;
-  pause(): void;
-  resume(): void;
-  togglePause(): void;
-  reset(): void;
-  stop(): void;
-  addMinute(): void;
+  start(timer: TimerSpec): StartResult;
+  pause(id: string): void;
+  resume(id: string): void;
+  togglePause(id: string): void;
+  reset(id: string): void;
+  stop(id: string): void;
+  stopRinging(ids: readonly string[]): void;
+  addMinute(id: string): void;
   /** Change the time left of a running or paused timer by deltaMs (contract 1.10.0). True when the state changed. */
-  adjust(deltaMs: number): boolean;
+  adjust(id: string, deltaMs: number): boolean;
   /** Remove the name from a running or paused timer (contract 1.11.0, B22). True when the state changed. */
-  clearLabel(): boolean;
-  dismissMissed(): void;
+  clearLabel(id: string): boolean;
+  dismissMissed(id: string): void;
 }
 
 export interface TimerController extends TimerActions {
-  getSnapshot(): TimerView;
+  getSnapshot(): TimersSnapshot;
   subscribe(listener: () => void): () => void;
   dispose(): void;
 }
@@ -48,53 +87,60 @@ const SECOND_MS = 1000;
 // segmentMs, so this clamp is only defence in depth (design 3.3).
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
+type EventForTimer = Exclude<TimerEvent, { type: 'start' }>;
+
+const NO_TIMERS: readonly TimerView[] = [];
+const NO_MISSED: readonly MissedEntry[] = [];
+
+function sameSet(a: TimerSet, b: TimerSet): boolean {
+  return mergeTimers(a, b) === a;
+}
+
+function sameRinging(a: readonly RingingTimer[], b: readonly RingingTimer[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (item, i) =>
+        item.id === b[i]!.id &&
+        item.timer.label === b[i]!.timer.label &&
+        item.timer.durationSeconds === b[i]!.timer.durationSeconds,
+    )
+  );
+}
+
 export function createTimerController(deps: {
   clock: Clock;
   scheduler: Scheduler;
   visibility: VisibilitySource;
   storage: AppStorage;
-  onRingStart: (timer: TimerSpec, endedAtMs: number) => void;
-  onRingStop: () => void;
+  newId: IdFactory;
+  onRingingChange: (ringing: readonly RingingTimer[]) => void;
 }): TimerController {
   const { clock, scheduler, visibility, storage } = deps;
   const listeners = new Set<() => void>();
   let deadlineHandle: number | null = null;
   let displayHandle: number | null = null;
 
-  const persisted = storage.read(activeKey);
-  const bootNow = clock.now();
-  const restored = restoreTimer(persisted, bootNow);
-  let state: TimerState = restored.state;
-  let lateRing: LateRing | null = lateRingAt(state, bootNow);
-  let missed: MissedTimer | null = restored.missed;
+  let set: TimerSet = [];
+  let lateRings = new Map<string, LateRing | null>();
+  let missed: readonly MissedEntry[] = NO_MISSED;
+  let refusedStarts = 0;
+  let lastDropAtMs: number | null = null;
+  let newerOwns = false;
+  let ringing: readonly RingingTimer[] = [];
+  // Every id this tab started in the last START_GUARD_MS, with the start time, in start order.
+  const recentStarts = new Map<string, number>();
+  let lastStart: { readonly key: string; readonly id: string } | null = null;
+  let lastStartAtMs = 0;
+  let starting = false;
 
-  function buildView(): TimerView {
-    const now = clock.now();
-    return {
-      state,
-      remainingMs: remainingMs(state, now),
-      progress: progress(state, now),
-      missed,
-      lateRing,
-    };
-  }
-  let snapshot = buildView();
-
-  // Publishes a new snapshot only when something visible changed. remainingMs moves on every call, so it is compared
-  // in whole displayed seconds (ceil, as the countdown shows it): this keeps useSyncExternalStore to a render a second.
-  function refresh(): void {
-    const rem = remainingMs(state, clock.now());
-    if (
-      snapshot.state === state &&
-      snapshot.missed === missed &&
-      snapshot.lateRing === lateRing &&
-      Math.ceil(snapshot.remainingMs / SECOND_MS) === Math.ceil(rem / SECOND_MS)
-    ) {
-      return;
-    }
-    snapshot = buildView();
-    for (const listener of [...listeners]) listener();
-  }
+  let snapshot: TimersSnapshot = {
+    timers: NO_TIMERS,
+    missed: NO_MISSED,
+    refusedStarts: 0,
+    lastDropAtMs: null,
+    newerVersionOwnsTimers: false,
+  };
 
   function clearDeadline(): void {
     if (deadlineHandle !== null) scheduler.clearTimeout(deadlineHandle);
@@ -106,27 +152,28 @@ export function createTimerController(deps: {
     displayHandle = null;
   }
 
-  /** Re-armed only when the state changes (or the timeout fired early): never from the display tick. */
+  /** One deadline for the whole set, at the earliest end. Re-armed only when the set changes (or fired early). */
   function armDeadline(): void {
     clearDeadline();
-    if (state.status !== 'running') return;
-    const delay = Math.min(Math.max(state.endsAtMs - clock.now(), 0), MAX_TIMEOUT_MS);
+    const next = nextDeadline(set);
+    if (next === null) return;
+    const delay = Math.min(Math.max(next - clock.now(), 0), MAX_TIMEOUT_MS);
     deadlineHandle = scheduler.setTimeout(onDeadline, delay);
   }
 
-  // Chained to the next whole second of the time left, so the shown digit flips on the boundary rather than drifting.
+  // Chained to the nearest whole second of any running timer, so each shown digit flips on its own boundary.
   // Not armed while hidden: the deadline timeout still rings, and the wake tick repaints on return.
   function armDisplay(): void {
     clearDisplay();
-    if (state.status !== 'running' || !visibility.isVisible()) return;
-    const rem = remainingMs(state, clock.now());
-    displayHandle = scheduler.setTimeout(onDisplayTick, rem % SECOND_MS || SECOND_MS);
-  }
-
-  function persist(value: TimerState): void {
-    // Idle has no v1 payload: it is persisted by removing the key, never by writing it.
-    if (value.status === 'idle') storage.remove(activeKey);
-    else storage.write(activeKey, value);
+    if (!visibility.isVisible()) return;
+    const now = clock.now();
+    let nearest: number | null = null;
+    for (const { state } of set) {
+      if (state.status !== 'running') continue;
+      const wait = remainingMs(state, now) % SECOND_MS || SECOND_MS;
+      if (nearest === null || wait < nearest) nearest = wait;
+    }
+    if (nearest !== null) displayHandle = scheduler.setTimeout(onDisplayTick, nearest);
   }
 
   /** A throwing alarm must not stop persistence or re-arming. */
@@ -138,34 +185,195 @@ export function createTimerController(deps: {
     }
   }
 
-  function notifyRing(prev: TimerState, next: TimerState): void {
-    if (prev.status === 'ringing') guarded(() => deps.onRingStop());
-    if (next.status === 'ringing') {
-      const { timer, endedAtMs } = next;
-      guarded(() => deps.onRingStart(timer, endedAtMs));
+  function buildSnapshot(): TimersSnapshot {
+    const now = clock.now();
+    let changed = snapshot.timers.length !== set.length;
+    const views = set.map((item, i) => {
+      const rem = remainingMs(item.state, now);
+      const lateRing = lateRings.get(item.id) ?? null;
+      const old = snapshot.timers[i];
+      if (
+        old !== undefined &&
+        old.id === item.id &&
+        old.state === item.state &&
+        old.lateRing === lateRing &&
+        Math.ceil(old.remainingMs / SECOND_MS) === Math.ceil(rem / SECOND_MS)
+      ) {
+        return old;
+      }
+      changed = true;
+      return {
+        id: item.id,
+        state: item.state,
+        remainingMs: rem,
+        progress: progress(item.state, now),
+        lateRing,
+      };
+    });
+    const timers = changed ? (views.length === 0 ? NO_TIMERS : views) : snapshot.timers;
+    if (
+      timers === snapshot.timers &&
+      missed === snapshot.missed &&
+      refusedStarts === snapshot.refusedStarts &&
+      lastDropAtMs === snapshot.lastDropAtMs &&
+      newerOwns === snapshot.newerVersionOwnsTimers
+    ) {
+      return snapshot;
     }
+    return {
+      timers,
+      missed,
+      refusedStarts,
+      lastDropAtMs,
+      newerVersionOwnsTimers: newerOwns,
+    };
   }
 
-  // lateRing is set here, before refresh(), so the published snapshot carries it together with the new state.
-  function commit(next: TimerState, shouldPersist: boolean): void {
-    const prev = state;
-    if (next !== prev) {
-      state = next;
-      if (next.status !== 'ringing') lateRing = null;
-      else if (prev.status !== 'ringing' || prev.endedAtMs !== next.endedAtMs) {
-        lateRing = lateRingAt(next, clock.now());
+  // Publishes a new snapshot only when something visible changed. remainingMs moves on every call, so it is compared in
+  // whole displayed seconds (ceil, as the countdown shows it): this keeps useSyncExternalStore to a render a second.
+  function refresh(): void {
+    const next = buildSnapshot();
+    if (next === snapshot) return;
+    snapshot = next;
+    for (const listener of [...listeners]) listener();
+  }
+
+  /** Makes `next` the held set: lateRing per id (design 3.3), the ring callback, then the timeouts. Does not notify. */
+  function adopt(next: TimerSet, now: number): void {
+    const previous = set;
+    const nextLate = new Map<string, LateRing | null>();
+    for (const item of next) {
+      const state = item.state;
+      if (state.status !== 'ringing') {
+        nextLate.set(item.id, null);
+        continue;
       }
-      if (shouldPersist) persist(next);
-      notifyRing(prev, next);
-      armDeadline();
+      const old = previous.find((p) => p.id === item.id)?.state;
+      if (old !== undefined && old.status === 'ringing' && old.endedAtMs === state.endedAtMs) {
+        nextLate.set(item.id, lateRings.get(item.id) ?? null);
+      } else {
+        nextLate.set(item.id, lateRingAt(state, now));
+      }
     }
-    // Runs even when the state object is unchanged: this is how the chained display tick re-arms itself.
+    lateRings = nextLate;
+    if (starting) lastDropAtMs = null;
+    else if (next.length < previous.length) lastDropAtMs = now;
+    set = next;
+    const rings = ringingTimers(next).map((item) => ({
+      id: item.id,
+      timer: item.state.timer,
+    }));
+    if (!sameRinging(ringing, rings)) {
+      ringing = rings;
+      guarded(() => {
+        deps.onRingingChange(rings);
+      });
+    }
+    if (next !== previous) armDeadline();
     armDisplay();
+  }
+
+  function writeSet(value: TimerSet): void {
+    if (value.length === 0) storage.remove(timersKey);
+    else storage.write(timersKey, value);
+  }
+
+  /**
+   * The one read path (ADR 0012): the stored list, restored and merged with the held one, with chronograph.active
+   * imported and the start guard applied. Returns the base set to apply an action to, the set as stored, and whether
+   * the guard re-added a timer. While a newer version owns the key nothing is read, written or imported.
+   */
+  function readAll(now: number): { base: TimerSet; stored: TimerSet; guardAdded: boolean } {
+    const wasOwned = newerOwns;
+    newerOwns = storage.ownedByNewer(timersKey);
+    if (newerOwns) return { base: set, stored: set, guardAdded: false };
+    const held = set;
+    const stored = storage.read(timersKey);
+    const heldIds = new Set(held.map((item) => item.id));
+    const restored = restoreTimers(stored, now, heldIds);
+    addMissed(restored.missed);
+    let base = mergeTimers(held, restored.timers);
+    let storedNow: TimerSet = stored;
+
+    const legacy = storage.read(activeKey);
+    if (legacy.status !== 'idle') {
+      const id = legacyTimerId(legacy);
+      const existing = base.find((item) => item.id === id);
+      if (existing !== undefined) {
+        const a = existing.state.timer;
+        if (a.label === legacy.timer.label && a.durationSeconds === legacy.timer.durationSeconds) {
+          storage.remove(activeKey);
+        }
+      } else if (base.length < MAX_TIMERS) {
+        const result = restoreTimer(legacy, now);
+        if (result.missed === null) {
+          base = [...base, { id, state: result.state as ActiveTimerState }];
+          writeSet(base);
+          storedNow = base;
+        } else {
+          addMissed([{ id, ...result.missed }]);
+        }
+        storage.remove(activeKey);
+      }
+    }
+
+    let guardAdded = false;
+    if (wasOwned) {
+      // The newer version's value is gone: the timers kept in memory meanwhile are saved again, not dropped.
+      const kept = held.filter((item) => !base.some((other) => other.id === item.id));
+      if (kept.length > 0) {
+        base = [...base, ...kept].slice(0, MAX_TIMERS);
+        guardAdded = true;
+      }
+    }
+    for (const [id, startedAt] of [...recentStarts]) {
+      // Expired after the window, or when the wall clock stepped back past the start (a negative age never ends).
+      if (now < startedAt || now - startedAt >= START_GUARD_MS) {
+        recentStarts.delete(id);
+        continue;
+      }
+      if (base.some((item) => item.id === id)) continue;
+      // Every recent start is held: a stop, Stop all or a replace in this tab removes it from the recent starts first,
+      // and a read either re-adds it or refuses it, so the held set always has it here.
+      const mine = held.find((item) => item.id === id) as ActiveTimer;
+      if (base.length < MAX_TIMERS) {
+        base = [...base, mine];
+        guardAdded = true;
+      } else {
+        refusedStarts += 1;
+        recentStarts.delete(id);
+      }
+    }
+    return { base, stored: storedNow, guardAdded };
+  }
+
+  function addMissed(entries: readonly MissedEntry[]): void {
+    const fresh = entries.filter((entry) => !missed.some((m) => m.id === entry.id));
+    if (fresh.length > 0) missed = [...missed, ...fresh];
+  }
+
+  /**
+   * Every change and every read goes through here, synchronously: re-read, apply one action by id (null: a read only),
+   * write what differs, then publish. A read writes only when the guard re-added a timer.
+   */
+  function process(apply: ((base: TimerSet, now: number) => TimerSet) | null): void {
+    const now = clock.now();
+    const { base, stored, guardAdded } = readAll(now);
+    const next = apply === null ? base : apply(base, now);
+    if (!newerOwns && (apply === null ? guardAdded : !sameSet(stored, next))) writeSet(next);
+    adopt(next, now);
+    starting = false;
     refresh();
   }
 
   function tick(): void {
-    commit(timerReducer(state, { type: 'tick', now: clock.now() }), true);
+    const now = clock.now();
+    if (tickTimers(set, now) === set) {
+      armDisplay();
+      refresh();
+      return;
+    }
+    process((base, at) => tickTimers(base, at));
   }
 
   function onDisplayTick(): void {
@@ -177,28 +385,48 @@ export function createTimerController(deps: {
     deadlineHandle = null;
     tick();
     // Fired early (delay was clamped to the timeout maximum): wait for the remainder instead of spinning.
-    if (state.status === 'running' && deadlineHandle === null) armDeadline();
+    if (nextDeadline(set) !== null && deadlineHandle === null) armDeadline();
   }
 
-  function dispatch(event: TimerEvent): void {
-    commit(timerReducer(state, event), true);
+  function onWake(): void {
+    const now = clock.now();
+    if (tickTimers(set, now) === set) process(null);
+    else process((base, at) => tickTimers(base, at));
   }
 
-  // Boot: a restored state that differs from what was stored (ringing, or missed -> idle) is persisted.
-  if (state !== persisted) persist(state);
-  if (state.status === 'ringing') {
-    const { timer, endedAtMs } = state;
-    guarded(() => deps.onRingStart(timer, endedAtMs));
+  /** Applies one event to the timer with this id, on the freshly read set. An unknown id changes nothing. */
+  function act(
+    id: string,
+    build: (state: ActiveTimerState, now: number) => EventForTimer | null,
+  ): void {
+    const target = id.toLowerCase();
+    process((base, now) => {
+      const item = base.find((entry) => entry.id === target);
+      const event = item === undefined ? null : build(item.state, now);
+      return event === null ? base : updateTimer(base, target, event);
+    });
   }
-  armDeadline();
-  armDisplay();
 
-  // An immediate tick on wake catches up after sleep or a throttled background tab (design 3.3).
-  const stopWake = visibility.onWake(tick);
-  const stopExternal = storage.onExternalChange(activeKey, (value) => {
-    const adopted = restoreTimer(value, clock.now());
-    missed = adopted.missed;
-    commit(adopted.state, false); // never written back: no echo loop between tabs
+  /** Like act, and says whether the timer's state changed. */
+  function changes(id: string, event: (now: number) => EventForTimer): boolean {
+    let result = false;
+    process((base, now) => {
+      const next = updateTimer(base, id.toLowerCase(), event(now));
+      result = next !== base;
+      return next;
+    });
+    return result;
+  }
+
+  // Boot: restore (rebase, ring, missed), import chronograph.active, and write what differs from what was stored.
+  process((base) => base);
+  // An immediate tick and re-read on wake catches up after sleep or a throttled background tab (design 3.3).
+  const stopWake = visibility.onWake(onWake);
+  const stopTimers = storage.onExternalChange(timersKey, () => {
+    process(null); // the delivered value is ignored: a late event can't roll back a newer write
+  });
+  const stopActive = storage.onExternalChange(activeKey, () => {
+    process(null);
   });
 
   return {
@@ -213,34 +441,77 @@ export function createTimerController(deps: {
       clearDeadline();
       clearDisplay();
       stopWake();
-      stopExternal();
+      stopTimers();
+      stopActive();
       listeners.clear();
     },
     start(timer) {
-      missed = null;
-      dispatch({ type: 'start', timer, now: clock.now() });
+      let result: StartResult = { status: 'full' };
+      process((base, now) => {
+        const key = recentKey(timer);
+        if (
+          lastStart !== null &&
+          lastStart.key === key &&
+          // A negative age (the wall clock stepped back) never counts as a duplicate.
+          now - lastStartAtMs >= 0 &&
+          now - lastStartAtMs < DUPLICATE_START_MS &&
+          base.some((item) => item.id === lastStart!.id)
+        ) {
+          lastStartAtMs = now;
+          result = { status: 'duplicate', id: lastStart.id };
+          return base;
+        }
+        if (base.length >= MAX_TIMERS) {
+          refusedStarts += 1;
+          lastStart = null;
+          return base;
+        }
+        const id = deps.newId().toLowerCase();
+        recentStarts.set(id, now);
+        lastStart = { key, id };
+        lastStartAtMs = now;
+        missed = NO_MISSED;
+        starting = true;
+        result = { status: 'started', id };
+        return addTimer(base, id, timer, now);
+      });
+      return result;
     },
-    pause: () => dispatch({ type: 'pause', now: clock.now() }),
-    resume: () => dispatch({ type: 'resume', now: clock.now() }),
-    togglePause() {
-      if (state.status === 'running') dispatch({ type: 'pause', now: clock.now() });
-      else dispatch({ type: 'resume', now: clock.now() });
+    pause: (id) => act(id, (_state, now) => ({ type: 'pause', now })),
+    resume: (id) => act(id, (_state, now) => ({ type: 'resume', now })),
+    togglePause: (id) =>
+      act(id, (state, now) =>
+        state.status === 'running'
+          ? { type: 'pause', now }
+          : state.status === 'paused'
+            ? { type: 'resume', now }
+            : null,
+      ),
+    reset: (id) => act(id, () => ({ type: 'reset' })),
+    stop(id) {
+      recentStarts.delete(id.toLowerCase());
+      act(id, () => ({ type: 'stop' }));
     },
-    reset: () => dispatch({ type: 'reset' }),
-    stop: () => dispatch({ type: 'stop' }),
-    addMinute: () => dispatch({ type: 'addMinute', now: clock.now() }),
-    adjust(deltaMs) {
-      const before = state;
-      dispatch({ type: 'adjust', deltaMs, now: clock.now() });
-      return state !== before;
+    stopRinging(ids) {
+      const targets = new Set(ids.map((id) => id.toLowerCase()));
+      for (const id of targets) recentStarts.delete(id);
+      process((base) => {
+        let next = base;
+        for (const item of base) {
+          if (targets.has(item.id) && item.state.status === 'ringing') {
+            next = updateTimer(next, item.id, { type: 'stop' });
+          }
+        }
+        return next;
+      });
     },
-    clearLabel() {
-      const before = state;
-      dispatch({ type: 'clearLabel' });
-      return state !== before;
-    },
-    dismissMissed() {
-      missed = null;
+    addMinute: (id) => act(id, (_state, now) => ({ type: 'addMinute', now })),
+    adjust: (id, deltaMs) => changes(id, (now) => ({ type: 'adjust', deltaMs, now })),
+    clearLabel: (id) => changes(id, () => ({ type: 'clearLabel' })),
+    dismissMissed(id) {
+      const target = id.toLowerCase();
+      if (!missed.some((entry) => entry.id === target)) return;
+      missed = missed.filter((entry) => entry.id !== target);
       refresh();
     },
   };

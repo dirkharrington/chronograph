@@ -12,8 +12,7 @@
   border: 0;
   background: var(--color-surface);
   color: var(--color-text);
-  align-items: center;
-  justify-content: center;
+  overflow: auto;
 }
 
 /* Only while open: a display on .dialog itself would override the browser's rule that hides a closed dialog. */
@@ -26,8 +25,46 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
+  /* Auto margins centre it and still let a tall list scroll without cutting off the top. */
+  margin: auto;
   text-align: center;
   max-width: var(--panel-width);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rowName {
+  font-size: var(--font-size-lg);
+  /* A label can be 40 characters with no space to break at. */
+  overflow-wrap: anywhere;
+}
+
+/* Visually hidden, still in the accessibility tree: the timer's name in a row's button names. */
+.srOnly {
+  position: absolute;
+  width: var(--border-thin);
+  height: var(--border-thin);
+  margin: calc(-1 * var(--border-thin));
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .ring {

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "3ff6ab6f-0000-4000-8000-01a25fd6c380",
+      "timer": {
+        "label": "tea",
+        "durationSeconds": 240
+      },
+      "state": {
+        "status": "running",
+        "endsAtMs": 1796904240000,
+        "segmentMs": 240000
+      }
+    }
+  ]
+}

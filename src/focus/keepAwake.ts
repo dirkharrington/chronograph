@@ -24,7 +24,8 @@ export function startKeepAwake(deps: {
     void (on ? wakeLock.acquire() : wakeLock.release());
   });
   const unwake = visibility.onWake(() => {
-    if (focusView.getSnapshot().on && visibility.isVisible() && !wakeLock.isHeld()) void wakeLock.acquire();
+    if (focusView.getSnapshot().on && visibility.isVisible() && !wakeLock.isHeld())
+      void wakeLock.acquire();
   });
 
   return () => {

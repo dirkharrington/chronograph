@@ -52,7 +52,7 @@ export function ClearRecentsDialog({ onDone }: { readonly onDone: (cleared: bool
         </h2>
         <p id="clear-recents-text" className={styles.renameNote}>
           This removes every recent timer that isn&apos;t pinned, in all open Chronograph tabs.
-          Pinned timers, presets and a running timer stay. You can&apos;t undo this.
+          Pinned timers, presets and running timers stay. You can&apos;t undo this.
         </p>
         <div className={styles.renameButtons}>
           <button

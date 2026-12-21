@@ -97,7 +97,9 @@ function setup(initialDirection: ProgressDirection = 'drain') {
   const unsubscribe = vi.fn();
   const timer = {
     getSnapshot: () =>
-      ({ state }) as ReturnType<Parameters<typeof startTabIndicator>[0]['timer']['getSnapshot']>,
+      ({ timers: state.status === 'idle' ? [] : [{ id: 'only', state }] }) as unknown as ReturnType<
+        Parameters<typeof startTabIndicator>[0]['timer']['getSnapshot']
+      >,
     subscribe: (l: () => void) => {
       listeners.add(l);
       return () => {
@@ -327,5 +329,79 @@ describe('createTabIndicatorPort', () => {
       port.setBadge('flag');
       port.setBadge(null);
     }).not.toThrow();
+  });
+});
+
+describe('startTabIndicator with several timers (B16g)', () => {
+  type Item = { id: string; state: TimerState };
+  function several(initial: Item[]) {
+    let timers = initial;
+    const listeners = new Set<() => void>();
+    const timer = {
+      getSnapshot: () =>
+        ({ timers }) as unknown as ReturnType<
+          Parameters<typeof startTabIndicator>[0]['timer']['getSnapshot']
+        >,
+      subscribe: (l: () => void) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+    };
+    const settings = {
+      getSnapshot: () =>
+        ({ progressDirection: 'drain' }) as unknown as ReturnType<
+          Parameters<typeof startTabIndicator>[0]['settings']['getSnapshot']
+        >,
+      subscribe: () => () => undefined,
+    };
+    const port = { setIcon: vi.fn(), setBadge: vi.fn() };
+    const clock = new FakeClock(0);
+    startTabIndicator({
+      timer,
+      settings,
+      clock,
+      scheduler: new ManualScheduler(clock),
+      visibility: new FakeVisibility(),
+      port,
+    });
+    const set = (next: Item[]) => {
+      timers = next;
+      for (const l of [...listeners]) l();
+    };
+    return { port, set };
+  }
+  const tea = (endsAtMs: number): Item => ({ id: 'tea', state: running(endsAtMs) });
+  const rice = (endsAtMs: number): Item => ({
+    id: 'rice',
+    state: { status: 'running', timer: spec, endsAtMs, segmentMs: 40_000 },
+  });
+
+  it('(4) follows the timer that ends next, and switches when it stops', () => {
+    const s = several([tea(80_000), rice(20_000)]);
+    // rice ends first: 20 s of 40 s is 4 eighths, 1 minute.
+    expect(s.port.setIcon).toHaveBeenLastCalledWith('favicon-progress-4.svg');
+    expect(s.port.setBadge).toHaveBeenLastCalledWith(1);
+    s.set([tea(80_000)]);
+    expect(s.port.setIcon).toHaveBeenLastCalledWith('favicon-progress-8.svg');
+    expect(s.port.setBadge).toHaveBeenLastCalledWith(2);
+  });
+
+  it('(4) shows the alert while either rings, even when the other ends sooner', () => {
+    const s = several([rice(20_000), tea(80_000)]);
+    s.set([rice(20_000), { id: 'tea', state: ringing }]);
+    expect(s.port.setIcon).toHaveBeenLastCalledWith('favicon-alert.svg');
+    expect(s.port.setBadge).toHaveBeenLastCalledWith('flag');
+  });
+
+  it('(4) positive control: a display tick with the same lead calls nothing', () => {
+    const a = tea(80_000);
+    const b = rice(20_000);
+    const s = several([a, b]);
+    expect(s.port.setIcon).toHaveBeenCalled();
+    s.port.setIcon.mockClear();
+    s.port.setBadge.mockClear();
+    s.set([{ ...a }, { ...b }]);
+    expect(s.port.setIcon).not.toHaveBeenCalled();
+    expect(s.port.setBadge).not.toHaveBeenCalled();
   });
 });

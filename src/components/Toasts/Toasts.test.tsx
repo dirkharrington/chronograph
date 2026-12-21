@@ -5,12 +5,13 @@ import { AppServicesProvider } from '../../app/services';
 import { activeKey } from '../../storage/keys';
 import { createAppStorage } from '../../storage/appStorage';
 import { createTimerController } from '../../timer/timerController';
+import { createFakeUuids } from '../../test/fakes/fakeIds';
 import { FakeClock } from '../../test/fakes/fakeClock';
 import { FakeBackend, FakeStorageEvents } from '../../test/fakes/fakeStorage';
 import { FakeVisibility } from '../../test/fakes/fakeVisibility';
 import { ManualScheduler } from '../../test/fakes/manualScheduler';
 import { createHarness, type Harness } from '../../test/fakes/services';
-import { OFFLINE_READY_MS, Toasts, type PwaStatus } from './Toasts';
+import { OFFLINE_READY_MS, TIMERS_FULL_TEXT, Toasts, type PwaStatus } from './Toasts';
 
 function pwa(over: Partial<PwaStatus> = {}): PwaStatus {
   return {
@@ -84,11 +85,11 @@ describe('Toasts', () => {
     });
     expect(screen.queryByText('New version ready')).toBeNull();
     act(() => {
-      h.services.timer.pause();
+      h.services.timer.pause(h.first().id);
     });
     expect(screen.queryByText('New version ready')).toBeNull();
     act(() => {
-      h.services.timer.resume();
+      h.services.timer.resume(h.first().id);
       h.scheduler.advance(60_000);
     });
     expect(screen.queryByText('New version ready')).toBeNull();
@@ -102,7 +103,7 @@ describe('Toasts', () => {
     });
     expect(screen.queryByText('New version ready')).toBeNull();
     act(() => {
-      h.services.timer.stop();
+      h.services.timer.stop(h.first().id);
     });
     expect(screen.getByText('New version ready')).toBeInTheDocument();
   });
@@ -127,15 +128,15 @@ describe('Toasts', () => {
       scheduler: new ManualScheduler(clock),
       visibility: new FakeVisibility(),
       storage,
-      onRingStart: () => undefined,
-      onRingStop: () => undefined,
+      newId: createFakeUuids(),
+      onRingingChange: () => undefined,
     });
     render(
       <AppServicesProvider services={{ ...h.services, timer }}>
         <Toasts pwa={pwa({ needRefresh: true })} />
       </AppServicesProvider>,
     );
-    expect(timer.getSnapshot().missed).not.toBeNull();
+    expect(timer.getSnapshot().missed).toHaveLength(1);
     expect(screen.getByText('New version ready')).toBeInTheDocument();
   });
 
@@ -147,5 +148,103 @@ describe('Toasts', () => {
       rules: { region: { enabled: false } },
     });
     expect(results.violations).toEqual([]);
+  });
+
+  describe('toast-timers-full (B16i)', () => {
+    const SPEC = { label: 'soup', durationSeconds: 60 };
+    /** Four timers set, then one start refused per call (the clock moves past the repeat window each time). */
+    function full() {
+      const h = createHarness();
+      for (const label of ['a', 'b', 'c', 'd']) {
+        act(() => {
+          h.services.timer.start({ label, durationSeconds: 600 });
+          h.scheduler.advance(1100);
+        });
+      }
+      const refuse = (): void => {
+        act(() => {
+          expect(h.services.timer.start(SPEC)).toEqual({ status: 'full' });
+          h.scheduler.advance(1100);
+        });
+      };
+      return { h, refuse };
+    }
+
+    it('appears after a refusal with the text and a 44 px Dismiss named "Dismiss timers message"', () => {
+      const { h, refuse } = full();
+      render(ui(h, pwa()));
+      expect(screen.queryByTestId('toast-timers-full')).toBeNull();
+      refuse();
+      const toast = screen.getByTestId('toast-timers-full');
+      expect(toast).toHaveTextContent(TIMERS_FULL_TEXT);
+      expect(TIMERS_FULL_TEXT).toBe('4 timers are going. Stop one to start another.');
+      const button = screen.getByRole('button', { name: 'Dismiss timers message' });
+      expect(button).toHaveTextContent('Dismiss');
+      expect(button.className).toContain('secondary');
+    });
+
+    it('mounts its text once per refusal, not per render or per stopped timer (positive control: a second refusal mounts it again)', () => {
+      const { h, refuse } = full();
+      const view = render(ui(h, pwa()));
+      const region = screen.getByTestId('toasts');
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(region, { childList: true, subtree: true });
+      const textMounts = (): number =>
+        observer
+          .takeRecords()
+          .flatMap((r) => [...r.addedNodes])
+          .filter((n) => n.textContent?.includes(TIMERS_FULL_TEXT)).length;
+      refuse();
+      expect(textMounts()).toBe(1);
+      // Re-renders: a prop change and many display ticks add nothing.
+      view.rerender(ui(h, pwa({ offlineReady: false })));
+      act(() => {
+        h.scheduler.advance(5000);
+      });
+      expect(textMounts()).toBe(0);
+      // Positive control: the observer does see a new refusal.
+      refuse();
+      expect(textMounts()).toBe(1);
+      // A timer lost (stopped) hides the toast and mounts nothing.
+      act(() => {
+        h.services.timer.stop(h.services.timer.getSnapshot().timers[0]!.id);
+      });
+      expect(textMounts()).toBe(0);
+      observer.disconnect();
+    });
+
+    it('Dismiss hides it; a later refusal shows it again', () => {
+      const { h, refuse } = full();
+      render(ui(h, pwa()));
+      refuse();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss timers message' }));
+      expect(screen.queryByTestId('toast-timers-full')).toBeNull();
+      refuse();
+      expect(screen.getByTestId('toast-timers-full')).toBeInTheDocument();
+    });
+
+    it('hides when a timer stops, and does not return when the list fills again without a refusal', () => {
+      const { h, refuse } = full();
+      render(ui(h, pwa()));
+      refuse();
+      expect(screen.getByTestId('toast-timers-full')).toBeInTheDocument();
+      act(() => {
+        h.services.timer.stop(h.services.timer.getSnapshot().timers[0]!.id);
+      });
+      expect(screen.queryByTestId('toast-timers-full')).toBeNull();
+      act(() => {
+        h.services.timer.start(SPEC);
+      });
+      expect(h.services.timer.getSnapshot().timers).toHaveLength(4);
+      expect(screen.queryByTestId('toast-timers-full')).toBeNull();
+    });
+
+    it('has no axe violations', async () => {
+      const { h, refuse } = full();
+      const { container } = render(ui(h, pwa()));
+      refuse();
+      const results = await axe.run(container, { rules: { region: { enabled: false } } });
+      expect(results.violations).toEqual([]);
+    });
   });
 });

@@ -54,7 +54,9 @@ export function createWakeLockPort(nav: {
       if (!available()) return Promise.resolve(false);
       let request: Promise<Sentinel>;
       try {
-        request = (nav.wakeLock as { request(type: 'screen'): Promise<Sentinel> }).request('screen');
+        request = (nav.wakeLock as { request(type: 'screen'): Promise<Sentinel> }).request(
+          'screen',
+        );
       } catch {
         return Promise.resolve(false);
       }

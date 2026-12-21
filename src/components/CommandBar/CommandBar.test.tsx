@@ -1,9 +1,9 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createHarness } from '../../test/fakes/services';
 import { CommandBar } from './CommandBar';
-import { PARSE_MESSAGES } from './ParsePreview';
+import { FULL_MESSAGE, PARSE_MESSAGES } from './ParsePreview';
 
 function setup() {
   const h = createHarness();
@@ -74,7 +74,7 @@ describe('CommandBar', () => {
     const { h, input } = setup();
     await userEvent.type(input, 'tea 4m{Enter}');
     expect(input).toHaveValue('');
-    expect(h.services.timer.getSnapshot().state).toMatchObject({
+    expect(h.state()).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },
     });
@@ -91,7 +91,7 @@ describe('CommandBar', () => {
     );
     await userEvent.type(screen.getByRole('textbox'), '5m');
     await userEvent.click(screen.getByRole('button', { name: 'Start timer' }));
-    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expect(h.state().status).toBe('running');
   });
 
   it('keeps the text and marks the input invalid on Enter with a bad entry, then clears the mark on edit', async () => {
@@ -100,7 +100,7 @@ describe('CommandBar', () => {
     expect(input).toHaveValue('tea');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(preview).toHaveTextContent(PARSE_MESSAGES['no-duration']);
-    expect(h.services.timer.getSnapshot().state.status).toBe('idle');
+    expect(h.state().status).toBe('idle');
     await userEvent.type(input, ' 5m');
     expect(input).not.toHaveAttribute('aria-invalid');
   });
@@ -128,5 +128,72 @@ describe('CommandBar', () => {
     expect(input).toHaveValue('tea');
     await userEvent.keyboard('{Shift}');
     expect(input).toHaveValue('tea');
+  });
+
+  describe('refusal at 4 (B16i)', () => {
+    function setupFull() {
+      const h = createHarness();
+      render(
+        <h.Wrapper>
+          <section aria-labelledby="timer-label" tabIndex={-1}>
+            <h1 id="timer-label">Ready</h1>
+          </section>
+          <CommandBar />
+        </h.Wrapper>,
+      );
+      for (const label of ['a', 'b', 'c', 'd']) {
+        act(() => {
+          h.services.timer.start({ label, durationSeconds: 600 });
+          h.scheduler.advance(1100);
+        });
+      }
+      const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Set a timer' });
+      return { h, input, preview: screen.getByTestId('parse-preview') };
+    }
+
+    it('keeps the text and focus, shows the message in the error style, and records nothing', async () => {
+      const { h, input, preview } = setupFull();
+      const write = vi.spyOn(h.services.storage, 'write');
+      await userEvent.type(input, 'soup 5m');
+      expect(preview).toHaveTextContent('soup · 5 min');
+      expect(preview.className).not.toContain('invalid');
+      await userEvent.keyboard('{Enter}');
+      expect(FULL_MESSAGE).toBe('4 timers are going. Stop one, then press Enter again.');
+      expect(preview).toHaveTextContent(FULL_MESSAGE);
+      expect(preview.className).toContain('invalid');
+      expect(input).toHaveValue('soup 5m');
+      expect(input).toHaveFocus();
+      expect(h.services.timer.getSnapshot().refusedStarts).toBe(1);
+      expect(write).not.toHaveBeenCalled();
+      expect(h.services.recents.getSnapshot()).toHaveLength(0);
+    });
+
+    it('ends the message when the text changes or Escape is pressed', async () => {
+      const { input, preview } = setupFull();
+      await userEvent.type(input, 'soup 5m{Enter}');
+      expect(preview).toHaveTextContent(FULL_MESSAGE);
+      await userEvent.type(input, '{Backspace}');
+      expect(preview).not.toHaveTextContent(FULL_MESSAGE);
+      await userEvent.type(input, '{Enter}');
+      expect(preview).toHaveTextContent(FULL_MESSAGE);
+      await userEvent.keyboard('{Escape}');
+      expect(preview).toHaveTextContent(PARSE_MESSAGES.empty);
+    });
+
+    it('ends the message when a timer stops, and Enter then starts (positive control: shown before the stop)', async () => {
+      const { h, input, preview } = setupFull();
+      await userEvent.type(input, 'soup 5m{Enter}');
+      expect(preview).toHaveTextContent(FULL_MESSAGE);
+      act(() => {
+        h.services.timer.stop(h.services.timer.getSnapshot().timers[0]!.id);
+      });
+      expect(preview).toHaveTextContent('soup · 5 min');
+      await userEvent.type(input, '{Enter}');
+      expect(h.services.timer.getSnapshot().timers).toHaveLength(4);
+      expect(input).toHaveValue('');
+      // Filling the list again does not bring the old message back.
+      await userEvent.type(input, 'x 1m');
+      expect(preview).toHaveTextContent('x · 1 min');
+    });
   });
 });
