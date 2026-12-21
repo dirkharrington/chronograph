@@ -1297,6 +1297,16 @@ describe('start: duplicates, ids and drops (contract 2.0.0)', () => {
     expect(t.controller.getSnapshot().timers).toHaveLength(2);
   });
 
+  it('a wall clock step back is not a duplicate (positive control: 100 ms later, no step, it is)', () => {
+    const t = setup();
+    const id = startId(t.controller, SPEC);
+    t.clock.advance(100);
+    expect(t.controller.start(SPEC)).toEqual({ status: 'duplicate', id });
+    t.clock.advance(-3_600_000);
+    expect(t.controller.start(SPEC).status).toBe('started');
+    expect(t.controller.getSnapshot().timers).toHaveLength(2);
+  });
+
   it('is not a duplicate when the first timer is gone or the spec differs', () => {
     const t = setup();
     const id = startId(t.controller, SPEC);

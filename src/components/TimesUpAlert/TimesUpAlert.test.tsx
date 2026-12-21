@@ -282,6 +282,29 @@ describe('TimesUpAlert', () => {
       ).toBeInTheDocument();
     });
 
+    it('a name that changes while ringing is announced with the current name (positive control: other names unchanged)', () => {
+      const h = many();
+      render(setup(h));
+      act(() => {
+        h.services.timer.start({ label: 'tea', durationSeconds: 60 });
+        h.services.timer.start({ label: 'tea', durationSeconds: 61 });
+        h.scheduler.advance(61_000);
+      });
+      const live = dialog().querySelector('[aria-live="polite"]');
+      expect(stopOf('tea (2)')).toBeInTheDocument();
+      fireEvent.click(stopOf('tea'));
+      // the remaining row was "tea (2)" and is now "tea"
+      expect(live).toHaveTextContent('tea stopped. tea still ringing.');
+      expect(live).not.toHaveTextContent('tea (2)');
+      // positive control: names that did not change are announced as before
+      act(() => {
+        h.services.timer.start({ label: 'rice', durationSeconds: 30 });
+        h.scheduler.advance(30_000);
+      });
+      fireEvent.click(stopOf('rice'));
+      expect(live).toHaveTextContent('rice stopped. tea still ringing.');
+    });
+
     it('(3) a join appends a row, keeps focus and is spoken; a stop is spoken', () => {
       const h = many();
       render(setup(h));

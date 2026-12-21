@@ -71,11 +71,9 @@ export function useGlobalShortcuts(): void {
       });
       if (action === null) return;
       // Grace after any drop in the timer count: an Esc that would stop is ignored, not prevented (design 3.17.5).
-      if (
-        action.type === 'stop' &&
-        snapshot.lastDropAtMs !== null &&
-        clock.now() - snapshot.lastDropAtMs < ESC_STOP_GRACE_MS
-      ) {
+      // A negative age (the wall clock stepped back since the drop) is no grace.
+      const sinceDrop = snapshot.lastDropAtMs === null ? -1 : clock.now() - snapshot.lastDropAtMs;
+      if (action.type === 'stop' && sinceDrop >= 0 && sinceDrop < ESC_STOP_GRACE_MS) {
         return;
       }
       event.preventDefault();
