@@ -35,8 +35,9 @@ async function box(
 
 /**
  * Counts looping sources started and stopped (the alarm is the only loop), and makes `AudioContext.state` read
- * "running" so the unlock completes the same way in every browser, including headless Firefox on a runner with no
- * audio device (audio.spec.ts skips Firefox for that reason). The sound itself is not heard; the calls are counted.
+ * "running" so the unlock completes. The sound itself is not heard; the calls are counted. Headless Firefox on a CI
+ * runner with no audio device starts no loop even so (PR #128, run 50795695084: starts stayed 0), so the counts are
+ * checked on the other projects only, as audio.spec.ts skips Firefox for the same reason.
  */
 const AUDIO_SPY = `(() => {
   const log = { starts: 0, stops: 0 };
@@ -128,8 +129,12 @@ test.describe('several timers (B16k)', () => {
     await expect(headings(page)).toHaveText(['b', 'c', 'd', 'soup']);
   });
 
-  test('two timers ring into one alert, one sound, until the last is stopped', async ({ page }) => {
+  test('two timers ring into one alert, one sound, until the last is stopped', async ({
+    page,
+    browserName,
+  }) => {
     await page.addInitScript({ content: AUDIO_SPY });
+    const countsSound = browserName !== 'firefox';
     await openApp(page);
     await startAll(page, ['tea 4m', 'rice 2m']);
     await page.clock.runFor(120_000);
@@ -139,7 +144,7 @@ test.describe('several timers (B16k)', () => {
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Stop all' })).toHaveCount(0);
     // Positive control for the spy: one loop was started for the first ring.
-    await expect.poll(() => loops(page)).toEqual({ starts: 1, stops: 0 });
+    if (countsSound) await expect.poll(() => loops(page)).toEqual({ starts: 1, stops: 0 });
 
     await page.clock.runFor(120_000);
     await expect(alertRows(page)).toHaveCount(2);
@@ -149,15 +154,15 @@ test.describe('several timers (B16k)', () => {
       (await box(alertRows(page).nth(0))).y,
     );
     // The sound was started once and was not restarted by the join.
-    expect(await loops(page)).toEqual({ starts: 1, stops: 0 });
+    if (countsSound) expect(await loops(page)).toEqual({ starts: 1, stops: 0 });
 
     await page.getByRole('button', { name: 'Stop rice' }).click();
     await expect(alertRows(page)).toHaveCount(0); // back to the single-timer alert, tea only
     await expect(page.getByTestId('times-up')).toContainText('tea');
-    expect(await loops(page)).toEqual({ starts: 1, stops: 0 }); // tea still rings
+    if (countsSound) expect(await loops(page)).toEqual({ starts: 1, stops: 0 }); // tea still rings
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(page.getByTestId('times-up')).toBeHidden();
-    await expect.poll(() => loops(page)).toEqual({ starts: 1, stops: 1 });
+    if (countsSound) await expect.poll(() => loops(page)).toEqual({ starts: 1, stops: 1 });
     await expect(tiles(page)).toHaveCount(0);
   });
 
