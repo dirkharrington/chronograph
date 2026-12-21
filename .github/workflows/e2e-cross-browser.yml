@@ -18,8 +18,8 @@
 # These browsers run only in CI, never on a developer machine. Firefox runs on the runner: its build comes from the
 # Playwright version in package-lock.json (npx --no-install uses node_modules only), installed with its system
 # dependencies. WebKit runs in Microsoft's Playwright image (digest-pinned; see the comment above the webkit job),
-# which ships that build and its system libraries, and the job fails unless the image's Playwright, WebKit revision
-# and Node match the lockfile and .nvmrc.
+# which ships that build and its system libraries, and the job fails unless the image's Playwright and WebKit revision
+# match the lockfile.
 #
 # Hardening matches ci.yml: actions pinned by full commit SHA (same pins as ci.yml, kept current by Dependabot), the
 # WebKit job's container image pinned by digest (bumped by hand), contents: read only, no persisted credentials, no
@@ -95,6 +95,7 @@ jobs:
   # https://mcr.microsoft.com/v2/playwright/manifests/v1.65.2-noble (Docker-Content-Digest; the sha256 of the index
   # body matches). The image config records PLAYWRIGHT_VERSION=1.65.2, NODE_VERSION=26 and
   # PLAYWRIGHT_BROWSERS_PATH=/ms-playwright, and its WebKit layer holds webkit-2388 (playwright-core 1.65.2's revision).
+  # Node comes from setup-node, as in the other jobs, not from the image (see that step).
   # The tag must equal the lockfile's @playwright/test and playwright, and PW_IMAGE_VERSION the tag: "Playwright
   # version and WebKit build match the image" fails otherwise. Dependabot does not see a job container image, so a
   # Playwright bump fails there until the tag, digest and PW_IMAGE_VERSION are re-pinned by hand.
@@ -121,21 +122,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # Instead of setup-node: the image's Node must match .nvmrc (the same major when .nvmrc names only a major, as
-      # now; the exact version when it names one). Fails closed if node is missing or .nvmrc is empty.
-      - name: Image Node matches .nvmrc
-        shell: bash
-        run: |
-          set -euo pipefail
-          want="$(tr -d '[:space:]' < .nvmrc)"
-          want="${want#v}"
-          have="$(node --version)"
-          have="${have#v}"
-          echo "Node in image: ${have}; .nvmrc: ${want}"
-          if [ -z "$want" ] || { [ "$have" != "$want" ] && [ "${have#"${want}".}" = "$have" ]; }; then
-            echo "::error::Node ${have} in the Playwright image does not match .nvmrc (${want}). Re-pin the image or update .nvmrc."
-            exit 1
-          fi
+      # setup-node, not the image's Node: the image froze Node when it was built (26.14.0 in v1.65.2), and 26.15.0
+      # carries TLS security fixes; this gives the same Node as every other job (the runner's tool cache is mounted
+      # into the container, so nothing is downloaded) and still follows .nvmrc.
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No dependency cache: avoids cache poisoning, and npm ci on this tree takes seconds.
+          package-manager-cache: false
 
       - name: Install dependencies (lockfile only, no install scripts)
         run: npm ci --ignore-scripts --no-audit --no-fund
