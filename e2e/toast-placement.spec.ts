@@ -96,6 +96,8 @@ test.describe('offline-ready toast placement (B27)', () => {
     await input.press('Enter');
     const full = page.getByTestId('toast-timers-full');
     await expect(full).toBeVisible();
+    // Measured from the top of the page (the toast is fixed, so what it covers depends on the scroll position).
+    await page.evaluate('window.scrollTo(0, 0)');
     const t = await boxOf(full);
     const targets = page.locator('section[data-timer-id] button');
     const covered: string[] = [];

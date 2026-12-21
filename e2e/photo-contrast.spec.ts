@@ -179,12 +179,10 @@ test.describe('text on photo backgrounds', () => {
             await worstRatio(page, `${tile} [data-testid="countdown-digits"]`),
           );
         }
-        test
-          .info()
-          .annotations.push({
-            type: 'ratios',
-            description: ratios.map((r) => r.toFixed(2)).join(', '),
-          });
+        test.info().annotations.push({
+          type: 'ratios',
+          description: ratios.map((r) => r.toFixed(2)).join(', '),
+        });
         for (const ratio of ratios) expect(ratio, 'tile text >= 3').toBeGreaterThanOrEqual(3);
       });
     }

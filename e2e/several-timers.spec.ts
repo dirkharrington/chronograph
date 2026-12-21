@@ -334,7 +334,8 @@ test.describe('several timers (B16k)', () => {
       const b = await button.boundingBox();
       if (b === null) continue;
       seen += 1;
-      if (b.width < 44 || b.height < 44) {
+      // 0.01 of slack for sub-pixel layout (Firefox reports 43.999996).
+      if (b.width < 43.99 || b.height < 43.99) {
         small.push(
           `${(await button.getAttribute('aria-label')) ?? (await button.innerText())}: ${b.width} x ${b.height}`,
         );
