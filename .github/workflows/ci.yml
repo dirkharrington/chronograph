@@ -155,6 +155,11 @@ jobs:
           bash .github/scripts/check-base.test.sh
           bash .github/scripts/check-pages.test.sh
 
+      # e2e-tls.sh (B29a, T21) runs in e2e-cross-browser.yml's WebKit job, inside the Playwright image, which has no
+      # shellcheck; this runner has it, and this job is part of the required ci check.
+      - name: e2e TLS script (shellcheck)
+        run: shellcheck .github/scripts/e2e-tls.sh
+
   # The unit tests run in two jobs on their own runners, started with static. Together they run what npm run test:ci
   # runs with CI set (vitest run --coverage src/, then vitest run tests/), in parallel instead of in sequence.
   # unit-app: the app tests under src/ with coverage; the 100% thresholds come from vitest.config.ts.

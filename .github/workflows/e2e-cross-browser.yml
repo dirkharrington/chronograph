@@ -11,16 +11,20 @@
 # upgrade-insecure-requests applies to http://localhost in WebKit and the service worker never installs over http.
 # In the WebKit job, .github/scripts/e2e-tls.sh makes a per-run CA (1 day, name-constrained to localhost and 127.0.0.1,
 # its key deleted once the leaf is signed) in $RUNNER_TEMP/e2e-tls/, outside the workspace and every upload path, and
-# trusts it in that ephemeral runner's system store; webkit-tls-probe.mjs checks that WebKit trusts it and refuses an
-# untrusted certificate; then WebKit runs with the two CHRONOGRAPH_E2E_TLS_ variables. Only that job sets them: the
-# Firefox job runs over http, and ci.yml and pages.yml never trust the CA.
+# trusts it in the system store of that job's ephemeral container; webkit-tls-probe.mjs checks that WebKit trusts it
+# and refuses an untrusted certificate; then WebKit runs with the two CHRONOGRAPH_E2E_TLS_ variables. Only that job
+# sets them: the Firefox job runs over http, and ci.yml and pages.yml never trust the CA.
 #
-# These browsers run only in CI, never on a developer machine. The browser builds come from the Playwright version in
-# package-lock.json (npx --no-install uses node_modules only), with their system dependencies.
+# These browsers run only in CI, never on a developer machine. Firefox runs on the runner: its build comes from the
+# Playwright version in package-lock.json (npx --no-install uses node_modules only), installed with its system
+# dependencies. WebKit runs in Microsoft's Playwright image (digest-pinned; see the comment above the webkit job),
+# which ships that build and its system libraries, and the job fails unless the image's Playwright and WebKit revision
+# match the lockfile.
 #
-# Hardening matches ci.yml: actions pinned by full commit SHA (same pins as ci.yml, kept current by Dependabot),
-# contents: read only, no persisted credentials, no dependency cache, npm ci without install scripts, registry
-# signatures checked before any dependency code runs, no secrets and no event data in run: blocks, a job timeout.
+# Hardening matches ci.yml: actions pinned by full commit SHA (same pins as ci.yml, kept current by Dependabot), the
+# WebKit job's container image pinned by digest (bumped by hand), contents: read only, no persisted credentials, no
+# dependency cache, npm ci without install scripts, registry signatures checked before any dependency code runs, no
+# secrets and no event data in run: blocks, a job timeout.
 name: e2e-cross-browser
 
 on:
@@ -82,18 +86,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # WebKit runs in Microsoft's Playwright image, which ships Node, every browser build under /ms-playwright and their
+  # system libraries, so this job installs no browser and runs no apt: the two runs that failed before any test did
+  # (packages.microsoft.com 403, an Ubuntu mirror stalled until the job timeout) both failed in apt.
+  # Pinned by digest. Tag v1.65.2-noble (the bare v1.65.2 tag points at the same index); multi-arch OCI index
+  # sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 (linux/amd64 manifest
+  # sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c), resolved 2026-12-21 with a HEAD of
+  # https://mcr.microsoft.com/v2/playwright/manifests/v1.65.2-noble (Docker-Content-Digest; the sha256 of the index
+  # body matches). The image config records PLAYWRIGHT_VERSION=1.65.2, NODE_VERSION=26 and
+  # PLAYWRIGHT_BROWSERS_PATH=/ms-playwright, and its WebKit layer holds webkit-2388 (playwright-core 1.65.2's revision).
+  # Node comes from setup-node, as in the other jobs, not from the image (see that step).
+  # The tag must equal the lockfile's @playwright/test and playwright, and PW_IMAGE_VERSION the tag: "Playwright
+  # version and WebKit build match the image" fails otherwise. Dependabot does not see a job container image, so a
+  # Playwright bump fails there until the tag, digest and PW_IMAGE_VERSION are re-pinned by hand.
+  # The job runs as root, which the image expects (e2e-tls.sh then needs no sudo). No container options: WebKit needs
+  # no --ipc=host. Paths: the runner maps its temp folder into the container and sets RUNNER_TEMP to the container
+  # path, while the runner.temp expression can give the host path in a container job, so run: blocks use
+  # $RUNNER_TEMP. shellcheck is not in the image: ci.yml's lint job (part of the required ci check) checks e2e-tls.sh.
   webkit:
     name: E2E WebKit
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+    env:
+      # The Playwright version baked into the image above; keep it equal to the image tag.
+      PW_IMAGE_VERSION: '1.65.2'
+      # The image's browsers (the image sets the same value; set here so the job never falls back to ~/.cache).
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # setup-node, not the image's Node: the image froze Node when it was built (26.14.0 in v1.65.2), and 26.15.0
+      # carries TLS security fixes; this gives the same Node as every other job (the runner's tool cache is mounted
+      # into the container, so nothing is downloaded) and still follows .nvmrc.
       - name: Set up Node from .nvmrc
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -108,32 +139,70 @@ jobs:
       - name: Registry signatures and attestations of installed packages
         run: npm audit signatures
 
-      - name: Install Playwright WebKit with system dependencies
-        run: npx --no-install playwright install --with-deps webkit
+      # Fail closed when the lockfile's Playwright and the image differ: the installed playwright must report the
+      # image's version, and the WebKit build it will launch (webkit.executablePath(), which applies any platform
+      # revision override) must be webkit-<revision from playwright-core's browsers.json>/pw_run.sh under
+      # /ms-playwright, fully installed. Playwright's own launch also refuses a missing build ("Executable doesn't
+      # exist at ...", with an "update docker image" hint inside this image).
+      - name: Playwright version and WebKit build match the image
+        shell: bash
+        run: |
+          set -euo pipefail
+          browsers="${PLAYWRIGHT_BROWSERS_PATH:-}"
+          if [ "$browsers" != "/ms-playwright" ]; then
+            echo "::error::PLAYWRIGHT_BROWSERS_PATH is '${browsers}', expected /ms-playwright from the Playwright image."
+            exit 1
+          fi
+          installed="$(npx --no-install playwright --version)"
+          echo "Installed: ${installed}; image: ${PW_IMAGE_VERSION}"
+          if [ "$installed" != "Version ${PW_IMAGE_VERSION}" ]; then
+            echo "::error::Playwright from the lockfile (${installed}) differs from the image (${PW_IMAGE_VERSION}). Re-pin the container image (tag and digest) and PW_IMAGE_VERSION to the lockfile's version."
+            exit 1
+          fi
+          rev="$(node -e 'const b = require("./node_modules/playwright-core/browsers.json").browsers.find((x) => x.name === "webkit"); if (!b || !/^[0-9]+$/.test(b.revision)) process.exit(1); process.stdout.write(b.revision);')"
+          dir="${browsers}/webkit-${rev}"
+          launch="$(node -e 'const { webkit } = require("@playwright/test"); process.stdout.write(webkit.executablePath());')"
+          echo "Expected WebKit revision ${rev}: ${dir}/pw_run.sh; Playwright will launch ${launch}"
+          if [ "$launch" != "${dir}/pw_run.sh" ] || [ ! -f "${dir}/INSTALLATION_COMPLETE" ] || [ ! -x "${dir}/pw_run.sh" ]; then
+            echo "::error::${dir} is missing or incomplete in the Playwright image, or Playwright would launch another build; the image does not match the lockfile's Playwright."
+            ls -la "$browsers" || true
+            exit 1
+          fi
+          echo "WebKit revision ${rev} matches the image"
 
-      # Keys and certificates stay in $RUNNER_TEMP/e2e-tls/; the log shows certificate fields only (T21).
+      # Keys and certificates stay in $RUNNER_TEMP/e2e-tls/ (outside the workspace); the log shows certificate fields
+      # only (T21). As root in the container, the script trusts the CA in the container's own system store.
       - name: Make the e2e CA
         timeout-minutes: 2
-        run: |
-          shellcheck .github/scripts/e2e-tls.sh
-          bash .github/scripts/e2e-tls.sh
+        shell: bash
+        run: bash .github/scripts/e2e-tls.sh
 
       - name: Probe WebKit trust
         timeout-minutes: 2
-        env:
-          CHRONOGRAPH_E2E_TLS_CERT: ${{ runner.temp }}/e2e-tls/localhost.crt
-          CHRONOGRAPH_E2E_TLS_KEY: ${{ runner.temp }}/e2e-tls/localhost.key
-        run: node .github/scripts/webkit-tls-probe.mjs
+        shell: bash
+        run: |
+          export CHRONOGRAPH_E2E_TLS_CERT="$RUNNER_TEMP/e2e-tls/localhost.crt"
+          export CHRONOGRAPH_E2E_TLS_KEY="$RUNNER_TEMP/e2e-tls/localhost.key"
+          node .github/scripts/webkit-tls-probe.mjs
 
       # The webServer runs npm run build, then vite preview over https. NODE_EXTRA_CA_CERTS lets its readiness check
-      # validate the chain too.
+      # validate the chain too. DEBUG=pw:webserver passes the server's output to the log with a [WebServer] prefix, so
+      # vite preview's https URL line shows which scheme the tests ran on.
+      # NODE_OPTIONS (this step only): vite preview listens on 'localhost', and Node binds the first address the
+      # resolver returns, ::1 in this container, while WebKit (GLib's resolver, AI_ADDRCONFIG) gets only 127.0.0.1
+      # there; the probe proved the same split for Node's own client (run 50853283173). ipv4first makes Node bind
+      # 127.0.0.1, which localhost always resolves to; vite then prints that address as its Local URL. Loopback only.
       - name: E2E WebKit over https
+        shell: bash
         env:
-          CHRONOGRAPH_E2E_TLS_CERT: ${{ runner.temp }}/e2e-tls/localhost.crt
-          CHRONOGRAPH_E2E_TLS_KEY: ${{ runner.temp }}/e2e-tls/localhost.key
-          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/e2e-tls/ca.crt
+          DEBUG: pw:webserver
+          NODE_OPTIONS: --dns-result-order=ipv4first
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit
-        run: npx --no-install playwright test --project=desktop-webkit --output=test-results/webkit
+        run: |
+          export CHRONOGRAPH_E2E_TLS_CERT="$RUNNER_TEMP/e2e-tls/localhost.crt"
+          export CHRONOGRAPH_E2E_TLS_KEY="$RUNNER_TEMP/e2e-tls/localhost.key"
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/e2e-tls/ca.crt"
+          npx --no-install playwright test --project=desktop-webkit --output=test-results/webkit
 
       - name: Upload Playwright report
         if: ${{ failure() }}
