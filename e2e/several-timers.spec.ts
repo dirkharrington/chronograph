@@ -235,6 +235,37 @@ test.describe('several timers (B16k)', () => {
     await expect(headings(page)).toHaveText(['tea', 'tea (2)']);
   });
 
+  test('a real double click on a card adds one timer, though the first click moves the page under the pointer', async ({
+    page,
+  }, info) => {
+    await openApp(page);
+    await startTimer(page, 'tea 4m');
+    await stopTimer(page, 'tea');
+    await showRecents(page);
+    const card = page.getByRole('button', { name: 'Restart tea 4 min' });
+    const before = await box(card);
+    // dblclick() takes the card's coordinates once and sends both clicks there, as a user's hand does. The first click
+    // adds a tile, so the recents move down; without the guard the second click lands on a preset chip and starts
+    // another timer.
+    await card.dblclick();
+    await expect(tiles(page)).toHaveCount(1);
+    // Positive control (desktop; on a phone the sheet closes): the page did move, so the second click really would
+    // have landed on something else.
+    if (!isPhone(info.project.name))
+      expect((await box(page.getByRole('button', { name: 'Restart tea 4 min' }))).y).not.toBe(
+        before.y,
+      );
+    // Nothing else starts late either.
+    await page.clock.runFor(100);
+    await expect(tiles(page)).toHaveCount(1);
+
+    await page.clock.runFor(1500);
+    await showRecents(page);
+    await page.getByRole('button', { name: 'Restart tea 4 min' }).click();
+    await expect(tiles(page)).toHaveCount(2);
+    await expect(headings(page)).toHaveText(['tea', 'tea (2)']);
+  });
+
   test('two pages that start in the same tick both show both timers, and keep them on reload', async ({
     page,
     context,

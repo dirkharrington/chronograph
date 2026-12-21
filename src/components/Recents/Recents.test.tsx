@@ -498,14 +498,17 @@ describe('a double click on a card or chip (B16k)', () => {
       ['rice', 120],
     ]);
     function Probe() {
-      const { start } = useTimerActions();
-      const { restart } = useRecents();
+      const actions = useTimerActions();
+      const recents = useRecents();
       return (
         <>
-          <button type="button" onClick={() => start({ label: 'bar', durationSeconds: 61 })}>
+          <button
+            type="button"
+            onClick={() => actions.start({ label: 'bar', durationSeconds: 61 })}
+          >
             bar start
           </button>
-          <button type="button" onClick={() => restart(1)}>
+          <button type="button" onClick={() => recents.restart(1)}>
             key restart
           </button>
         </>
