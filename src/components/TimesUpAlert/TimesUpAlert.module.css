@@ -12,8 +12,7 @@
   border: 0;
   background: var(--color-surface);
   color: var(--color-text);
-  align-items: center;
-  justify-content: center;
+  overflow: auto;
 }
 
 /* Only while open: a display on .dialog itself would override the browser's rule that hides a closed dialog. */
@@ -26,6 +25,8 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
+  /* Auto margins centre it and still let a tall list scroll without cutting off the top. */
+  margin: auto;
   text-align: center;
   max-width: var(--panel-width);
 }
@@ -41,7 +42,8 @@
 
 .row {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: var(--space-2);
 }

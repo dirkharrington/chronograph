@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/unbound-method -- service methods are closures that never use `this`; useSyncExternalStore needs the stable references */
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useServices } from '../../app/services';
 import { toDisplayLabel } from '../../domain/duration';
 import { ringingTimers, timerNames } from '../../domain/timerSet';
@@ -25,7 +25,7 @@ export function formatClockTime(ms: number): string {
  */
 export function TimesUpAlert() {
   const { timers } = useTimers();
-  const { stop, addMinute } = useTimerActions();
+  const { stop, stopRinging, addMinute } = useTimerActions();
   const { audio, timer } = useServices();
   const audioStatus = useSyncExternalStore(audio.subscribe, audio.getStatus);
 
@@ -37,6 +37,41 @@ export function TimesUpAlert() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const stopRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<Element | null>(null);
+  // True while the latest Esc keydown was an auto-repeat: the cancel that follows it stops nothing (design 3.17.8).
+  const escRepeatRef = useRef(false);
+  const lastActionRef = useRef<'stopped' | 'extended'>('stopped');
+  const prevRowsRef = useRef<ReadonlyMap<string, string>>(new Map());
+  const [announcement, setAnnouncement] = useState('');
+
+  // The alert's own live region: the page's is inert behind the modal.
+  useEffect(() => {
+    const before = prevRowsRef.current;
+    const now = new Map(rows.map((row) => [row.id, names.get(row.id) as string]));
+    prevRowsRef.current = now;
+    if (before.size === 0 || now.size === 0) {
+      setAnnouncement('');
+      return;
+    }
+    const joined = [...now].find(([id]) => !before.has(id));
+    if (joined !== undefined) {
+      setAnnouncement(`${joined[1]}: time's up. ${now.size} timers finished.`);
+      return;
+    }
+    // The ids changed and none joined, so one left.
+    const left = [...before].find(([id]) => !now.has(id))!;
+    const rest = now.size === 1 ? [...now.values()][0] : `${now.size} timers`;
+    const what = lastActionRef.current === 'stopped' ? 'stopped' : 'given one more minute';
+    setAnnouncement(`${left[1]} ${what}. ${rest} still ringing.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the ids; names only change with them
+  }, [rows.map((row) => row.id).join(',')]);
+
+  /** Moves focus to the next row's Stop, else the previous one, before row `id` leaves (the last one just closes). */
+  function moveFocusFrom(id: string): void {
+    const index = rows.findIndex((row) => row.id === id);
+    const target = rows[index + 1] ?? rows[index - 1];
+    if (target === undefined) return;
+    dialogRef.current?.querySelector<HTMLElement>(`[data-timer-id="${target.id}"] button`)?.focus();
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current as HTMLDialogElement; // always mounted
@@ -79,13 +114,25 @@ export function TimesUpAlert() {
           stopRef.current?.focus();
         }
       }}
+      onKeyDownCapture={(event) => {
+        if (event.key !== 'Escape') return;
+        escRepeatRef.current = event.repeat;
+        // No close request for a repeat: the browser skips cancel when the keydown is prevented.
+        if (event.repeat) event.preventDefault();
+      }}
       onCancel={(event) => {
-        event.preventDefault();
+        if (event.cancelable) event.preventDefault();
+        // A held Esc stops nothing past its first press; a non-cancelable cancel is undone by onClose.
+        if (escRepeatRef.current) return;
         // With several rows Esc stops only the one that has focus, so one Esc never silences everything.
         const focused = document.activeElement
           ?.closest('[data-timer-id]')
           ?.getAttribute('data-timer-id');
-        for (const row of several ? rows.filter((item) => item.id === focused) : rows) stop(row.id);
+        lastActionRef.current = 'stopped';
+        for (const row of several ? rows.filter((item) => item.id === focused) : rows) {
+          moveFocusFrom(row.id);
+          stop(row.id);
+        }
       }}
     >
       {first === undefined ? null : (
@@ -114,47 +161,62 @@ export function TimesUpAlert() {
             </p>
           ) : null}
           {several ? (
-            <ul className={styles['rows']}>
-              {rows.map((row, index) => {
-                const name = names.get(row.id)!;
-                return (
-                  <li
-                    key={row.id}
-                    className={styles['row']}
-                    data-testid="times-up-row"
-                    data-timer-id={row.id}
-                  >
-                    <span className={styles['rowName']}>{name}</span>
-                    {row.lateRing === null ? null : (
-                      <span className={styles['ended']}>
-                        Ended at {formatClockTime(row.lateRing.endedAtMs)}
+            <>
+              <ul className={styles['rows']}>
+                {rows.map((row, index) => {
+                  const name = names.get(row.id)!;
+                  return (
+                    <li
+                      key={row.id}
+                      className={styles['row']}
+                      data-testid="times-up-row"
+                      data-timer-id={row.id}
+                    >
+                      <span className={styles['rowName']}>{name}</span>
+                      {row.lateRing === null ? null : (
+                        <span className={styles['ended']}>
+                          Ended at {formatClockTime(row.lateRing.endedAtMs)}
+                        </span>
+                      )}
+                      <span className={styles['actions']}>
+                        <button
+                          ref={index === 0 ? stopRef : undefined}
+                          type="button"
+                          className={styles['primary']}
+                          onClick={() => {
+                            lastActionRef.current = 'stopped';
+                            moveFocusFrom(row.id);
+                            stop(row.id);
+                          }}
+                        >
+                          Stop <span className={styles['srOnly']}>{name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles['secondary']}
+                          onClick={() => {
+                            lastActionRef.current = 'extended';
+                            moveFocusFrom(row.id);
+                            addMinute(row.id);
+                          }}
+                        >
+                          +1 min <span className={styles['srOnly']}>{name}</span>
+                        </button>
                       </span>
-                    )}
-                    <span className={styles['actions']}>
-                      <button
-                        ref={index === 0 ? stopRef : undefined}
-                        type="button"
-                        className={styles['primary']}
-                        onClick={() => {
-                          stop(row.id);
-                        }}
-                      >
-                        Stop <span className={styles['srOnly']}>{name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={styles['secondary']}
-                        onClick={() => {
-                          addMinute(row.id);
-                        }}
-                      >
-                        +1 min <span className={styles['srOnly']}>{name}</span>
-                      </button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+              <button
+                type="button"
+                className={styles['secondary']}
+                onClick={() => {
+                  stopRinging(rows.map((row) => row.id));
+                }}
+              >
+                Stop all
+              </button>
+            </>
           ) : (
             <div className={styles['actions']}>
               <button
@@ -178,6 +240,10 @@ export function TimesUpAlert() {
               </button>
             </div>
           )}
+          {/* A span, not a p: one row keeps exactly today's paragraphs. */}
+          <span className={styles['srOnly']} aria-live="polite">
+            {announcement}
+          </span>
         </div>
       )}
     </dialog>
