@@ -520,7 +520,7 @@ describe('a double click on a card or chip (B16k)', () => {
     // Same instant: a key restart of the other card (items[1]) and a bar start both start.
     await userEvent.click(screen.getByRole('button', { name: 'key restart' }));
     await userEvent.click(screen.getByRole('button', { name: 'bar start' }));
-    expect(timers(h).map((t) => t.timer.label)).toEqual(['tea', 'rice', 'bar']);
+    expect(timers(h).map((t) => t.state.timer.label)).toEqual(['tea', 'rice', 'bar']);
     await userEvent.click(screen.getByRole('button', { name: '3 min' }));
     expect(timers(h)).toHaveLength(3);
   });
