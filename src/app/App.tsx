@@ -9,6 +9,7 @@ import { TimesUpAlert } from '../components/TimesUpAlert/TimesUpAlert';
 import { Toasts, type PwaStatus } from '../components/Toasts/Toasts';
 import { TopBar } from '../components/TopBar/TopBar';
 import { useFocusView } from '../focus/useFocusView';
+import { focusTimer } from '../timer/focusTimer';
 import { useGlobalShortcuts } from '../input/useGlobalShortcuts';
 import { useSettings } from '../settings/useSettings';
 import { findBackground } from '../assets/assets';
@@ -73,7 +74,7 @@ function useAudioRecovery(): void {
 
 /**
  * Focus view's page effects (design 3.14.1): on every change after mount, announce it once whatever caused it, then move
- * focus: on -> the timer section (so Space pauses at once); off -> the Focus view button, unless a dialog is open.
+ * focus: on -> the section of the timer that has focus, else the first (so Space pauses at once); off -> the Focus view button, unless a dialog is open.
  */
 function useFocusViewEffects(on: boolean): void {
   const { announce } = useServices();
@@ -83,7 +84,9 @@ function useFocusViewEffects(on: boolean): void {
     previous.current = on;
     announce(on ? 'Focus view on' : 'Focus view off');
     if (on) {
-      (document.querySelector('section[aria-labelledby="timer-label"]') as HTMLElement).focus();
+      focusTimer(
+        document.activeElement?.closest<HTMLElement>('[data-timer-id]')?.dataset['timerId'],
+      );
     } else if (document.querySelector('dialog[open]') === null) {
       (document.getElementById('focus-view-enter') as HTMLElement).focus();
     }

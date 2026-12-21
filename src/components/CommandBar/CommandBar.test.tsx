@@ -74,7 +74,7 @@ describe('CommandBar', () => {
     const { h, input } = setup();
     await userEvent.type(input, 'tea 4m{Enter}');
     expect(input).toHaveValue('');
-    expect(h.services.timer.getSnapshot().state).toMatchObject({
+    expect(h.state()).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },
     });
@@ -91,7 +91,7 @@ describe('CommandBar', () => {
     );
     await userEvent.type(screen.getByRole('textbox'), '5m');
     await userEvent.click(screen.getByRole('button', { name: 'Start timer' }));
-    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expect(h.state().status).toBe('running');
   });
 
   it('keeps the text and marks the input invalid on Enter with a bad entry, then clears the mark on edit', async () => {
@@ -100,7 +100,7 @@ describe('CommandBar', () => {
     expect(input).toHaveValue('tea');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(preview).toHaveTextContent(PARSE_MESSAGES['no-duration']);
-    expect(h.services.timer.getSnapshot().state.status).toBe('idle');
+    expect(h.state().status).toBe('idle');
     await userEvent.type(input, ' 5m');
     expect(input).not.toHaveAttribute('aria-invalid');
   });

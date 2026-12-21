@@ -30,6 +30,9 @@ export type TimerEvent =
   | { readonly type: 'adjust'; readonly deltaMs: number; readonly now: number }
   | { readonly type: 'clearLabel' };
 
+/** The state of a timer that exists; 'idle' means no timers and is never an item of a TimerSet (contract 2.0.0). */
+export type ActiveTimerState = Exclude<TimerState, { status: 'idle' }>;
+
 const IDLE = { status: 'idle' } as const;
 
 /** A running timer may end at most segmentMs + this far from now before it is rebased (T2, ASVS 5.1.4). */

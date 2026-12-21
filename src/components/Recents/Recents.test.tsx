@@ -49,7 +49,7 @@ describe('RecentsArea empty', () => {
       '25 min',
     ]);
     await userEvent.click(screen.getByRole('button', { name: '5 min' }));
-    expect(h.services.timer.getSnapshot().state).toMatchObject({
+    expect(h.state()).toMatchObject({
       status: 'running',
       timer: { durationSeconds: 300 },
     });
@@ -124,7 +124,7 @@ describe('RecentsArea editable presets (B7)', () => {
     expect(chip).toHaveAttribute('title', 'tea \u00B7 4 min');
     expect(chip).not.toHaveAttribute('aria-label');
     await userEvent.click(chip);
-    expect(h.services.timer.getSnapshot().state).toMatchObject({
+    expect(h.state()).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },
     });
@@ -219,7 +219,7 @@ describe('RecentsArea list', () => {
     const { h } = setup();
     seed(h, [['tea', 240]]);
     await userEvent.click(screen.getByRole('button', { name: 'Restart tea 4 min' }));
-    expect(h.services.timer.getSnapshot().state).toMatchObject({
+    expect(h.state()).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },
     });

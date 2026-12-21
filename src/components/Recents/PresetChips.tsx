@@ -1,5 +1,7 @@
 import { presetChipText } from '../../domain/presets';
 import { usePresets } from '../../presets/usePresets';
+import { flushSync } from 'react-dom';
+import type { StartResult } from '../../timer/timerController';
 import { useTimerActions } from '../../timer/useTimer';
 import styles from './Recents.module.css';
 
@@ -8,7 +10,7 @@ import styles from './Recents.module.css';
  * Starting a preset hands focus to `onStarted` (the timer region) in every state, so the result is the same whether or
  * not the start adds the first recent. Presets have no Alt shortcuts and are not recents.
  */
-export function PresetChips({ onStarted }: { onStarted: () => void }) {
+export function PresetChips({ onStarted }: { onStarted: (result: StartResult) => void }) {
   const actions = useTimerActions();
   const { items } = usePresets();
   if (items.length === 0) return null;
@@ -23,8 +25,11 @@ export function PresetChips({ onStarted }: { onStarted: () => void }) {
               className={styles.chip}
               title={text}
               onClick={() => {
-                actions.start({ label: preset.label, durationSeconds: preset.durationSeconds });
-                onStarted();
+                // flushSync, so the new timer's section is on the page when `onStarted` moves focus to it.
+                const result = flushSync(() =>
+                  actions.start({ label: preset.label, durationSeconds: preset.durationSeconds }),
+                );
+                onStarted(result);
               }}
             >
               {text}

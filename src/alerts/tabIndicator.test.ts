@@ -97,7 +97,9 @@ function setup(initialDirection: ProgressDirection = 'drain') {
   const unsubscribe = vi.fn();
   const timer = {
     getSnapshot: () =>
-      ({ state }) as ReturnType<Parameters<typeof startTabIndicator>[0]['timer']['getSnapshot']>,
+      ({ timers: state.status === 'idle' ? [] : [{ id: 'only', state }] }) as unknown as ReturnType<
+        Parameters<typeof startTabIndicator>[0]['timer']['getSnapshot']
+      >,
     subscribe: (l: () => void) => {
       listeners.add(l);
       return () => {

@@ -9,6 +9,7 @@ import {
   presetsKey,
   recentsKey,
   settingsKey,
+  timersKey,
 } from '../../storage/keys';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -63,7 +64,7 @@ describe('ErrorBoundary', () => {
     expect(h.backend.data.has('chronograph.settings')).toBe(true);
   });
 
-  it('Reset saved data removes the six chronograph keys (even newer-version data), keeps others, then reloads', () => {
+  it('Reset saved data removes the seven chronograph keys (even newer-version data), keeps others, then reloads', () => {
     const h = createHarness();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     h.backend.data.set(settingsKey.key, '{"version":99,"theme":"dark"}');
@@ -71,6 +72,7 @@ describe('ErrorBoundary', () => {
     h.backend.data.set(recentsKey.key, '{"version":99,"items":[]}');
     h.backend.data.set(pinsKey.key, '{"version":99,"items":[]}');
     h.backend.data.set(presetsKey.key, '{"version":99,"items":[]}');
+    h.backend.data.set(timersKey.key, '{"version":2,"items":[]}');
     h.backend.data.set(activeKey.key, '{"version":99}');
     h.backend.data.set('other.app', 'keep');
     const reload = vi.fn();

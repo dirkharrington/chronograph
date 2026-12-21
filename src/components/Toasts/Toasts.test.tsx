@@ -5,6 +5,7 @@ import { AppServicesProvider } from '../../app/services';
 import { activeKey } from '../../storage/keys';
 import { createAppStorage } from '../../storage/appStorage';
 import { createTimerController } from '../../timer/timerController';
+import { createFakeUuids } from '../../test/fakes/fakeIds';
 import { FakeClock } from '../../test/fakes/fakeClock';
 import { FakeBackend, FakeStorageEvents } from '../../test/fakes/fakeStorage';
 import { FakeVisibility } from '../../test/fakes/fakeVisibility';
@@ -84,11 +85,11 @@ describe('Toasts', () => {
     });
     expect(screen.queryByText('New version ready')).toBeNull();
     act(() => {
-      h.services.timer.pause();
+      h.services.timer.pause(h.first().id);
     });
     expect(screen.queryByText('New version ready')).toBeNull();
     act(() => {
-      h.services.timer.resume();
+      h.services.timer.resume(h.first().id);
       h.scheduler.advance(60_000);
     });
     expect(screen.queryByText('New version ready')).toBeNull();
@@ -102,7 +103,7 @@ describe('Toasts', () => {
     });
     expect(screen.queryByText('New version ready')).toBeNull();
     act(() => {
-      h.services.timer.stop();
+      h.services.timer.stop(h.first().id);
     });
     expect(screen.getByText('New version ready')).toBeInTheDocument();
   });
@@ -127,15 +128,15 @@ describe('Toasts', () => {
       scheduler: new ManualScheduler(clock),
       visibility: new FakeVisibility(),
       storage,
-      onRingStart: () => undefined,
-      onRingStop: () => undefined,
+      newId: createFakeUuids(),
+      onRingingChange: () => undefined,
     });
     render(
       <AppServicesProvider services={{ ...h.services, timer }}>
         <Toasts pwa={pwa({ needRefresh: true })} />
       </AppServicesProvider>,
     );
-    expect(timer.getSnapshot().missed).not.toBeNull();
+    expect(timer.getSnapshot().missed).toHaveLength(1);
     expect(screen.getByText('New version ready')).toBeInTheDocument();
   });
 

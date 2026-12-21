@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useRecents } from '../recents/useRecents';
 import { useSettings } from '../settings/useSettings';
 import { createHarness } from '../test/fakes/services';
-import { useTimer, useTimerActions } from '../timer/useTimer';
+import { useTimerActions, useTimers } from '../timer/useTimer';
 import { AppServicesProvider, useServices } from './services';
 
 describe('useServices', () => {
@@ -48,54 +48,63 @@ describe('live region', () => {
 });
 
 describe('timer hooks', () => {
-  it('useTimer follows the controller', () => {
+  it('useTimers follows the controller', () => {
     const h = createHarness();
-    const { result } = renderHook(() => useTimer(), { wrapper: h.Wrapper });
-    expect(result.current.state.status).toBe('idle');
-    act(() => h.services.timer.start({ label: null, durationSeconds: 60 }));
-    expect(result.current.state.status).toBe('running');
+    const { result } = renderHook(() => useTimers(), { wrapper: h.Wrapper });
+    expect(result.current.timers).toEqual([]);
+    act(() => {
+      h.services.timer.start({ label: null, durationSeconds: 60 });
+    });
+    expect(result.current.timers[0]?.state.status).toBe('running');
   });
 
   it('actions drive the timer, record recents on start, and announce', () => {
     const h = createHarness();
     const { result } = renderHook(
-      () => ({ actions: useTimerActions(), timer: useTimer(), region: undefined }),
+      () => ({ actions: useTimerActions(), timer: useTimers(), region: undefined }),
       { wrapper: h.Wrapper },
     );
     const text = () => screen.getByTestId('live-announcer').textContent;
 
-    act(() => result.current.actions.start({ label: 'tea', durationSeconds: 240 }));
+    act(() => {
+      result.current.actions.start({ label: 'tea', durationSeconds: 240 });
+    });
     expect(text()).toBe('tea, 4 min, started');
     expect(h.services.recents.getSnapshot()).toHaveLength(1);
 
-    act(() => result.current.actions.pause());
+    act(() => result.current.actions.pause(h.first().id));
     expect(text()).toBe('Paused');
-    expect(result.current.timer.state.status).toBe('paused');
-    act(() => result.current.actions.resume());
+    expect(result.current.timer.timers[0]?.state.status).toBe('paused');
+    act(() => result.current.actions.resume(h.first().id));
     expect(text()).toBe('Resumed');
-    act(() => result.current.actions.togglePause());
+    act(() => result.current.actions.togglePause(h.first().id));
     expect(text()).toBe('Paused');
-    act(() => result.current.actions.togglePause());
+    act(() => result.current.actions.togglePause(h.first().id));
     expect(text()).toBe('Resumed');
-    act(() => result.current.actions.reset());
+    act(() => result.current.actions.reset(h.first().id));
     expect(text()).toBe('Reset');
-    act(() => result.current.actions.stop());
+    act(() => result.current.actions.stop(h.first().id));
     expect(text()).toBe('Stopped');
-    expect(result.current.timer.state.status).toBe('idle');
+    expect(result.current.timer.timers).toEqual([]);
 
-    act(() => result.current.actions.start({ label: null, durationSeconds: 90 }));
+    act(() => {
+      result.current.actions.start({ label: null, durationSeconds: 90 });
+    });
     expect(text()).toBe('1 min 30 s, started');
   });
 
   it('addMinute and dismissMissed pass through without announcing', () => {
     const h = createHarness();
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
+    const stopRinging = vi.spyOn(h.services.timer, 'stopRinging');
     const addMinute = vi.spyOn(h.services.timer, 'addMinute');
     const dismissMissed = vi.spyOn(h.services.timer, 'dismissMissed');
     act(() => {
-      result.current.addMinute();
-      result.current.dismissMissed();
+      result.current.stopRinging(['x']);
+      result.current.addMinute('x');
+      result.current.dismissMissed('x');
     });
+    expect(stopRinging).toHaveBeenCalledWith(['x']);
     expect(addMinute).toHaveBeenCalled();
     expect(dismissMissed).toHaveBeenCalled();
   });
@@ -106,7 +115,9 @@ describe('adjust announcements (B1)', () => {
   function started() {
     const h = createHarness();
     const hook = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
-    act(() => hook.result.current.start({ label: null, durationSeconds: 600 }));
+    act(() => {
+      hook.result.current.start({ label: null, durationSeconds: 600 });
+    });
     return { h, actions: hook.result };
   }
 
@@ -117,9 +128,9 @@ describe('adjust announcements (B1)', () => {
     [90_000, 'Added 1 min 30 s'],
     [-90_000, 'Removed 1 min 30 s'],
   ])('adjust(%i) announces %s', (delta, expected) => {
-    const { actions } = started();
+    const { h, actions } = started();
     act(() => {
-      expect(actions.current.adjust(delta)).toBe(true);
+      expect(actions.current.adjust(h.first().id, delta)).toBe(true);
     });
     expect(text()).toBe(expected);
   });
@@ -129,25 +140,29 @@ describe('adjust announcements (B1)', () => {
     const add = vi.spyOn(h.services.recents, 'add');
     const before = text();
     act(() => {
-      expect(actions.current.adjust(0)).toBe(false);
+      expect(actions.current.adjust(h.first().id, 0)).toBe(false);
     });
     expect(text()).toBe(before);
     act(() => {
-      actions.current.adjust(60_000);
+      actions.current.adjust(h.first().id, 60_000);
     });
     expect(text()).toBe('Added 1 minute');
     expect(add).not.toHaveBeenCalled();
-    act(() => actions.current.start({ label: null, durationSeconds: 60 }));
+    act(() => {
+      actions.current.start({ label: null, durationSeconds: 60 });
+    });
     expect(add).toHaveBeenCalledTimes(1);
   });
 
   it('announces "1 minute left" after +1 min on a 90 s timer at 50 s left', () => {
     const h = createHarness();
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
-    act(() => result.current.start({ label: null, durationSeconds: 90 }));
+    act(() => {
+      result.current.start({ label: null, durationSeconds: 90 });
+    });
     act(() => h.scheduler.advance(40_000)); // 50 s left
     act(() => {
-      result.current.adjust(60_000);
+      result.current.adjust(h.first().id, 60_000);
     }); // 110 s left
     act(() => h.scheduler.advance(50_000)); // 60 s left
     expect(text()).toBe('1 minute left');
@@ -161,16 +176,18 @@ describe('clearLabel announcements (B22)', () => {
     const h = createHarness();
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
     const add = vi.spyOn(h.services.recents, 'add');
-    act(() => result.current.start({ label: 'tea', durationSeconds: 240 }));
+    act(() => {
+      result.current.start({ label: 'tea', durationSeconds: 240 });
+    });
     expect(add).toHaveBeenCalledTimes(1);
     act(() => {
-      expect(result.current.clearLabel()).toBe(true);
+      expect(result.current.clearLabel(h.first().id)).toBe(true);
     });
     expect(text()).toBe('Label cleared');
-    act(() => result.current.pause());
+    act(() => result.current.pause(h.first().id));
     expect(text()).toBe('Paused');
     act(() => {
-      expect(result.current.clearLabel()).toBe(false);
+      expect(result.current.clearLabel(h.first().id)).toBe(false);
     });
     expect(text()).toBe('Paused');
     expect(add).toHaveBeenCalledTimes(1);
@@ -182,14 +199,16 @@ describe('minute-left announcement', () => {
     const h = createHarness();
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
     const text = () => screen.getByTestId('live-announcer').textContent;
-    act(() => result.current.start({ label: null, durationSeconds: 180 }));
+    act(() => {
+      result.current.start({ label: null, durationSeconds: 180 });
+    });
     act(() => h.scheduler.advance(110_000)); // 70 s left
     expect(text()).toBe('3 min, started');
     act(() => h.scheduler.advance(10_000)); // 60 s left
     expect(text()).toBe('1 minute left');
-    act(() => result.current.pause());
-    act(() => result.current.reset()); // full length again
-    act(() => result.current.resume());
+    act(() => result.current.pause(h.first().id));
+    act(() => result.current.reset(h.first().id)); // full length again
+    act(() => result.current.resume(h.first().id));
     act(() => h.scheduler.advance(125_000));
     expect(text()).toBe('1 minute left');
   });
@@ -198,20 +217,24 @@ describe('minute-left announcement', () => {
     const h = createHarness();
     const { result } = renderHook(() => useTimerActions(), { wrapper: h.Wrapper });
     const text = () => screen.getByTestId('live-announcer').textContent;
-    act(() => result.current.start({ label: null, durationSeconds: 120 }));
+    act(() => {
+      result.current.start({ label: null, durationSeconds: 120 });
+    });
     act(() => h.scheduler.advance(70_000));
     expect(text()).toBe('2 min, started');
-    act(() => result.current.stop());
+    act(() => result.current.stop(h.first().id));
 
-    act(() => result.current.start({ label: null, durationSeconds: 180 }));
+    act(() => {
+      result.current.start({ label: null, durationSeconds: 180 });
+    });
     act(() => h.scheduler.advance(125_000));
-    act(() => result.current.pause());
+    act(() => result.current.pause(h.first().id));
     expect(text()).toBe('Paused'); // the minute-left message was replaced by Paused
     act(() => h.scheduler.advance(180_000));
-    act(() => result.current.resume());
+    act(() => result.current.resume(h.first().id));
     act(() => h.scheduler.advance(60_000)); // ringing
-    expect(h.services.timer.getSnapshot().state.status).toBe('ringing');
-    act(() => result.current.addMinute());
+    expect(h.first().state.status).toBe('ringing');
+    act(() => result.current.addMinute(h.first().id));
     act(() => h.scheduler.advance(10_000));
     expect(text()).toBe('Resumed'); // no minute-left message after resume or +1 min
   });
@@ -221,14 +244,14 @@ describe('useRecents', () => {
   it('lists, restarts by index (no-op out of range) and removes', () => {
     const h = createHarness();
     h.services.recents.add({ label: 'tea', durationSeconds: 240 });
-    const { result } = renderHook(() => ({ recents: useRecents(), timer: useTimer() }), {
+    const { result } = renderHook(() => ({ recents: useRecents(), timer: useTimers() }), {
       wrapper: h.Wrapper,
     });
     expect(result.current.recents.items).toHaveLength(1);
     act(() => result.current.recents.restart(3));
-    expect(result.current.timer.state.status).toBe('idle');
+    expect(result.current.timer.timers).toEqual([]);
     act(() => result.current.recents.restart(0));
-    expect(result.current.timer.state).toMatchObject({
+    expect(result.current.timer.timers[0]?.state).toMatchObject({
       status: 'running',
       timer: { label: 'tea', durationSeconds: 240 },
     });
@@ -269,14 +292,14 @@ describe('useRecents rename (B10)', () => {
     const h = createHarness();
     h.services.recents.add({ label: 'coffee', durationSeconds: 240 });
     h.services.recents.add({ label: 'tae', durationSeconds: 240 });
-    const { result } = renderHook(() => ({ recents: useRecents(), timer: useTimer() }), {
+    const { result } = renderHook(() => ({ recents: useRecents(), timer: useTimers() }), {
       wrapper: h.Wrapper,
     });
     const text = () => screen.getByTestId('live-announcer').textContent;
     const id = (label: string) =>
       result.current.recents.items.find((i) => i.label === label)?.id ?? '';
     act(() => result.current.recents.restart(0)); // tae 4m, running
-    const active = h.backend.data.get('chronograph.active');
+    const active = h.backend.data.get('chronograph.timers');
     const spy = vi.spyOn(h.services.recents, 'rename');
     let outcome = '';
     act(() => {
@@ -286,8 +309,8 @@ describe('useRecents rename (B10)', () => {
     expect(outcome).toBe('renamed');
     expect(text()).toBe('Renamed to tea, 4 min');
     expect(result.current.recents.items.map((i) => i.label)).toContain('tea');
-    expect(h.backend.data.get('chronograph.active')).toBe(active);
-    expect(result.current.timer.state).toMatchObject({ timer: { label: 'tae' } });
+    expect(h.backend.data.get('chronograph.timers')).toBe(active);
+    expect(result.current.timer.timers[0]?.state).toMatchObject({ timer: { label: 'tae' } });
 
     act(() => {
       outcome = result.current.recents.rename(id('tea'), null);

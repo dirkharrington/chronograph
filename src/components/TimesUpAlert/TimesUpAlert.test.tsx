@@ -75,7 +75,7 @@ describe('TimesUpAlert', () => {
     opener.focus();
     ring(h);
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    expect(h.services.timer.getSnapshot().state.status).toBe('idle');
+    expect(h.state().status).toBe('idle');
     expect(screen.getByTestId('times-up')).not.toHaveAttribute('open');
     expect(opener).toHaveFocus();
   });
@@ -85,7 +85,7 @@ describe('TimesUpAlert', () => {
     render(setup(h));
     ring(h);
     fireEvent.click(screen.getByRole('button', { name: '+1 min' }));
-    expect(h.services.timer.getSnapshot().state.status).toBe('running');
+    expect(h.state().status).toBe('running');
     expect(screen.getByTestId('times-up')).not.toHaveAttribute('open');
   });
 
@@ -98,7 +98,7 @@ describe('TimesUpAlert', () => {
       screen.getByTestId('times-up').dispatchEvent(cancel);
     });
     expect(cancel.defaultPrevented).toBe(true);
-    expect(h.services.timer.getSnapshot().state.status).toBe('idle');
+    expect(h.state().status).toBe('idle');
   });
 
   it('shows "Ended at" for a ring that starts 61 s after its end (clock jump plus wake), not at exactly 60 s', () => {
@@ -143,7 +143,7 @@ describe('TimesUpAlert', () => {
     const h = createHarness(LATE_STORED);
     render(setup(h));
     expect(screen.getByText(/Ended at/)).toBeInTheDocument();
-    act(() => h.services.timer.stop());
+    act(() => h.services.timer.stop(h.first().id));
     ring(h);
     expect(screen.getByTestId('times-up')).toHaveAttribute('open');
     expect(screen.queryByText(/Ended at/)).toBeNull();
@@ -185,7 +185,7 @@ describe('TimesUpAlert', () => {
       h.scheduler.advance(60_000);
     });
     expect(screen.getByTestId('times-up').querySelector('p')).toBeNull();
-    act(() => h.services.timer.stop());
+    act(() => h.services.timer.stop(h.first().id));
     act(() => {
       h.services.timer.start({ label: '<img src=x onerror=alert(1)>', durationSeconds: 60 });
       h.scheduler.advance(60_000);
@@ -209,7 +209,7 @@ describe('TimesUpAlert', () => {
     ring(h);
     // The opener leaves the page while the alert is open, so the saved focus target is detached at close.
     rerender(tree(false));
-    act(() => h.services.timer.stop());
+    act(() => h.services.timer.stop(h.first().id));
     expect(screen.getByTestId('times-up')).not.toHaveAttribute('open');
     expect(document.activeElement).not.toBe(temp);
   });

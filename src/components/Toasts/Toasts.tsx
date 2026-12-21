@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useServices } from '../../app/services';
 import type { usePwaStatus } from '../../pwa/usePwaStatus';
-import { useTimer } from '../../timer/useTimer';
+import { useTimers } from '../../timer/useTimer';
 import styles from './Toasts.module.css';
 
 export type PwaStatus = ReturnType<typeof usePwaStatus>;
@@ -16,7 +16,8 @@ export const OFFLINE_READY_MS = 6000;
  */
 export function Toasts({ pwa }: { readonly pwa: PwaStatus }) {
   const { scheduler } = useServices();
-  const idle = useTimer().state.status === 'idle';
+  // The update toast waits until no timer is set: a reload would drop a running or ringing timer's sound.
+  const idle = useTimers().timers.length === 0;
   const [offlineSeen, setOfflineSeen] = useState(false);
   const { offlineReady } = pwa;
 

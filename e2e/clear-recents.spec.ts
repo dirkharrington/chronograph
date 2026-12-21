@@ -76,7 +76,7 @@ test.describe('clear all recents', () => {
 
     // The running timer is untouched.
     await expect(page.locator('#timer-label')).toHaveText('tea');
-    expect(await stored(page, 'chronograph.active')).toContain('tea');
+    expect(await stored(page, 'chronograph.timers')).toContain('tea');
     await other.close();
   });
 
@@ -84,14 +84,14 @@ test.describe('clear all recents', () => {
     await openApp(page);
     await startTimer(page, 'tea 4m');
     await showRecents(page);
-    const active = await stored(page, 'chronograph.active');
+    const active = await stored(page, 'chronograph.timers');
     await trigger(page).click();
     await dialog(page).getByRole('button', { name: 'Clear', exact: true }).click();
     await expect(page.locator('#timer-label')).toHaveText('tea');
     await expect(page.getByTestId('countdown-digits')).toHaveText('4:00');
     await page.clock.runFor(2000);
     await expect(page.getByTestId('countdown-digits')).toHaveText('3:58');
-    expect(await stored(page, 'chronograph.active')).toBe(active);
+    expect(await stored(page, 'chronograph.timers')).toBe(active);
   });
 
   test('shortcuts are off while the dialog is open and back after Cancel', async ({
