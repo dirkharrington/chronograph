@@ -12,6 +12,8 @@ export function ProgressBar(props: {
   value: number;
   status: TimerState['status'];
   direction: ProgressDirection;
+  /** With several timers, the timer's unique name: "Elapsed, tea" (design 3.17.4). */
+  name?: string;
 }) {
   const fraction = Number.isFinite(props.value) ? Math.min(1, Math.max(0, props.value)) : 0;
   const elapsed = Math.round(fraction * 100);
@@ -21,7 +23,7 @@ export function ProgressBar(props: {
     <div
       className={styles.track}
       role="progressbar"
-      aria-label={drain ? 'Remaining' : 'Elapsed'}
+      aria-label={`${drain ? 'Remaining' : 'Elapsed'}${props.name === undefined ? '' : `, ${props.name}`}`}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}
