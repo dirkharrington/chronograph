@@ -3,6 +3,7 @@ import { formatDuration, toDisplayLabel } from '../../domain/duration';
 import { MAX_PINNED, recentKey } from '../../domain/recents';
 import { useServices } from '../../app/services';
 import { restartKeyShortcuts } from '../../input/shortcuts';
+import { usePointerStartGuard } from '../../recents/pointerStartGuard';
 import { useRecents } from '../../recents/useRecents';
 import styles from './Recents.module.css';
 import { RenameDialog, type RenameFocus } from './RenameDialog';
@@ -12,6 +13,7 @@ export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
   const recents = useRecents();
   const altDigits = !useServices().device.altDigitsTaken;
   const { items } = recents;
+  const allowStart = usePointerStartGuard();
   // The toggled card moves, which can drop focus in some browsers, so focus goes back to its button after the render.
   const focusAfter = useRef<string | null>(null);
   const renameFocus = useRef<RenameFocus | null>(null);
@@ -72,7 +74,10 @@ export function RecentsGrid({ focusHeading }: { focusHeading: () => void }) {
                 id={`recent-restart-${item.id}`}
                 className={styles.restart}
                 aria-keyshortcuts={restartKeyShortcuts(index, altDigits) as string}
-                onClick={() => recents.restart(index)}
+                onClick={() => {
+                  // The second click of a double click may land on another card after the layout moved: ignore it.
+                  if (allowStart()) recents.restart(index);
+                }}
               >
                 <span className={styles.srOnly}>Restart</span>{' '}
                 {label !== null && <span className={styles.cardLabel}>{label}</span>}{' '}
