@@ -6,6 +6,8 @@ import {
 } from '../../domain/duration';
 import styles from './ParsePreview.module.css';
 
+export const FULL_MESSAGE = '4 timers are going. Stop one, then press Enter again.';
+
 export const PREVIEW_ID = 'parse-preview';
 
 export const PARSE_MESSAGES: Readonly<Record<ParseError, string>> = {
@@ -21,12 +23,16 @@ interface Props {
   readonly result: ParseResult;
   /** True after Enter was pressed on an invalid entry: the message is shown as an error. */
   readonly invalid: boolean;
+  /** True after a start was refused because MAX_TIMERS are set: shown as an error, in place of the parse text. */
+  readonly full?: boolean;
 }
 
 /** Not a live region: the input's aria-describedby makes it read on focus. */
-export function ParsePreview({ result, invalid }: Props) {
+export function ParsePreview({ result, invalid, full = false }: Props) {
   let text: string;
-  if (result.ok) {
+  if (full) {
+    text = FULL_MESSAGE;
+  } else if (result.ok) {
     const length = formatDuration(result.seconds);
     const label = toDisplayLabel(result.label);
     text = label === null ? length : `${label} · ${length}`;
@@ -37,7 +43,7 @@ export function ParsePreview({ result, invalid }: Props) {
     <p
       id={PREVIEW_ID}
       data-testid="parse-preview"
-      className={invalid ? `${styles.preview} ${styles.invalid}` : styles.preview}
+      className={invalid || full ? `${styles.preview} ${styles.invalid}` : styles.preview}
     >
       {text}
     </p>
