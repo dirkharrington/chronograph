@@ -1,0 +1,143 @@
+# Project Semgrep rule (ASVS 4.0.3 V11.1.2 / V11.1.3, business logic: time-dependent rules), run by the
+# "SAST, clock windows" step in .github/workflows/team-gates.yml with --disable-nosem, so a `nosemgrep`
+# comment cannot silence it.
+#
+# The bug class: a "recent" window written as `now - startedAt < WINDOW_MS` treats any negative age as
+# inside the window. The wall clock (Date.now(), services.clock) can step back, so the window stays open
+# for as long as the step. It reached review twice (start guard, duplicate-start rule) before this rule.
+#
+# Matches `$NOW - $T < $W`, `<=`, and the mirrored `$W > $NOW - $T`, `>=`, where $NOW reads the wall
+# clock (`now`, `nowMs`, `<x>.now()` other than performance.now(), Date.now(), new Date().getTime()).
+# symbolic_propagation also catches `const age = now - t; ... age < W` and accepts `age >= 0` guards.
+# Not flagged when a guard proves the age is not negative:
+#   - a conjunct before it (`now >= t && ...`, `age >= 0 && ...`, anywhere earlier in an && chain) or
+#     a conjunct after it (`... && now >= t`);
+#   - a disjunct before it meaning expired (`now < t || ...`, `age < 0 || ...`);
+#   - a ternary or an enclosing if on such a condition, also through `const ended = x` with `x <= now`;
+#   - an earlier `if (now < t) return ...;` (or `age < 0`).
+# A negated guard (`!(now >= t) && ...`) or one inside `||` or a ternary is not a guard; nor is
+# `!(now < t) && ...` (write `now >= t`).
+# Not covered: the "expired" forms `now - t >= W` / `> W` (a negative age never expires); aliases of the
+# clock value (`const n = clock.now()`) other than `now`/`nowMs`.
+#
+# Test (explicit files, as in CI: `-- src` would skip src/test/ through semgrep's default ignore list):
+#   git ls-files -z -- 'src/*.ts' 'src/*.tsx' | xargs -0 semgrep scan --metrics=off --disable-nosem \
+#     --config .github/team/semgrep-clock-windows.yml --
+rules:
+  - id: chronograph.clock-window-without-negative-age-guard
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Wall-clock window with no guard against a negative age: `$NOW - $T` compared with $W. The wall clock
+      can step back (NTP, manual change, restored state), and a negative age counts as inside the window,
+      so a grace, duplicate or recency rule stays open for as long as the step (ASVS V11.1.2, V11.1.3).
+      Guard it: `$NOW >= $T && $NOW - $T < $W` (or `age >= 0 && age < $W`), or treat a negative age as
+      expired: `$NOW < $T || ...`. Where a negative age must count as inside, say so explicitly: `$NOW <
+      $T || $NOW - $T <= $W`. A `nosemgrep` comment does not silence this rule in CI.
+    metadata:
+      category: security
+      cwe: 'CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition'
+      asvs: V11.1.2, V11.1.3
+      confidence: MEDIUM
+    options:
+      symbolic_propagation: true
+    paths:
+      include:
+        - /src/
+    patterns:
+      - pattern-either:
+          - pattern: $NOW - $T < $W
+          - pattern: $NOW - $T <= $W
+          - pattern: $W > $NOW - $T
+          - pattern: $W >= $NOW - $T
+      - metavariable-regex:
+          metavariable: $NOW
+          regex: ^(?:now|nowMs|(?!performance\.)(?:[\w$]+\.)*now\(\)|Date\.now\(\)|new Date\(\)\.getTime\(\))$
+      # The negative-age test itself (`now - t < 0`) is the guard, not a window.
+      - pattern-not: $NOW - $T < 0
+      - pattern-not: $NOW - $T <= 0
+      - pattern-not: 0 > $NOW - $T
+      - pattern-not: 0 >= $NOW - $T
+
+      # Guard as an earlier conjunct, or as the condition of a ternary or enclosing if: $C must hold one of
+      # the "age is not negative" comparisons as a top-level conjunct (not negated, not inside || or ?:).
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: $C && $R
+                - pattern: '$C ? $R : $E'
+                - pattern: if ($C) $R
+            - metavariable-pattern:
+                metavariable: $C
+                patterns:
+                  - pattern-either:
+                      - pattern: $NOW >= $T
+                      - pattern: $NOW > $T
+                      - pattern: $T <= $NOW
+                      - pattern: $T < $NOW
+                      - pattern: $NOW - $T >= 0
+                      - pattern: $NOW - $T > 0
+                  - pattern-not-inside: '!$Z'
+                  - pattern-not-inside: $Y || $Z
+                  - pattern-not-inside: '$B ? $Y : $Z'
+            # Only the guarded part: the right operand, the true branch, the then-statement (not else).
+            - focus-metavariable: $R
+
+      # The same through an alias declared in the guarded block: if (x <= now) { const ended = x; ... }.
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    if ($C) { ... const $T = $X; ... }
+                - pattern: |
+                    if ($C) { ... let $T = $X; ... }
+            - metavariable-pattern:
+                metavariable: $C
+                patterns:
+                  - pattern-either:
+                      - pattern: $NOW >= $X
+                      - pattern: $NOW > $X
+                      - pattern: $X <= $NOW
+                      - pattern: $X < $NOW
+                  - pattern-not-inside: '!$Z'
+                  - pattern-not-inside: $Y || $Z
+                  - pattern-not-inside: '$B ? $Y : $Z'
+
+      # Guard as a later conjunct: the whole expression is false whenever the age is negative.
+      - pattern-not-inside: ... && $NOW >= $T
+      - pattern-not-inside: ... && $NOW > $T
+      - pattern-not-inside: ... && $T <= $NOW
+      - pattern-not-inside: ... && $T < $NOW
+      - pattern-not-inside: ... && $NOW - $T >= 0
+      - pattern-not-inside: ... && $NOW - $T > 0
+
+      # Negative age handled as expired first: an earlier disjunct, a ternary, or an early return.
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: $D || $R
+                - pattern: '$D ? $E : $R'
+                - pattern: |
+                    if ($D) return ...;
+                    ...
+                    $R;
+                - pattern: |
+                    if ($D) { ... return ...; }
+                    ...
+                    $R;
+            - metavariable-pattern:
+                metavariable: $D
+                patterns:
+                  - pattern-either:
+                      - pattern: $NOW < $T
+                      - pattern: $NOW <= $T
+                      - pattern: $T > $NOW
+                      - pattern: $T >= $NOW
+                      - pattern: $NOW - $T < 0
+                      - pattern: $NOW - $T <= 0
+                  - pattern-not-inside: '!$Z'
+                  - pattern-not-inside: $Y && $Z
+                  - pattern-not-inside: '$B ? $Y : $Z'
+            # Only the part evaluated after the guard failed: the right operand, the false branch, the code
+            # after the early return.
+            - focus-metavariable: $R
